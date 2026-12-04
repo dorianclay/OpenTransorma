@@ -1,9 +1,12 @@
-/* Placeholder until the app shell (light paper / warm charcoal) lands. */
+/* Tracer-bullet styling until the app shell (light paper / warm charcoal) lands. */
 :root {
   color-scheme: light dark;
   --bg: #f6f2ea;
   --fg: #2b2722;
   --muted: #8a8073;
+  --line: #e3dccf;
+  --hover: #ede6d9;
+  --accent: #b4552d;
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
@@ -12,6 +15,9 @@
     --bg: #1f1b17;
     --fg: #efe8dc;
     --muted: #9c9183;
+    --line: #36302a;
+    --hover: #2a251f;
+    --accent: #e08a5c;
   }
 }
 
@@ -24,11 +30,86 @@ body,
   color: var(--fg);
 }
 
-.shell {
-  display: grid;
-  place-content: center;
+.app {
+  display: flex;
+  flex-direction: column;
   height: 100%;
-  text-align: center;
+}
+
+.toolbar,
+.transport,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.toolbar h1 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.folder,
+.now-playing {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-playing {
+  flex: 1;
+}
+
+footer {
+  border-top: 1px solid var(--line);
+  border-bottom: none;
+  font-size: 0.8rem;
+}
+
+.songs {
+  flex: 1;
+  overflow: auto;
+  padding: 0 16px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  font-weight: 600;
+}
+
+tbody tr {
+  cursor: default;
+}
+
+tbody tr:hover {
+  background: var(--hover);
+}
+
+tr.current td {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.error {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--accent);
 }
 
 .muted {

@@ -10,6 +10,16 @@ repository.workspace = true
 # This crate must never depend on Tauri or any UI crate (see docs/adr/0001-rust-core-tauri-react.md).
 # CI enforces this.
 [dependencies]
+cpal = "0.18.2"
+lofty = "0.25.5"
+log = "0.4.35"
+rtrb = "0.4.1"
+serde = { version = "1.0.229", features = ["derive"] }
+symphonia = { version = "0.6.1", features = ["all"] }
+thiserror = "2.0.21"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

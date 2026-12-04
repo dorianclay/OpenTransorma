@@ -1,20 +1,20 @@
-//! The UI-agnostic core of OpenTransorma.
+//! OpenTransorma core: the music library and playback engine, independent of any UI.
 //!
-//! Everything below the UI lives here: the Library Database, scanning, Tags,
-//! content hashing, search and the audio engine (see `docs/spec/README.md`).
-//! This crate must never depend on Tauri or any other UI framework.
+//! The Tauri app in `app/src-tauri` is a thin shell over this crate. Nothing here may
+//! depend on Tauri (see docs/adr/0001-rust-core-tauri-react.md).
 
-/// The version of the core crate.
+pub mod playback;
+pub mod scan;
+
+/// The core crate's version.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn version_matches_manifest() {
-        assert_eq!(version(), "0.1.0");
+        assert_eq!(super::version(), "0.1.0");
     }
 }

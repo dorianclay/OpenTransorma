@@ -4,7 +4,7 @@ members = ["crates/opentransorma-core", "app/src-tauri"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.94"
 license = "MIT"
 repository = "https://github.com/dorianclay/OpenTransorma"
 
