@@ -1,0 +1,15 @@
+[package]
+name = "opentransorma-core"
+version = "0.1.0"
+description = "UI-agnostic core of OpenTransorma: Library Database, scanning, Tags, hashing, search and audio."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# This crate must never depend on Tauri or any UI crate (see docs/adr/0001-rust-core-tauri-react.md).
+# CI enforces this.
+[dependencies]
+
+[lints]
+workspace = true

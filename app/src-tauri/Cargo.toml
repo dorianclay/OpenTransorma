@@ -1,0 +1,26 @@
+[package]
+name = "opentransorma"
+version = "0.1.0"
+description = "Organize and listen to your local music library."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "opentransorma_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+opentransorma-core = { path = "../../crates/opentransorma-core" }
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-log = "2"
+
+[lints]
+workspace = true
