@@ -64,7 +64,7 @@ Types and indexes are indicative only; the build issues will finalise them.
 - **`recording`** (derived): `id`. Each Song gets a `recording_id`, grouped automatically by ISRC and then adjusted by `recording_link`.
 - **`recording_link`**: `song_id`, `other_song_id`, `kind` (`link` | `unlink`), `decided_at`. Title and artist matches are only *suggestions* until the user confirms them in the Housekeeping Crate.
 - **`playlist_folder`**: `id`, `parent_id`, `name`, `ord`.
-- **`playlist`**: `id`, `folder_id`, `name`, `ord`, `source` (`user` | `imported:<rel_path>`).
+- **`playlist`**: `id`, `folder_id`, `name`, `ord`, `source` (`user` | `imported:<rel_path>`), `kind` (`manual`; `smart` later, with `rules`), `previous_order` (the hand order saved by *Apply this order*). See [Playlists](playlists.md).
 - **`playlist_entry`**: `playlist_id`, `ord`, `song_id`. Entries point at the **Song**, not the Recording. If a Song goes Missing and its Recording exists as another Song, the Housekeeping Crate offers to swap it in; it never swaps silently.
 - **`play`**: `id` (UUID), `song_id`, `started_at` (UTC), `tz_offset_min`, `played_ms`, `duration_ms`, `device_id`, `artist`, `title`, `album`, `album_artist`. The names are a copy taken at play time, so scrobbling works after tag edits or deletion. Play counts and last-played are derived from this table. The same rows are appended to the device's event file first; the database is the folded view.
 - **`artwork`**: `id`, `album_key`, `root_folder_id`, `rel_path`, `kind` (`cover` | `back` | `leaflet` | `disc` | `other`), `ord`. Embedded covers are read from the files and are not rows. v1 ships the table; the extended-artwork UI is later work.
