@@ -11,7 +11,7 @@
 
 - Rust: stable, pinned by `rust-toolchain.toml`.
 - Node: 24 LTS, pinned in `app/package.json` (Volta reads it; `actions/setup-node` too).
-- Linux also needs `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`.
+- Linux also needs `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev`.
 
 ## Common commands
 
