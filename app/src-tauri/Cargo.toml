@@ -3,7 +3,6 @@ name = "opentransorma"
 version = "0.1.0"
 description = "Organize and listen to your local music library."
 edition.workspace = true
-rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
