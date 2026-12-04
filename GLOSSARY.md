@@ -21,8 +21,8 @@ The music itself, independent of any one file. Several Songs can be copies of th
 **Album**
 A release that Songs belong to, identified by Album Artist and Album title (compared case-insensitively). Songs marked as compilations belong to an Album by "Various Artists". Songs with no Album tag are not an Album: they are their Artist's **Singles & Loose Tracks**.
 
-**Housekeeping**
-The place where a user reviews and fixes gaps and inconsistencies in their Library, such as missing Tags, suspicious Separators, Recording-link suggestions, and files that are missing or could not be imported.
+**Housekeeping Crate**
+The place where the user reviews and fixes everything in their Library that needs attention: new Songs to review, missing Tags, suspicious Separators, Recording-link suggestions, Missing Songs, failed tag writes, and files that could not be imported. Named after the crates in a record store.
 
 **Tags**
 The metadata stored inside a Song's file (title, artist, album, genre…). Tags are the ground truth: the Library Database caches them and never overrides them, and edits made in the app are written back to the file.
@@ -46,4 +46,5 @@ The ordered list of Songs the player works through on one device. A Queue is **s
 Tags written by DJ software (e.g. Serato cue markers, beatgrids). They are never altered or lost when the app writes Tags.
 
 _Avoid_: "Sub-genre": use Style.
+_Avoid_: "Crate" on its own: in this app it only ever means the Housekeeping Crate, never a Playlist (in DJ software such as Serato, a crate *is* a playlist).
 _Avoid_: "metadata" when you specifically mean Tags (file-owned) vs. Library Database data (app-owned).

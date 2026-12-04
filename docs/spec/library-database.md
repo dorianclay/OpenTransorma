@@ -49,7 +49,7 @@ Types and indexes are indicative only; the build issues will finalise them.
 - **`root_folder`**: `id`, `label`. v1 allows exactly one row, but the table exists so more Root Folders can be added later without a migration.
 - **`song`**: `id` (UUID), `root_folder_id`, `rel_path` (forward slashes, as stored on disk), and `status`, one of:
   - `present`
-  - `missing`: never deleted automatically; Housekeeping relinks or removes it
+  - `missing`: never deleted automatically; the Housekeeping Crate relinks or removes it
   - `unresolved`: parked by a rescan
   - `unimportable`
 
@@ -61,10 +61,10 @@ Types and indexes are indicative only; the build issues will finalise them.
 - **`song_facet`** (derived): `song_id`, `facet` (`artist` | `album_artist` | `genre` | `style`), `value_key` (folded), `value` (display), `ord`.
 - **`album`** (derived): `key` = folded Album Artist + folded Album title. Compilations use Album Artist "Various Artists". Songs with no Album tag belong to no Album; each Artist's page shows them as **Singles & Loose Tracks**.
 - **`recording`** (derived): `id`. Each Song gets a `recording_id`, grouped automatically by ISRC and then adjusted by `recording_link`.
-- **`recording_link`**: `song_id`, `other_song_id`, `kind` (`link` | `unlink`), `decided_at`. Title and artist matches are only *suggestions* until the user confirms them in Housekeeping.
+- **`recording_link`**: `song_id`, `other_song_id`, `kind` (`link` | `unlink`), `decided_at`. Title and artist matches are only *suggestions* until the user confirms them in the Housekeeping Crate.
 - **`playlist_folder`**: `id`, `parent_id`, `name`, `ord`.
 - **`playlist`**: `id`, `folder_id`, `name`, `ord`, `source` (`user` | `imported:<rel_path>`).
-- **`playlist_entry`**: `playlist_id`, `ord`, `song_id`. Entries point at the **Song**, not the Recording. If a Song goes Missing and its Recording exists as another Song, Housekeeping offers to swap it in; it never swaps silently.
+- **`playlist_entry`**: `playlist_id`, `ord`, `song_id`. Entries point at the **Song**, not the Recording. If a Song goes Missing and its Recording exists as another Song, the Housekeeping Crate offers to swap it in; it never swaps silently.
 - **`play`**: `id` (UUID), `song_id`, `started_at` (UTC), `tz_offset_min`, `played_ms`, `duration_ms`, `device_id`, `artist`, `title`, `album`, `album_artist`. The names are a copy taken at play time, so scrobbling works after tag edits or deletion. Play counts and last-played are derived from this table. The same rows are appended to the device's event file first; the database is the folded view.
 - **`artwork`**: `id`, `album_key`, `root_folder_id`, `rel_path`, `kind` (`cover` | `back` | `leaflet` | `disc` | `other`), `ord`. Embedded covers are read from the files and are not rows. v1 ships the table; the extended-artwork UI is later work.
 - **`library_setting`**: `key`, `value`, for per-Library settings such as which tag field feeds which Facet. Per-device settings live in `device.json`, never here.
