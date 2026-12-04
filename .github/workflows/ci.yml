@@ -1,9 +1,26 @@
 name: CI
 
+# Run only when code, build configuration or this workflow changes; docs-only changes skip CI.
 on:
   pull_request:
+    paths:
+      - "crates/**"
+      - "app/**"
+      - "!app/**/*.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/ci.yml"
   push:
     branches: [main]
+    paths:
+      - "crates/**"
+      - "app/**"
+      - "!app/**/*.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/ci.yml"
 
 concurrency:
   group: ci-${{ github.ref }}
