@@ -7,10 +7,13 @@ A collection of Songs the user organizes and listens to, made of one Root Folder
 The existing folder on disk that a Library is built from. All Song locations are recorded relative to it, so the Library still works when the folder is moved or opened on another machine.
 
 **Library Database**
-The portable file, stored inside the Root Folder, that holds everything about a Library that does not live in the Songs' own tags: Playlists, Separator overrides, listening history, artwork links, and a cache of tag values.
+Everything about a Library that does not live in the Songs' own Tags: Playlists, Separator settings, Recording links, Listening History, artwork links, and a cache of Tag values. Its portable form is the **Snapshot**, kept inside the Root Folder so the Library travels with the folder.
+
+**Snapshot**
+The saved copy of a Library Database inside the Root Folder. Only one device at a time may have a Library open for changes. If two devices changed it separately, the user decides which changes to keep; Plays from both are always kept.
 
 **Song**
-One playable audio file in a Library. Its identity survives moves and renames, including ones made outside the app.
+One playable audio file in a Library. Its identity survives moves and renames, including ones made outside the app. A Song whose file can no longer be found is **Missing**: it keeps its place in Playlists and its Listening History until the user relinks or removes it.
 
 **Recording**
 The music itself, independent of any one file. Several Songs can be copies of the same Recording (a single, the album cut, a compilation copy), so a Recording can appear on several Albums. Remixes and edits are different Recordings.
@@ -31,7 +34,10 @@ The character sequence that splits a single tag value into several values (e.g. 
 A tag-derived dimension the Library can be browsed by: Artist, Album, Genre, Style. Genre is broad (Electronic) and Style is specific (House), following Discogs and Mp3tag conventions. Facets are independent of each other: a Style is not nested under a Genre. A Song with several values in a Facet appears under each of them.
 
 **Listening History**
-The record of every Play: which Song, when, and for how long, owned by the Library Database. Play counts and last-played times are derived from it.
+The record of every **Play**, owned by the Library Database. Play counts and last-played times are derived from it.
+
+**Play**
+One listening of a Song: when it started, how long it played, on which device, and the Song's artist, title and album as they were at that moment.
 
 **DJ Data**
 Tags written by DJ software (e.g. Serato cue markers, beatgrids). They are never altered or lost when the app writes Tags.

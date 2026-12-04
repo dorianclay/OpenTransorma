@@ -1,0 +1,77 @@
+# Library Database
+
+Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the layout decision is recorded in [ADR 0002](../adr/0002-library-database-snapshot-layout.md). Background research: `research/db-cloud-sync` and `research/audio-hashing` branches.
+
+## Where it lives
+
+```
+<Root Folder>/
+  .opentransorma/
+    library.db                          # Snapshot: SQLite, journal_mode=DELETE, replaced only by atomic rename
+    lock.json                           # lease, replaced only by atomic rename
+    events/<device-id>/<yyyy-mm>.jsonl  # Plays, append-only, one writer per file
+<app-data>/OpenTransorma/
+  libraries.json                        # this device's known Libraries: library_id, Root Folder location, last opened
+  libraries/<library_id>/
+    working.db (+ -wal, -shm)           # live SQLite in WAL mode: the only database the app ever opens for writing
+    local.lock                          # OS-level lock: one app instance per Library per machine
+    thumbnails/                         # rebuildable artwork thumbnails
+  device.json                           # device_id, device settings (output device, EQ/limiter, window, theme override)
+```
+
+- **Opening a Library:** make sure the Snapshot and lock are downloaded locally, then take the local OS lock, then acquire the lease. Load the working copy: reuse the cached one if its `library_id` matches and its generation is at least the Snapshot's, otherwise copy the Snapshot in. Finally, fold any unseen Play events into the working copy.
+- **Publishing a Snapshot:**
+  1. `VACUUM INTO` a temp file in `.opentransorma/`.
+  2. Set `journal_mode=DELETE`, run `quick_check` and fsync.
+  3. Re-read the current Snapshot's generation and look for conflicted copies; stop and ask the user if either is unexpected.
+  4. Rename the temp file over `library.db`. On Windows, retry with backoff if the rename fails.
+- **When to publish:** on close, on suspend or quit, and every ~10 minutes while there are unsaved changes.
+- **Lease:** `lock.json` holds `library_id`, `device_id`, `device_name`, `session_id`, `heartbeat_seq`, `heartbeat_at`, `lease_seconds`, `snapshot_generation`.
+  - **Heartbeat:** every ~5 minutes.
+  - **Staleness:** judged by whether `heartbeat_seq` advances, measured on the local monotonic clock, never by the other device's wall clock.
+  - **Another device holds it:** the user chooses **Open read-only**, **Wait** or **Take over**. The app never breaks a lock automatically.
+- **Divergence:** if the Snapshot's generation isn't the one expected, or conflicted copies exist, the user picks keep theirs, keep ours, or merge. Plays always merge losslessly from the event files. Everything else is last-writer-wins, chosen by the user.
+
+## What is stored vs. derived
+
+| Kind | Tables | Survives a rebuild from Tags? |
+|---|---|---|
+| **Stored, stable UUID** | `song`, `playlist`, `playlist_folder`, `playlist_entry`, `play`, `artwork`, `library_setting` | They *are* the record |
+| **User decisions** | `recording_link` (link/unlink overrides), `split_exception`, `separator_default`, `separator_override` | Stored; applied on top of derivation |
+| **Tag cache** | `tag` (every text tag), Facet columns copied onto `song` | Rebuildable by rescanning the files |
+| **Derived** | `artist`, `album`, `genre`, `style`, `song_facet`, `recording` (automatic groups), FTS5 index | Rebuildable at any time; nothing in them is truth |
+
+## Schema sketch
+
+Types and indexes are indicative only; the build issues will finalise them.
+
+- **`meta`**: `library_id`, `generation`, `parent_generation`, `writer_device_id`, `written_at`, `schema_version` (mirrors `PRAGMA user_version`).
+- **`root_folder`**: `id`, `label`. v1 allows exactly one row, but the table exists so more Root Folders can be added later without a migration.
+- **`song`**: `id` (UUID), `root_folder_id`, `rel_path` (forward slashes, as stored on disk), and `status`, one of:
+  - `present`
+  - `missing`: never deleted automatically; Housekeeping relinks or removes it
+  - `unresolved`: parked by a rescan
+  - `unimportable`
+
+  Identity signals: `file_id`, `size`, `mtime`, `audio_key` (XXH3-128 of interior audio slices), `audio_key_version`, `is_placeholder`, `last_seen_at`. Audio properties: `codec`, `sample_rate`, `bit_depth`, `channels`, `duration_ms`, `id3_version`. Copied Facet fields: `title`, `album`, `album_artist`, `year`, `track_no`, `disc_no`, `is_compilation`, `isrc`.
+- **`tag`**: `song_id`, `field` (normalised key, e.g. `ARTIST`, `STYLE`, `GROUPING`, `CATALOGNUMBER`), `ord`, `value`, `native_multi`. Holds every *text* tag. Binary payloads are never cached: DJ Data, embedded pictures, GEOB, unknown binary frames.
+- **`separator_default`**: `field`, `separator`, `ord`. These are per-Library, per-field defaults (e.g. `ARTIST` → `, `, `, & `, ` & `; `GENRE` → ` / `).
+- **`separator_override`**: `song_id`, `field`, `separator`.
+- **`split_exception`**: `field`, `value` (e.g. `ARTIST` / `Tyler, The Creator`).
+- **`song_facet`** (derived): `song_id`, `facet` (`artist` | `album_artist` | `genre` | `style`), `value_key` (folded), `value` (display), `ord`.
+- **`album`** (derived): `key` = folded Album Artist + folded Album title. Compilations use Album Artist "Various Artists". Songs with no Album tag belong to no Album; each Artist's page shows them as **Singles & Loose Tracks**.
+- **`recording`** (derived): `id`. Each Song gets a `recording_id`, grouped automatically by ISRC and then adjusted by `recording_link`.
+- **`recording_link`**: `song_id`, `other_song_id`, `kind` (`link` | `unlink`), `decided_at`. Title and artist matches are only *suggestions* until the user confirms them in Housekeeping.
+- **`playlist_folder`**: `id`, `parent_id`, `name`, `ord`.
+- **`playlist`**: `id`, `folder_id`, `name`, `ord`, `source` (`user` | `imported:<rel_path>`).
+- **`playlist_entry`**: `playlist_id`, `ord`, `song_id`. Entries point at the **Song**, not the Recording. If a Song goes Missing and its Recording exists as another Song, Housekeeping offers to swap it in; it never swaps silently.
+- **`play`**: `id` (UUID), `song_id`, `started_at` (UTC), `tz_offset_min`, `played_ms`, `duration_ms`, `device_id`, `artist`, `title`, `album`, `album_artist`. The names are a copy taken at play time, so scrobbling works after tag edits or deletion. Play counts and last-played are derived from this table. The same rows are appended to the device's event file first; the database is the folded view.
+- **`artwork`**: `id`, `album_key`, `root_folder_id`, `rel_path`, `kind` (`cover` | `back` | `leaflet` | `disc` | `other`), `ord`. Embedded covers are read from the files and are not rows. v1 ships the table; the extended-artwork UI is later work.
+- **`library_setting`**: `key`, `value`, for per-Library settings such as which tag field feeds which Facet. Per-device settings live in `device.json`, never here.
+- **FTS5** (derived): one table over folded title, artists, album, genres, styles, weighted with bm25 (title > artist > album > genre/style). Paths are excluded; the Files view filters paths itself.
+
+## Versioning
+
+- **Version number:** `PRAGMA user_version`, advanced by forward-only migrations that run on the working copy.
+- **Newer Snapshot:** an older app that finds a Snapshot with a newer version opens the Library **read-only** and asks the user to update.
+- **Format bumps:** derived tables can be dropped and rebuilt instead of migrated. Changing the Play event format means bumping a `v` field in each JSONL line.
