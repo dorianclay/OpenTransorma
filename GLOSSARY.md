@@ -1,0 +1,37 @@
+# Glossary
+
+**Library**
+A collection of Songs the user organizes and listens to, made of one Root Folder (the folder where the user's music already lives) plus its Library Database. Users never have to move their files to create a Library. A user may have several Libraries.
+
+**Root Folder**
+The existing folder on disk that a Library is built from. All Song locations are recorded relative to it, so the Library still works when the folder is moved or opened on another machine.
+
+**Library Database**
+The portable file, stored inside the Root Folder, that holds everything about a Library that does not live in the Songs' own tags: Playlists, Separator overrides, listening history, artwork links, and a cache of tag values.
+
+**Song**
+One playable audio file in a Library. Its identity survives moves and renames, including ones made outside the app.
+
+**Recording**
+The music itself, independent of any one file. Several Songs can be copies of the same Recording (a single, the album cut, a compilation copy), so a Recording can appear on several Albums. Remixes and edits are different Recordings.
+
+**Album**
+A release that Songs belong to, identified by Album Artist and Album title (compared case-insensitively). Songs marked as compilations belong to an Album by "Various Artists".
+
+**Tags**
+The metadata stored inside a Song's file (title, artist, album, genre…). Tags are the ground truth: the Library Database caches them and never overrides them, and edits made in the app are written back to the file.
+
+**Separator**
+The character sequence that splits a single tag value into several values (e.g. `Charli xcx, Billie Eilish` → two Artists). Each Library sets a default per tag field (Artist might use `, ` and Genre ` / `; the default is `\\`), and an individual Song may override it. Tags that already hold several values natively are never split. Names on the Library's **Split Exceptions** list (e.g. "Tyler, The Creator") are never split.
+
+**Facet**
+A tag-derived dimension the Library can be browsed by: Artist, Album, Genre, Style. Genre is broad (Electronic) and Style is specific (House), following Discogs and Mp3tag conventions. Facets are independent of each other: a Style is not nested under a Genre. A Song with several values in a Facet appears under each of them.
+
+**Listening History**
+The record of every Play: which Song, when, and for how long, owned by the Library Database. Play counts and last-played times are derived from it.
+
+**DJ Data**
+Tags written by DJ software (e.g. Serato cue markers, beatgrids). They are never altered or lost when the app writes Tags.
+
+_Avoid_: "Sub-genre": use Style.
+_Avoid_: "metadata" when you specifically mean Tags (file-owned) vs. Library Database data (app-owned).
