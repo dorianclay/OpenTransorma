@@ -15,6 +15,9 @@ The saved copy of a Library Database inside the Root Folder. Only one device at 
 **Song**
 One playable audio file in a Library. Its identity survives moves and renames, including ones made outside the app. A Song whose file can no longer be found is **Missing**: it keeps its place in Playlists and its Listening History until the user relinks or removes it.
 
+**Cloud-only**
+A Song whose file exists in the Root Folder but whose contents are stored only in the cloud (OneDrive, iCloud Drive…) until something downloads it. The app never downloads a file just to scan it.
+
 **Recording**
 The music itself, independent of any one file. Several Songs can be copies of the same Recording (a single, the album cut, a compilation copy), so a Recording can appear on several Albums. Remixes and edits are different Recordings.
 

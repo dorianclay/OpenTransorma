@@ -53,7 +53,8 @@ Types and indexes are indicative only; the build issues will finalise them.
   - `unresolved`: parked by a rescan
   - `unimportable`
 
-  Identity signals: `file_id`, `size`, `mtime`, `audio_key` (XXH3-128 of interior audio slices), `audio_key_version`, `is_placeholder`, `last_seen_at`. Audio properties: `codec`, `sample_rate`, `bit_depth`, `channels`, `duration_ms`, `id3_version`. Loudness: `loudness_lufs` and `true_peak`, measured with EBU R128 when the file has no ReplayGain tags and never written to the file (see [Queue and playback](queue-and-playback.md)). Copied Facet fields: `title`, `album`, `album_artist`, `year`, `track_no`, `disc_no`, `is_compilation`, `isrc`.
+  Identity signals: `size`, `mtime`, `audio_key` (XXH3-128 of interior audio slices), `audio_key_version`, `is_cloud_only`, `tags_state` (`read` | `pending` | `stale`), `last_seen_at`. Audio properties: `codec`, `sample_rate`, `bit_depth`, `channels`, `duration_ms`, `id3_version`. Loudness: `loudness_lufs` and `true_peak`, measured with EBU R128 when the file has no ReplayGain tags and never written to the file (see [Queue and playback](queue-and-playback.md)). Copied Facet fields: `title`, `album`, `album_artist`, `year`, `track_no`, `disc_no`, `is_compilation`, `isrc`.
+- **`song_file_id`**: `song_id`, `device_id`, `file_id`. File IDs differ between devices, so each device records its own (see [Scanning](scanning.md)).
 - **`tag`**: `song_id`, `field` (normalised key, e.g. `ARTIST`, `STYLE`, `GROUPING`, `CATALOGNUMBER`), `ord`, `value`, `native_multi`. Holds every *text* tag. Binary payloads are never cached: DJ Data, embedded pictures, GEOB, unknown binary frames.
 - **`separator_default`**: `field`, `separator`, `ord`. These are per-Library, per-field defaults (e.g. `ARTIST` → `, `, `, & `, ` & `; `GENRE` → ` / `).
 - **`separator_override`**: `song_id`, `field`, `separator`.
