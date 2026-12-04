@@ -1,0 +1,52 @@
+# Queue and playback
+
+Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the engine choice (Symphonia + cpal behind a `Player` trait) is in [ADR 0001](../adr/0001-rust-core-tauri-react.md).
+
+## The Queue
+
+- **One flat Queue**, always visible and reorderable in the right sidebar under the now-playing details.
+- **Play** on any Song in a list **replaces** the Queue with that whole list, in the order shown, starting at that Song. A toast offers **"Queue replaced · Undo"**.
+- **Play next** inserts the Song right after the current one. **Add to Queue** appends it to the end.
+- **Starting order**, which always matches what the user was looking at:
+  - **Album:** disc and track order.
+  - **Artist:** their Albums oldest to newest, each in track order, then Singles & Loose Tracks.
+  - **Genre / Style / Playlist:** the order shown on the page.
+  - **Folder:** file order.
+  - **Search results:** ranked order.
+- **Played Songs** stay above the current one, greyed out and clickable. Only the **last 50** are kept in the Queue; the full record is Listening History.
+- **End of Queue:** playback stops. Repeat-all wraps back to the start.
+
+### Built for a second tier later
+
+Every Queue entry records its **origin**: `user` (Play next / Add to Queue) or `source` (came from the list the Queue was started from, along with which Album, Playlist, Facet, folder or search). v1 shows everything as one list. A future two-tier Queue (a hand-built "Next up", then "Next from: …" and recommended Songs) can be built on these origins without changing the model. Recommendations are out of scope for v1.
+
+## Shuffle and repeat
+
+- **Shuffle** reorders the **rest of the Queue in place**, where the user can see it. Turning it off restores the original order. Shuffle also avoids putting two Songs by the same Artist back to back where it can.
+- Album, Playlist, Artist, Genre and Style pages each have a **Shuffle play** button.
+- **Repeat:** off / repeat the whole Queue / repeat one Song.
+
+## Playback
+
+- **Gapless** between consecutive Songs, always. That includes m4a, by reading `iTunSMPB` and edit lists; this is known engine work.
+- **No crossfade in v1**. It may come later as an opt-in setting.
+- **Normalization, on by default:**
+  1. Use the file's **ReplayGain** tags when present. Ignore `iTunNORM`.
+  2. Otherwise, measure loudness with **EBU R128** in the background and store it in the Library Database (`song.loudness_lufs`, `song.true_peak`). Never write it to the file, because the file may carry DJ Data. Writing ReplayGain tags may become an explicit user action later.
+  3. Use **album gain** when the Queue was started from an Album and is playing in album order, and **track gain** otherwise.
+  4. A **look-ahead limiter** after the gain stage prevents clipping. EQ also sits in this chain, with per-device settings.
+- **Cloud-only Songs:** when a Song starts, prefetch the next one (two on slow connections) so the change of Song stays gapless. If the next Song isn't downloaded in time, wait at the boundary and show "Downloading…". If it can't be fetched, for example offline, skip it and say so. Missing Songs in the Queue are skipped and flagged.
+
+## What counts as a Play
+
+A Play is recorded when the Song is **longer than 30 s** and the user has **actually listened** to **at least half of it or 4 minutes**, whichever comes first. This is Last.fm's rule, so scrobbling later needs no reinterpretation.
+
+- **Seeking:** jumping forward does not count as listening time.
+- **Pausing:** pausing and resuming is still one Play.
+- **Repeat-one:** each full pass is a new Play.
+
+Plays are written to the device's event log and the Library Database as specified in [Library Database](library-database.md).
+
+## Saved per device
+
+The Queue (with origins), the current position, and shuffle and repeat state are saved in **app-data, per device**. They never go in the Library Database. The app reopens **paused** where it left off.

@@ -37,7 +37,10 @@ A tag-derived dimension the Library can be browsed by: Artist, Album, Genre, Sty
 The record of every **Play**, owned by the Library Database. Play counts and last-played times are derived from it.
 
 **Play**
-One listening of a Song: when it started, how long it played, on which device, and the Song's artist, title and album as they were at that moment.
+One listening of a Song: when it started, how long it played, on which device, and the Song's artist, title and album as they were at that moment. A listening counts as a Play once the user has actually heard at least half the Song or 4 minutes, whichever comes first; Songs of 30 seconds or less never count.
+
+**Queue**
+The ordered list of Songs the player works through on one device. A Queue is **started from** something (an Album, Playlist, Artist, Genre, Style, folder or search), and each entry remembers whether it came from that source or was added by the user.
 
 **DJ Data**
 Tags written by DJ software (e.g. Serato cue markers, beatgrids). They are never altered or lost when the app writes Tags.
