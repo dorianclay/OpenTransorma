@@ -1,0 +1,36 @@
+/* Placeholder until the app shell (light paper / warm charcoal) lands. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f2ea;
+  --fg: #2b2722;
+  --muted: #8a8073;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1b17;
+    --fg: #efe8dc;
+    --muted: #9c9183;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.shell {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  text-align: center;
+}
+
+.muted {
+  color: var(--muted);
+}
