@@ -16,7 +16,10 @@ One playable audio file in a Library. Its identity survives moves and renames, i
 The music itself, independent of any one file. Several Songs can be copies of the same Recording (a single, the album cut, a compilation copy), so a Recording can appear on several Albums. Remixes and edits are different Recordings.
 
 **Album**
-A release that Songs belong to, identified by Album Artist and Album title (compared case-insensitively). Songs marked as compilations belong to an Album by "Various Artists".
+A release that Songs belong to, identified by Album Artist and Album title (compared case-insensitively). Songs marked as compilations belong to an Album by "Various Artists". Songs with no Album tag are not an Album: they are their Artist's **Singles & Loose Tracks**.
+
+**Housekeeping**
+The place where a user reviews and fixes gaps and inconsistencies in their Library, such as missing Tags, suspicious Separators, Recording-link suggestions, and files that are missing or could not be imported.
 
 **Tags**
 The metadata stored inside a Song's file (title, artist, album, genre…). Tags are the ground truth: the Library Database caches them and never overrides them, and edits made in the app are written back to the file.
