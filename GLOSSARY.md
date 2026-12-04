@@ -25,7 +25,7 @@ The music itself, independent of any one file. Several Songs can be copies of th
 A release that Songs belong to, identified by Album Artist and Album title (compared case-insensitively). Songs marked as compilations belong to an Album by "Various Artists". Songs with no Album tag are not an Album: they are their Artist's **Singles & Loose Tracks**.
 
 **Housekeeping Crate**
-The place where the user reviews and fixes everything in their Library that needs attention: new Songs to review, missing Tags, suspicious Separators, Recording-link suggestions, Missing Songs, failed tag writes, and files that could not be imported. Named after the crates in a record store.
+The place where the user reviews and fixes everything in their Library that needs attention: new Songs to review, missing Tags, suspicious Separators, Recording-link suggestions, Missing Songs, failed tag writes, and files that could not be imported. Named after the crates in a record store. A Song is **New** there from the moment it is first found (after the Library's first scan) until the user marks it reviewed or edits it. Any item can be **Dismissed**; it returns only if the data behind it changes.
 
 **Tags**
 The metadata stored inside a Song's file (title, artist, album, genre…). Tags are the ground truth: the Library Database caches them and never overrides them, and edits made in the app are written back to the file.

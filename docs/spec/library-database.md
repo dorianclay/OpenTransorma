@@ -53,7 +53,7 @@ Types and indexes are indicative only; the build issues will finalise them.
   - `unresolved`: parked by a rescan
   - `unimportable`
 
-  Identity signals: `size`, `mtime`, `audio_key` (XXH3-128 of interior audio slices), `audio_key_version`, `is_cloud_only`, `tags_state` (`read` | `pending` | `stale`), `last_seen_at`. Audio properties: `codec`, `sample_rate`, `bit_depth`, `channels`, `duration_ms`, `id3_version`. Loudness: `loudness_lufs` and `true_peak`, measured with EBU R128 when the file has no ReplayGain tags and never written to the file (see [Queue and playback](queue-and-playback.md)). Copied Facet fields: `title`, `album`, `album_artist`, `year`, `track_no`, `disc_no`, `is_compilation`, `isrc`.
+  Identity signals: `size`, `mtime`, `audio_key` (XXH3-128 of interior audio slices), `audio_key_version`, `is_cloud_only`, `tags_state` (`read` | `pending` | `stale`), `first_seen_at`, `last_seen_at`, `reviewed_at`. Audio properties: `codec`, `sample_rate`, `bit_depth`, `channels`, `duration_ms`, `id3_version`. Loudness: `loudness_lufs` and `true_peak`, measured with EBU R128 when the file has no ReplayGain tags and never written to the file (see [Queue and playback](queue-and-playback.md)). Copied Facet fields: `title`, `album`, `album_artist`, `year`, `track_no`, `disc_no`, `is_compilation`, `isrc`.
 - **`song_file_id`**: `song_id`, `device_id`, `file_id`. File IDs differ between devices, so each device records its own (see [Scanning](scanning.md)).
 - **`tag`**: `song_id`, `field` (normalised key, e.g. `ARTIST`, `STYLE`, `GROUPING`, `CATALOGNUMBER`), `ord`, `value`, `native_multi`. Holds every *text* tag. Binary payloads are never cached: DJ Data, embedded pictures, GEOB, unknown binary frames.
 - **`separator_default`**: `field`, `separator`, `ord`. These are per-Library, per-field defaults (e.g. `ARTIST` → `, `, `, & `, ` & `; `GENRE` → ` / `).
@@ -69,6 +69,7 @@ Types and indexes are indicative only; the build issues will finalise them.
 - **`play`**: `id` (UUID), `song_id`, `started_at` (UTC), `tz_offset_min`, `played_ms`, `duration_ms`, `device_id`, `artist`, `title`, `album`, `album_artist`. The names are a copy taken at play time, so scrobbling works after tag edits or deletion. Play counts and last-played are derived from this table. The same rows are appended to the device's event file first; the database is the folded view.
 - **`artwork`**: `id`, `album_key`, `root_folder_id`, `rel_path`, `kind` (`cover` | `back` | `leaflet` | `disc` | `other`), `ord`. Embedded covers are read from the files and are not rows. v1 ships the table; the extended-artwork UI is later work.
 - **`library_setting`**: `key`, `value`, for per-Library settings such as which tag field feeds which Facet. Per-device settings live in `device.json`, never here.
+- **Housekeeping Crate** tables: `crate_dismissal`, `write_failure`, `unresolved_match`. See [Housekeeping Crate](housekeeping-crate.md).
 - **FTS5** (derived): one table over folded title, artists, album, genres, styles, weighted with bm25 (title > artist > album > genre/style). Paths are excluded; the Files view filters paths itself.
 
 ## Versioning
