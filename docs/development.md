@@ -9,9 +9,9 @@
 
 ## Toolchain
 
-- Rust: stable, pinned by `rust-toolchain.toml`.
+- Rust: pinned to an exact stable release in `rust-toolchain.toml`. To move to a new release, change the version there in its own PR; CI then shows any new lints. There is no separate minimum Rust version (`rust-version`): the pinned release is the only one we build with.
 - Node: 24 LTS, pinned in `app/package.json` (Volta reads it; `actions/setup-node` too).
-- Linux also needs `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`.
+- Linux also needs `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev`.
 
 ## Common commands
 

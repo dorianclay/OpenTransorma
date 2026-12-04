@@ -3,7 +3,6 @@ name = "opentransorma"
 version = "0.1.0"
 description = "Organize and listen to your local music library."
 edition.workspace = true
-rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
@@ -21,6 +20,7 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
+tauri-plugin-dialog = "2"
 
 [lints]
 workspace = true
