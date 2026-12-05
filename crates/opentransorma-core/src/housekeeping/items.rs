@@ -482,7 +482,7 @@ pub(super) fn variant_subject(field: VariantField, key: &str) -> String {
 }
 
 /// Splits a subject from [`variant_subject`].
-pub(super) fn parse_variant_subject(subject: &str) -> Option<(VariantField, &str)> {
+pub(crate) fn parse_variant_subject(subject: &str) -> Option<(VariantField, &str)> {
     let (field, key) = subject.split_once(':')?;
     Some((VariantField::parse(field)?, key))
 }

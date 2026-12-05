@@ -11,6 +11,7 @@ const MIGRATIONS: &[&str] = &[
     RECORDINGS_MIGRATION,
     SEARCH_MIGRATION,
     HOUSEKEEPING_MIGRATION,
+    TAG_EDITOR_MIGRATION,
 ];
 
 /// Adds what Recording grouping needs. A Library migrated across it already has Tags,
@@ -24,6 +25,10 @@ const SEARCH_MIGRATION: &str = include_str!("migration_search.sql");
 /// What the Housekeeping Crate needs: when the first scan ran, for "New". Found by
 /// content, like [`SEARCH_MIGRATION`].
 const HOUSEKEEPING_MIGRATION: &str = include_str!("migration_housekeeping.sql");
+
+/// What the tag editor needs: the edit a failed write tried, for **Retry write**. Found
+/// by content, like [`SEARCH_MIGRATION`].
+const TAG_EDITOR_MIGRATION: &str = include_str!("migration_tag_editor.sql");
 
 /// The version `migration_facets.sql` brings the schema to. A Library migrated across
 /// it already has Tags, so its Facets and Albums are derived right away.

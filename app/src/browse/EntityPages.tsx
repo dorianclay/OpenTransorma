@@ -1,11 +1,13 @@
 // The Artist, Album, Genre and Style pages. Each opens with a full-width header and
 // Play / Shuffle play, which start the Queue from that page (album gain applies when
 // it is an Album); clicking a Song plays the page from that Song.
-import { useCallback } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { formatDuration } from '../format'
 import type { Player } from '../player'
 import { Link } from '../router'
+import { useRouter } from '../routes'
+import { editAlbum } from '../tags/open'
 import * as browse from './api'
 import type { Tagged, Tile } from './api'
 import { useLoad, usePaged } from './load'
@@ -105,6 +107,30 @@ export function ArtistPage({ name, player }: { name: string; player: Player }) {
 export function AlbumPage({ artist, title, player }: { artist: string; title: string; player: Player }) {
   const load = useCallback(() => browse.albumView(artist, title), [artist, title])
   const { data: album, loading, error } = useLoad(load)
+  const { navigate } = useRouter()
+  // After an edit renames the Album or its Album Artist, follow its Songs to the new
+  // Album instead of showing an empty page.
+  const shown = useRef<string | null>(null)
+  const firstSong = album?.songs[0]?.id ?? null
+  useEffect(() => {
+    if (firstSong) {
+      shown.current = firstSong
+      return
+    }
+    const last = shown.current
+    if (loading || album || !last) return
+    shown.current = null
+    let live = true
+    browse.songView(last).then((view) => {
+      const moved = view?.details.album
+      if (live && moved && (moved.albumArtist !== artist || moved.title !== title)) {
+        navigate({ view: 'album', artist: moved.albumArtist, title: moved.title })
+      }
+    }, () => {})
+    return () => {
+      live = false
+    }
+  }, [firstSong, loading, album, artist, title, navigate])
   if (!album) return <NotFound kind="Album" title={title} loading={loading} error={error} />
 
   const source = { kind: 'album', key: album.key } as const
@@ -126,6 +152,9 @@ export function AlbumPage({ artist, title, player }: { artist: string; title: st
         }
       >
         <PlayButtons source={source} what={album.title} disabled={songs.length === 0} />
+        <button type="button" className="button" disabled={songs.length === 0} onClick={() => editAlbum(songs.map((s) => s.id))}>
+          Edit album
+        </button>
       </Hero>
       <SongList
         label={album.title}

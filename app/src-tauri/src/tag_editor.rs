@@ -1,0 +1,249 @@
+//! The tag editor (docs/spec/tag-editing.md): thin commands over
+//! `opentransorma_core::tag_editor`.
+//!
+//! A save is planned on the Library thread, then each file is written on a blocking
+//! worker (never the UI thread, never the Library thread, so the Library stays usable
+//! during a bulk save) and recorded on the Library thread as soon as it is written.
+//! `tag-save-progress` reports each file; `songs-changed` and `crate-changed` follow a
+//! save that changed anything. The last edit is kept, in memory, for **Undo**.
+//! Changes to a read-only Library fail with the core's "open read-only" error.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use opentransorma_core::facets;
+use opentransorma_core::library::Library;
+use opentransorma_core::queue::SongId;
+use opentransorma_core::tag_editor::{
+    self, EditRequest, EditorError, EditorView, SavePlan, SaveSummary, UndoEdit,
+};
+use opentransorma_core::tags::write::CoverEdit;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter};
+
+use crate::session::LibraryHandle;
+use crate::{Shared, blocking, err};
+
+/// The last edit, for Undo. One level, for this session.
+static LAST_EDIT: Mutex<Option<UndoEdit>> = Mutex::new(None);
+
+/// Runs `f` on the open Library.
+fn on_library<R: Send + 'static>(
+    library: &LibraryHandle,
+    f: impl FnOnce(&Library) -> Result<R, EditorError> + Send + 'static,
+) -> Result<R, String> {
+    library
+        .with_library(move |l| Ok(f(l)))
+        .map_err(err)?
+        .map_err(err)
+}
+
+/// A new front cover: an image file the user picked, or none.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum CoverInput {
+    Replace { path: PathBuf },
+    Remove,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveProgress {
+    done: usize,
+    total: usize,
+}
+
+/// Writes every file of `plan` in turn, recording each on the Library thread. What it
+/// saved becomes the edit Undo puts back, or with `continues` joins it.
+fn run(
+    library: &LibraryHandle,
+    app: &AppHandle,
+    plan: SavePlan,
+    continues: bool,
+) -> Result<SaveSummary, String> {
+    let total = plan.jobs.len();
+    let mut summary = SaveSummary::default();
+    let mut undo = None::<UndoEdit>;
+    let result = (|| {
+        for (i, job) in plan.jobs.into_iter().enumerate() {
+            let outcome = job.write(plan.allow_downloads);
+            let recorded = on_library(library, move |l| {
+                let id = l.id();
+                tag_editor::record(l, &job, outcome).map(|r| (id, r))
+            })?;
+            let (id, recorded) = recorded;
+            if let Some(entry) = recorded.undo {
+                undo.get_or_insert_with(|| UndoEdit::new(id))
+                    .songs
+                    .push(entry);
+            }
+            summary.add(recorded.report);
+            let _ = app.emit("tag-save-progress", SaveProgress { done: i + 1, total });
+        }
+        Ok::<_, String>(())
+    })();
+    if summary.saved > 0 || !summary.failed.is_empty() {
+        let _ = app.emit("songs-changed", ());
+        let _ = app.emit("crate-changed", ());
+    }
+    let mut last = LAST_EDIT.lock().unwrap_or_else(|e| e.into_inner());
+    match (last.as_mut(), undo) {
+        (Some(earlier), Some(undo)) if continues && earlier.library == undo.library => {
+            earlier.songs.extend(undo.songs);
+        }
+        (_, undo) if !continues || undo.is_some() => *last = undo,
+        _ => {}
+    }
+    result.map(|()| summary)
+}
+
+/// What the editor shows for these Songs.
+#[tauri::command]
+pub async fn tags_editor_view(songs: Vec<SongId>, state: Shared<'_>) -> Result<EditorView, String> {
+    let library = state.library.clone();
+    blocking(move || on_library(&library, move |l| tag_editor::editor_view(l, &songs))).await
+}
+
+/// Saves the editor's changes to every Song of `request`, file by file. `continues`
+/// marks a follow-up of the last save (its conflicts answered): Undo then undoes both.
+#[tauri::command]
+pub async fn tags_save(
+    request: EditRequest,
+    cover: Option<CoverInput>,
+    continues: Option<bool>,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<SaveSummary, String> {
+    let library = state.library.clone();
+    blocking(move || {
+        let mut request = request;
+        request.cover = match cover {
+            Some(CoverInput::Replace { path }) => Some(CoverEdit::Replace(
+                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+            )),
+            Some(CoverInput::Remove) => Some(CoverEdit::Remove),
+            None => None,
+        };
+        let plan = on_library(&library, move |l| tag_editor::plan_edit(l, request))?;
+        run(&library, &app, plan, continues.unwrap_or(false))
+    })
+    .await
+}
+
+/// How many Songs the last edit saved, if it can be undone.
+#[tauri::command]
+pub fn tags_last_edit() -> Option<usize> {
+    LAST_EDIT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|u| u.songs.len())
+}
+
+/// **Undo**: writes the previous values of the last edit back.
+#[tauri::command]
+pub async fn tags_undo(app: AppHandle, state: Shared<'_>) -> Result<SaveSummary, String> {
+    let library = state.library.clone();
+    blocking(move || {
+        let undo = LAST_EDIT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or("there is no edit to undo")?;
+        let plan = on_library(&library, move |l| tag_editor::plan_undo(l, &undo))?;
+        let summary = run(&library, &app, plan, false);
+        // Undoing an Undo isn't offered.
+        *LAST_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        summary
+    })
+    .await
+}
+
+/// **Retry write** for a failed write in the Housekeeping Crate.
+#[tauri::command]
+pub async fn crate_retry_write(
+    failure: i64,
+    allow_downloads: bool,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<SaveSummary, String> {
+    let library = state.library.clone();
+    blocking(move || {
+        let plan = on_library(&library, move |l| {
+            tag_editor::plan_retry(l, failure, allow_downloads)
+        })?;
+        let summary = run(&library, &app, plan, false)?;
+        let _ = app.emit("crate-changed", ());
+        Ok(summary)
+    })
+    .await
+}
+
+/// **Pick the spelling to keep** for a spelling-variant item in the Housekeeping Crate.
+#[tauri::command]
+pub async fn crate_pick_spelling(
+    subject: String,
+    spelling: String,
+    allow_downloads: bool,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<SaveSummary, String> {
+    let library = state.library.clone();
+    blocking(move || {
+        let plan = on_library(&library, move |l| {
+            tag_editor::plan_spelling(l, &subject, &spelling, allow_downloads)
+        })?;
+        run(&library, &app, plan, false)
+    })
+    .await
+}
+
+/// **Never split this value**: a Split Exception for the whole Library.
+#[tauri::command]
+pub async fn tags_never_split(
+    field: String,
+    value: String,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<bool, String> {
+    let library = state.library.clone();
+    let added = blocking(move || {
+        on_library(&library, move |l| {
+            Ok(facets::add_split_exception(l, &field, &value)?)
+        })
+    })
+    .await?;
+    let _ = app.emit("songs-changed", ());
+    let _ = app.emit("crate-changed", ());
+    Ok(added)
+}
+
+/// **Separator for this Song…**: the Song's own Separators for `field`, or with `None`
+/// the Library's again.
+#[tauri::command]
+pub async fn tags_set_song_separators(
+    song: SongId,
+    field: String,
+    separators: Option<Vec<String>>,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<(), String> {
+    let library = state.library.clone();
+    blocking(move || {
+        on_library(&library, move |l| {
+            let list: Option<Vec<&str>> = separators
+                .as_ref()
+                .map(|s| s.iter().map(String::as_str).collect());
+            Ok(facets::set_song_separators(
+                l,
+                song,
+                &field,
+                list.as_deref(),
+            )?)
+        })
+    })
+    .await?;
+    let _ = app.emit("songs-changed", ());
+    let _ = app.emit("crate-changed", ());
+    Ok(())
+}

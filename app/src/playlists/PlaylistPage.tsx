@@ -7,6 +7,7 @@ import * as api from '../api'
 import type { SongRow } from '../api'
 import type { Player } from '../player'
 import { useRouter } from '../routes'
+import { editTags } from '../tags/open'
 import { SongTable } from '../views/SongTable'
 import * as playlists from './api'
 import type { PlaylistView, Sort, SortColumn } from './api'
@@ -205,6 +206,14 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
         ) : (
           <Menu at={menu.at} label="Songs" onClose={() => setMenu(null)}>
             <MenuItem onSelect={() => setMenu({ ...menu, adding: true })}>Add to Playlist…</MenuItem>
+            <MenuItem
+              onSelect={() => {
+                setMenu(null)
+                editTags(menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? []))
+              }}
+            >
+              Edit tags…
+            </MenuItem>
             <MenuItem
               disabled={readOnly}
               onSelect={() => {

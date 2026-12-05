@@ -295,6 +295,11 @@ fn new_id3_slot(field: &str) -> Id3Slot {
     if field == "GENRE" {
         return Id3Slot::Text("TCON".into());
     }
+    // The reader names a `TBPM` frame `TBPM` (lofty has no Vorbis name for it), so the
+    // tag editor writes an ID3 BPM under that name, into the frame every ID3 reader knows.
+    if field == "TBPM" {
+        return Id3Slot::Text("TBPM".into());
+    }
     let mapped = ItemKey::from_key(TagType::VorbisComments, field)
         .and_then(|k| k.map_key(TagType::Id3v2))
         // Only a key that the reader maps back to the same name.
