@@ -85,7 +85,7 @@ function View({
 }) {
   switch (route.view) {
     case 'home':
-      return <HomePage coreVersion={coreVersion} />
+      return <HomePage coreVersion={coreVersion} library={library} />
     case 'artists':
     case 'albums':
     case 'genres':

@@ -24,6 +24,8 @@ Shelves of tiles, each hidden when empty (except Recently played, which says wha
 
 Each shelf is one row that scrolls sideways inside the page; Home is never wider than the window.
 
+With nothing to browse, Home leads to adding music instead. With no Library open, it offers **Choose Root Folder…**. With an open Library that has no Songs at all, it offers **Change Root Folder…**. Both open the same folder chooser as Files and then show Files. Once the Library has Songs, even ones whose Tags aren't read yet, the button goes away and Home only says the shelves will fill in as Tags are read.
+
 ## Grids
 
 Artists, Genres and Styles are sorted by name; Albums by title, then Album Artist. A tile shows the name and a Song count (Albums: Album Artist and year). Album tiles show the embedded artwork of the Album's first local Song (by disc and track); other tiles, and Albums without artwork, show initials. Artist, Genre and Style tiles are round, Album tiles square.
