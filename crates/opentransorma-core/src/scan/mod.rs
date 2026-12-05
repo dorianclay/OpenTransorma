@@ -10,6 +10,7 @@ mod cloud;
 #[cfg(target_os = "macos")]
 mod macos;
 mod matching;
+mod playlists;
 mod read_tags;
 pub mod rules;
 mod tracer;
@@ -30,6 +31,7 @@ use crate::library::Library;
 use matching::{Candidate, Verdict};
 
 pub use cloud::{DownloadsForbidden, forbid_downloads_on_this_thread, is_download_refused};
+pub use playlists::{IMPORTED_FOLDER, ImportedPlaylist, PlaylistImportReport, UnresolvedEntry};
 pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
 pub use rules::FileKind;
 pub use tracer::{SongEntry, list_songs};
@@ -62,7 +64,7 @@ pub struct ScanReport {
     pub cloud_only: usize,
     /// Songs created for audio files that matched no Song.
     pub new_songs: usize,
-    /// Playlist files seen (imported by later work).
+    /// Playlist files seen.
     pub playlist_files: usize,
     /// Songs whose file was found under a new path (moved or renamed). Missing Songs
     /// found again count here too.
@@ -72,6 +74,8 @@ pub struct ScanReport {
     /// Files that matched several Songs, left for the Housekeeping Crate to decide
     /// (`unresolved_match`).
     pub unresolved: usize,
+    /// New playlist files imported and imported ones found changed on disk.
+    pub playlist_import: PlaylistImportReport,
     /// Folders and files the walk couldn't look at. Songs inside them are left as they
     /// were, never marked Missing.
     pub problems: Vec<WalkProblem>,
@@ -94,6 +98,10 @@ pub struct ScanReport {
 /// No cloud-only file is read, so nothing is downloaded. A local file is read (its
 /// audio key, at most 256 KiB) only if it matched nothing cheaper and a Song not seen
 /// has an audio key to compare. `device_id` is this device's ID from `device.json`.
+///
+/// New playlist files are then imported as Playlists, and imported ones that changed
+/// on disk are flagged (see [`PlaylistImportReport`]). Only local playlist files are
+/// read.
 pub fn scan(library: &mut Library, device_id: Uuid) -> Result<ScanReport, ScanError> {
     let root = library.root_folder().to_owned();
     // The walk reads no file contents, and audio keys are only read from local files;
@@ -117,7 +125,10 @@ pub fn scan(library: &mut Library, device_id: Uuid) -> Result<ScanReport, ScanEr
     };
     let report = record(library, device_id, &walk, now_ms(), &mut key_of);
     drop(guard);
-    report
+    let mut report = report?;
+    // After the Songs are recorded, so new playlist files can point at new Songs.
+    report.playlist_import = playlists::import(library, &walk, now_ms())?;
+    Ok(report)
 }
 
 /// Writes a walk's audio files into the working copy, in one transaction.
