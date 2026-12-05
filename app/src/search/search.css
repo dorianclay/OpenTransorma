@@ -1,0 +1,118 @@
+/* ---------- Search: the drop-down under the search box ---------- */
+
+.search {
+  position: relative;
+}
+
+.search-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+.search-group + .search-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.search-group-label {
+  padding: 6px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.search-option {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: default;
+}
+
+.search-option[aria-selected='true'] {
+  background: var(--chip);
+}
+
+.search-option[data-status='missing'],
+.search-option[data-status='unimportable'] {
+  color: var(--muted);
+}
+
+.search-option .small {
+  flex: none;
+  max-width: 45%;
+}
+
+.search-all {
+  color: var(--accent);
+}
+
+.search-note {
+  padding: 8px 10px;
+}
+
+.error-text {
+  color: var(--accent);
+}
+
+/* ---------- Search: the results page ---------- */
+
+.search-section {
+  margin-bottom: 22px;
+}
+
+.search-heading {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-albums {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 2 260px;
+  column-gap: 28px;
+}
+
+.search-albums li {
+  padding: 3px 0;
+  break-inside: avoid;
+}
+
+.search-songs {
+  display: flex;
+  flex-direction: column;
+}
+
+.search-more {
+  margin-top: 8px;
+}
+
+.search-suggestion {
+  color: var(--accent);
+  font-weight: 600;
+}

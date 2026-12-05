@@ -12,38 +12,129 @@
 //! the vocabulary: a misspelt first letter, or a missing one, isn't corrected (a
 //! swapped or extra one is).
 //! The respelt query is offered only if it finds something.
+//!
+//! The index holds folded text, so a respelt word is shown the way the Library spells
+//! it ([`library_spelling`]): `jornee` suggests "Journée", not `journee`. Words that
+//! needed no respelling are shown as they were typed.
 
-use rusqlite::{Connection, OptionalExtension};
+use std::collections::HashMap;
 
-use super::{match_expression, matching_songs, query_terms};
+use rusqlite::{Connection, OptionalExtension, params};
+use unicode_normalization::char::is_combining_mark;
 
-/// A respelt query that finds something, as folded words joined by spaces.
+use super::{is_apostrophe, is_word_char, match_expression, matching_songs, query_terms};
+
+/// A respelt query that finds something, in the Library's spelling (see the module
+/// docs), words joined by spaces.
 pub(super) fn suggest(conn: &Connection, query: &str) -> rusqlite::Result<Option<String>> {
-    let terms = query_terms(query);
-    let mut respelt = Vec::with_capacity(terms.len());
-    let mut changed = false;
-    for term in terms {
+    // (as shown, as searched, respelt)
+    let mut respelt: Vec<(String, String, bool)> = Vec::new();
+    for (typed, term) in typed_words(query) {
         if is_known_prefix(conn, &term)? {
-            respelt.push(term);
+            respelt.push((typed, term, false));
             continue;
         }
         match closest_term(conn, &term)? {
-            Some(better) => {
-                respelt.push(better);
-                changed = true;
-            }
+            Some(better) => respelt.push((String::new(), better, true)),
             None => return Ok(None),
         }
     }
-    if !changed {
+    if !respelt.iter().any(|(_, _, changed)| *changed) {
         return Ok(None);
     }
-    let suggestion = respelt.join(" ");
-    let finds_something = match match_expression(&suggestion) {
+    let searched: Vec<&str> = respelt.iter().map(|(_, term, _)| term.as_str()).collect();
+    let finds_something = match match_expression(&searched.join(" ")) {
         Some(expression) => !matching_songs(conn, &expression, 1)?.0.is_empty(),
         None => false,
     };
-    Ok(finds_something.then_some(suggestion))
+    if !finds_something {
+        return Ok(None);
+    }
+    let mut shown = Vec::with_capacity(respelt.len());
+    for (typed, term, changed) in respelt {
+        shown.push(if changed {
+            library_spelling(conn, &term)?.unwrap_or(term)
+        } else {
+            typed
+        });
+    }
+    Ok(Some(shown.join(" ")))
+}
+
+/// The words of `text` as written, each with the one search term it folds to. The
+/// words are split where the tokenizer would split the folded text, so `AC/DC` is
+/// `AC` and `DC`; apostrophes and combining marks stay inside a word, as folding
+/// removes them (`Don’t` is one word, `dont`). A word that folds to several terms
+/// (rare: `½` folds to `1⁄2`) gives each term as itself.
+fn typed_words(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for word in written_words(text) {
+        let mut terms = query_terms(word);
+        if terms.len() == 1 {
+            out.push((word.to_owned(), terms.pop().unwrap_or_default()));
+        } else {
+            out.extend(terms.into_iter().map(|t| (t.clone(), t)));
+        }
+    }
+    out
+}
+
+/// The words of `text` as written (see [`typed_words`]), without apostrophes at
+/// either end, so a quoted 'Journée' is `Journée`.
+fn written_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(is_word_char(c) || is_apostrophe(c) || is_combining_mark(c)))
+        .map(|w| w.trim_matches(is_apostrophe))
+        .filter(|w| !w.is_empty())
+}
+
+/// How many Songs containing a word are read to find how the Library spells it.
+const SPELLINGS_FROM: i64 = 50;
+
+/// How the Library spells the indexed term `term`: the most common spelling of it
+/// among the titles, Albums, Artists, Genres and Styles of up to [`SPELLINGS_FROM`]
+/// Songs containing it (ties: the smallest, so "Journée" beats "journée"). `None` if
+/// none of them spells it as a word of its own.
+fn library_spelling(conn: &Connection, term: &str) -> rusqlite::Result<Option<String>> {
+    // A vocabulary term is all word characters, so quoting it is enough; without `*`
+    // it matches the whole word only.
+    let ids: Vec<Vec<u8>> = conn
+        .prepare_cached(
+            "SELECT d.song_id FROM (
+                 SELECT rowid AS doc FROM song_search WHERE song_search MATCH ?1 LIMIT ?2
+             ) AS m JOIN search_doc AS d ON d.doc = m.doc",
+        )?
+        .query_map(params![format!("\"{term}\""), SPELLINGS_FROM], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut song = conn.prepare_cached("SELECT title, album FROM song WHERE id = ?1")?;
+    let mut facets = conn.prepare_cached(
+        "SELECT value FROM song_facet
+         WHERE song_id = ?1 AND facet IN ('artist', 'album_artist', 'genre', 'style')",
+    )?;
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut count = |value: &str| {
+        for (word, folded) in typed_words(value) {
+            if folded == term {
+                *counts.entry(word).or_default() += 1;
+            }
+        }
+    };
+    for id in &ids {
+        let (title, album) = song.query_row([id], |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+            ))
+        })?;
+        title.iter().chain(&album).for_each(|v| count(v));
+        let mut rows = facets.query([id])?;
+        while let Some(row) = rows.next()? {
+            count(row.get_ref(0)?.as_str()?);
+        }
+    }
+    Ok(counts
+        .into_iter()
+        .min_by(|(a, m), (b, n)| n.cmp(m).then_with(|| a.cmp(b)))
+        .map(|(word, _)| word))
 }
 
 /// Whether some indexed term starts with `term`.
