@@ -148,8 +148,8 @@ export function summaryText(s: SaveSummary): string {
   return parts.join(' · ') || 'Nothing to save'
 }
 
-/** "312 files (1.9 GB)". */
-export function filesAndSize(files: number, bytes: number): string {
+/** "1.9 GB". */
+export function formatSize(bytes: number): string {
   const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
   let size = bytes
   let unit = 0
@@ -158,5 +158,10 @@ export function filesAndSize(files: number, bytes: number): string {
     unit++
   }
   const shown = unit === 0 ? String(size) : size.toFixed(size < 10 ? 1 : 0)
-  return `${plural(files, 'file')} (${shown} ${units[unit]})`
+  return `${shown} ${units[unit]}`
+}
+
+/** "312 files (1.9 GB)". */
+export function filesAndSize(files: number, bytes: number): string {
+  return `${plural(files, 'file')} (${formatSize(bytes)})`
 }

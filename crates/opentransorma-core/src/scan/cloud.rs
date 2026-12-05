@@ -9,6 +9,11 @@
 //!
 //! On Windows and Linux [`forbid_downloads_on_this_thread`] does nothing yet. Windows
 //! needs the Cloud Files API's equivalent, to be verified on real hardware.
+//!
+//! Reads the user agreed may download (**Download & read**, `scan/download.rs`, and the
+//! tag editor's confirmed saves of cloud-only files) mark their thread the other way
+//! with [`allow_downloads_on_this_thread`], so they download even on a thread that
+//! forbade it earlier.
 
 use std::io;
 use std::marker::PhantomData;
@@ -51,6 +56,60 @@ impl Drop for DownloadsForbidden {
         if let Err(e) = macos::set_thread_policy(self.previous) {
             log::warn!("couldn't restore this thread's download policy: {e}");
         }
+    }
+}
+
+/// While alive, this thread may download cloud-only files: reading one downloads it.
+/// Dropping it restores the thread's previous policy. Only for reads the user asked
+/// for (Download & read).
+#[derive(Debug)]
+#[must_use = "the thread's previous policy is back as soon as the guard is dropped"]
+pub struct DownloadsAllowed {
+    #[cfg(target_os = "macos")]
+    previous: std::ffi::c_int,
+    _this_thread_only: PhantomData<*const ()>,
+}
+
+/// Allows downloading cloud-only files on the calling thread until the returned guard
+/// is dropped. That is every thread's default; this makes it so even on a thread that
+/// forbade downloads, and says in the code that the reads that follow may download.
+pub fn allow_downloads_on_this_thread() -> io::Result<DownloadsAllowed> {
+    #[cfg(target_os = "macos")]
+    {
+        let previous = macos::thread_policy()?;
+        macos::set_thread_policy(macos::IOPOL_MATERIALIZE_DATALESS_FILES_ON)?;
+        Ok(DownloadsAllowed {
+            previous,
+            _this_thread_only: PhantomData,
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(DownloadsAllowed {
+            _this_thread_only: PhantomData,
+        })
+    }
+}
+
+impl Drop for DownloadsAllowed {
+    fn drop(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Err(e) = macos::set_thread_policy(self.previous) {
+            log::warn!("couldn't restore this thread's download policy: {e}");
+        }
+    }
+}
+
+/// Whether reads on this thread may download cloud-only files now.
+#[cfg(test)]
+pub(crate) fn downloads_allowed_here() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos::thread_policy().ok() != Some(macos::IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
     }
 }
 
@@ -157,6 +216,17 @@ mod tests {
             assert_eq!(other, before);
         }
         assert_eq!(macos::thread_policy().unwrap(), before);
+    }
+
+    #[test]
+    fn downloads_are_allowed_inside_a_forbidding_thread_and_forbidden_again_after() {
+        let _forbidden = forbid_downloads_on_this_thread().unwrap();
+        {
+            let _allowed = allow_downloads_on_this_thread().unwrap();
+            assert!(downloads_allowed_here());
+        }
+        #[cfg(target_os = "macos")]
+        assert!(!downloads_allowed_here());
     }
 
     #[cfg(target_os = "macos")]

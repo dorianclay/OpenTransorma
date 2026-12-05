@@ -24,6 +24,29 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); storage is i
 - **Partial reads are impossible:** on both OneDrive and iCloud, the first `read` of a cloud-only file downloads all of it. So no tag, duration or audio-key work can be done without a full download.
 - **OneDrive renames:** renaming or moving a cloud-only OneDrive file on this machine downloads it (iCloud does not). Any future feature that moves or renames files must account for this.
 
+## Download & read
+
+The Housekeeping Crate's **Not read yet** section offers **Download & read** for the selected Songs or all of them (#111). It is the scanner's one read that downloads on purpose (`scan/download.rs`), marked the same way as the tag editor's confirmed saves of cloud-only files.
+
+- **Plan:** `plan_download` takes the chosen Songs that are still present, cloud-only and `pending`, in path order, with their total size; the Crate confirms "*n* files (*size*) will be downloaded…" first. A read-only Library is refused.
+- **Read:** `DownloadJob::read` reads one file exactly as the tag readers do (Tags, a decode check, the audio key), on a thread marked with `allow_downloads_on_this_thread` (macOS: `IOPOL_MATERIALIZE_DATALESS_FILES_ON` for the thread, restored after; elsewhere reads recall by default). The first `read` makes OneDrive or iCloud download the whole file and blocks until it has. The app runs it on a blocking worker, never the Library thread, one file at a time: each is a full download, and providers throttle many at once.
+- **Record:** `record_download` records the result with the scan's own code (`read_tags::record`): the `song` columns, the tag cache, Facets, Album, search document and Recording, the audio key (and a fold into a Missing Song with the same audio), and `is_cloud_only = 0`, so artwork is read from the file from then on. As for the scan, only if the Song still has the size and modified time it had when planned and is still present: both survive a download unchanged on OneDrive and iCloud (research/cloud-placeholders). A Song that changed meanwhile stays Not read yet; its file is local now, so the next scan or the watcher reads it the ordinary way.
+- **Failures don't stop the batch.** A file that downloads but can't be decoded becomes Unimportable, a Problem, as when a scan finds one. A file that couldn't be read (no network, the provider refused or `EDEADLK`, gone, no permission) stays Not read yet, and the reason is shown in the run's summary rather than stored: it isn't something to fix in the Library, and the next try may work.
+- **Progress and Cancel:** progress after every file (count and bytes); Cancel stops before the next file. A download under way can't be interrupted: the read blocks until the provider is done.
+- **Tests** use local files the Library records as cloud-only, as the scan's tests do, and fake readers for a provider that refuses or fails (`scan/download/tests.rs`). Real placeholders are the manual check below.
+
+### Manual check on real placeholders (#46)
+
+Not yet done. With a test Library whose Root Folder is in iCloud Drive (macOS), and another in OneDrive with Files On-Demand (macOS, and Windows for #46), never a personal music library:
+
+1. Put 3 tagged audio files (one deliberately corrupt) in the Root Folder, open the Library, and let the scan finish. Free up space on all three (Finder **Remove Download**; OneDrive **Free up space**), then **Rescan**: the Crate lists 3 under Not read yet with the right total size, and nothing downloaded (`ls -lO` shows `dataless` on macOS; the cloud icon on Windows).
+2. Select one, **Download & read…**, confirm: it downloads (the cloud icon goes), its Tags appear in Browse and Search, it leaves Not read yet, its artwork shows. `stat` before and after shows the same size and modified time (record this for OneDrive on Windows).
+3. **Download & read all…** with the network off: both stay Not read yet with the provider's reason; nothing is marked Unimportable. Network on, run it again: the good file is read, the corrupt one is Unimportable under Problems.
+4. With ten or more placeholders, **Cancel** after the first: the line says how many are left, and the rest stay Not read yet.
+5. Open the same Library read-only on a second device: the buttons are off.
+
+Record the results (provider, OS, file sizes, times per file, anything a provider did differently) here and in #46.
+
 ## Staying in step
 
 - **When cached Tags are fresh:** while the file's path, size and modified time are unchanged. A changed size or modified time means re-read the file. **Tags win** and the cache is overwritten. Data the Library Database owns (Playlists, Plays, Recording links, Separator overrides) is never touched by a re-read.
@@ -89,4 +112,4 @@ How it works:
 - **Windows:** cloud-only files would be detected by `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` (available from directory enumeration), with downloads blocked by the Cloud Files API's equivalent policy. To be tested on real hardware as part of the Windows CI and packaging work.
 - **Linux:** treated as having no cloud-only files.
 - **Remote renames and moves** (OneDrive web, another device): whether this device's file ID survives one is unknown. Steps 3–4 of the matching order cover it.
-- **Full-library scale and provider throttling** during Download & read.
+- **Full-library scale and provider throttling** during Download & read, and the [manual check on real placeholders](#manual-check-on-real-placeholders-46).
