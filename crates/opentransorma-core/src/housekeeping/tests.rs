@@ -901,6 +901,82 @@ fn a_changed_playlist_file_is_reimported_or_kept() {
     let _ = c;
 }
 
+#[test]
+fn an_unmatched_playlist_entry_is_found_or_removed() {
+    let mut f = fixture();
+    for name in ["a.mp3", "b.mp3", "c.mp3"] {
+        f.touch(name, name.as_bytes());
+    }
+    f.touch("Mix.m3u8", b"a.mp3\ngone-1.mp3\nb.mp3\ngone-2.mp3\n");
+    f.scan();
+    let (a, b, c) = (f.id("a.mp3"), f.id("b.mp3"), f.id("c.mp3"));
+    let playlist: Vec<u8> = f
+        .conn()
+        .query_row("SELECT playlist_id FROM playlist_import", [], |r| r.get(0))
+        .unwrap();
+    let playlist = crate::playlists::PlaylistId(Uuid::from_slice(&playlist).unwrap());
+    assert_eq!(f.entries(playlist), [(0, a), (1, b)]);
+
+    let found = f.items(ItemKind::UnmatchedEntry);
+    assert_eq!(
+        found.iter().map(|i| i.subject.as_str()).collect::<Vec<_>>(),
+        ["1:Mix.m3u8", "3:Mix.m3u8"]
+    );
+    assert!(
+        matches!(&found[0].detail, Detail::UnmatchedEntry { playlist_name, entry, ord: 1, .. }
+        if playlist_name == "Mix" && entry == "gone-1.mp3")
+    );
+    assert_eq!(ItemKind::UnmatchedEntry.section(), Section::NeedsDecision);
+    // Counted once per Playlist in the badge, however many entries it has.
+    let o = overview(&f.library).unwrap();
+    assert_eq!(o.badge, 1);
+    assert_eq!(f.count(ItemKind::UnmatchedEntry), (2, 0));
+
+    // Find…: the Song goes where the entry stood in the file.
+    assert_eq!(
+        find_unmatched_entry(&f.library, "1:Mix.m3u8", c).unwrap(),
+        1
+    );
+    assert_eq!(f.entries(playlist), [(0, a), (1, c), (2, b)]);
+    assert_eq!(f.subjects(ItemKind::UnmatchedEntry), ["3:Mix.m3u8"]);
+    assert!(matches!(
+        find_unmatched_entry(&f.library, "1:Mix.m3u8", c),
+        Err(CrateError::NoItem)
+    ));
+
+    // Remove entry: forgotten; the Playlist is unchanged.
+    remove_unmatched_entry(&f.library, "3:Mix.m3u8").unwrap();
+    assert!(f.items(ItemKind::UnmatchedEntry).is_empty());
+    assert_eq!(f.entries(playlist), [(0, a), (1, c), (2, b)]);
+
+    // Not offered once their Playlist is deleted.
+    f.touch("Other.m3u8", b"nowhere.mp3\n");
+    f.scan();
+    assert_eq!(f.items(ItemKind::UnmatchedEntry).len(), 1);
+    f.touch("Third.m3u8", b"one.mp3\ntwo.mp3\n");
+    f.scan();
+    assert_eq!(f.items(ItemKind::UnmatchedEntry).len(), 3);
+    assert_eq!(overview(&f.library).unwrap().badge, 2, "Other and Third");
+    let other: Vec<u8> = f
+        .conn()
+        .query_row(
+            "SELECT playlist_id FROM playlist_import WHERE rel_path = 'Other.m3u8'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    crate::playlists::delete_playlist(
+        &f.library,
+        crate::playlists::PlaylistId(Uuid::from_slice(&other).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(
+        f.items(ItemKind::UnmatchedEntry).len(),
+        2,
+        "only Third's are left"
+    );
+}
+
 // ---- Paging and read-only --------------------------------------------------------------
 
 #[test]
@@ -955,6 +1031,8 @@ fn a_read_only_library_shows_the_crate_but_refuses_every_change() {
     refused(reject_link(&ro, a, a));
     refused(reimport_playlist(&ro, "Mix.m3u8").map(drop));
     refused(keep_my_playlist(&ro, "Mix.m3u8"));
+    refused(find_unmatched_entry(&ro, "0:Mix.m3u8", a).map(drop));
+    refused(remove_unmatched_entry(&ro, "0:Mix.m3u8"));
     refused(set_gap_checklist(&ro, &["STYLE"]));
     refused(split_on(&ro, Facet::Artist, " x ", SplitScope::Library));
     refused(never_split(&ro, Facet::Artist, "A, B"));

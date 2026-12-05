@@ -8,7 +8,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::items::{collect, parse_candidates, parse_variant_subject, variant_key};
+use super::items::{
+    collect, parse_candidates, parse_unmatched_subject, parse_variant_subject, variant_key,
+};
 use super::{CHECKLIST_SETTING, CrateError, DEFAULT_CHECKLIST, ItemKind, VariantField};
 use crate::app_data::now_ms;
 use crate::facets::{self, Facet};
@@ -500,6 +502,86 @@ pub fn keep_my_playlist(library: &Library, rel_path: &str) -> Result<(), CrateEr
         return Err(CrateError::NoItem);
     }
     tx.commit()?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------
+// Playlist entries that matched no Song
+
+/// The import and Playlist of an unmatched entry (by its subject), if it is still one.
+fn unmatched_entry(conn: &Connection, subject: &str) -> Result<(i64, usize, Vec<u8>), CrateError> {
+    let (rel_path, ord) = parse_unmatched_subject(subject).ok_or(CrateError::NoItem)?;
+    let import = import_id(conn, rel_path)?;
+    let playlist: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT i.playlist_id FROM playlist_import_unresolved u
+             JOIN playlist_import i ON i.id = u.import_id
+             JOIN playlist p ON p.id = i.playlist_id
+             WHERE u.import_id = ?1 AND u.ord = ?2",
+            params![import, ord as i64],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok((import, ord, playlist.ok_or(CrateError::NoItem)?))
+}
+
+/// **Find…** for a playlist entry that matched no Song: `song` is what the entry meant.
+/// It goes into the Playlist where the entry stood in the file (after the entries before
+/// it that did match, as far as the Playlist still has them), and the entry leaves the
+/// Crate. Returns the position it went to.
+pub fn find_unmatched_entry(
+    library: &Library,
+    subject: &str,
+    song: SongId,
+) -> Result<usize, CrateError> {
+    library.require_read_write()?;
+    let tx = library.conn().unchecked_transaction()?;
+    let (import, ord, playlist) = unmatched_entry(&tx, subject)?;
+    require_song(&tx, song)?;
+    // The file's entries before this one, less those that matched no Song.
+    let unmatched_before: i64 = tx.query_row(
+        "SELECT count(*) FROM playlist_import_unresolved WHERE import_id = ?1 AND ord < ?2",
+        params![import, ord as i64],
+        |r| r.get(0),
+    )?;
+    let mut songs: Vec<Vec<u8>> = tx
+        .prepare_cached("SELECT song_id FROM playlist_entry WHERE playlist_id = ?1 ORDER BY ord")?
+        .query_map([&playlist], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let at = ord
+        .saturating_sub(usize::try_from(unmatched_before).unwrap_or(0))
+        .min(songs.len());
+    songs.insert(at, song.0.as_bytes().to_vec());
+    tx.execute(
+        "DELETE FROM playlist_entry WHERE playlist_id = ?1",
+        [&playlist],
+    )?;
+    {
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO playlist_entry (playlist_id, ord, song_id) VALUES (?1, ?2, ?3)",
+        )?;
+        for (i, s) in songs.iter().enumerate() {
+            insert.execute(params![playlist, i as i64, s])?;
+        }
+    }
+    tx.execute(
+        "DELETE FROM playlist_import_unresolved WHERE import_id = ?1 AND ord = ?2",
+        params![import, ord as i64],
+    )?;
+    tx.commit()?;
+    Ok(at)
+}
+
+/// **Remove entry**: forgets a playlist entry that matched no Song. The Playlist is
+/// unchanged (the entry was never in it).
+pub fn remove_unmatched_entry(library: &Library, subject: &str) -> Result<(), CrateError> {
+    library.require_read_write()?;
+    let conn = library.conn();
+    let (import, ord, _) = unmatched_entry(conn, subject)?;
+    conn.execute(
+        "DELETE FROM playlist_import_unresolved WHERE import_id = ?1 AND ord = ?2",
+        params![import, ord as i64],
+    )?;
     Ok(())
 }
 

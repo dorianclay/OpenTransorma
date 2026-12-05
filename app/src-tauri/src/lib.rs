@@ -694,6 +694,8 @@ pub fn run() {
             housekeeping::crate_variant_songs,
             housekeeping::crate_gap_checklist,
             housekeeping::crate_set_gap_checklist,
+            housekeeping::crate_find_entry,
+            housekeeping::crate_remove_entry,
             tag_editor::tags_editor_view,
             tag_editor::tags_completions,
             tag_editor::tags_save,
