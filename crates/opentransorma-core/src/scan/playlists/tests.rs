@@ -331,3 +331,20 @@ fn a_playlist_at_the_top_of_the_root_folder_goes_straight_into_imported() {
     assert_eq!(entries(&f, imported.playlist_id), ["Caf\u{e9}.mp3"]);
     assert_eq!(folder_path(&f, imported.playlist_id), ["Imported"]);
 }
+
+#[test]
+fn a_playlist_file_this_app_exported_is_not_imported() {
+    let mut f = fixture();
+    touch(&f.music, "a.mp3");
+    let exported = format!(
+        "#EXTM3U\n{}\n#EXTINF:-1,a\na.mp3\n",
+        crate::playlists::EXPORT_MARKER
+    );
+    write(&f.music, "Exported.m3u8", exported.as_bytes());
+    write(&f.music, "Theirs.m3u8", b"#EXTM3U\na.mp3\n");
+
+    let report = scan(&mut f.library, f.device).unwrap();
+
+    assert_eq!(report.playlist_import.imported.len(), 1);
+    assert_eq!(count(&f, "SELECT count(*) FROM playlist_import"), 1);
+}

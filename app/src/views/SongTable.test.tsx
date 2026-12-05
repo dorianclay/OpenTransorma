@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { SongRow } from '../api'
@@ -76,6 +76,30 @@ describe('SongTable', () => {
 
     await userEvent.click(screen.getByRole('cell', { name: 'Song 2' }))
     expect(onPlay).toHaveBeenCalledWith(2, rows[2])
+  })
+})
+
+describe('SongTable selection', () => {
+  it('selects with Cmd/Ctrl-click and Shift-click, and opens a menu for the selection', () => {
+    const rows = [song(0), song(1), song(2), song(3)]
+    const onRowMenu = vi.fn()
+    const onPlay = vi.fn()
+    table((i) => rows[i], 4, { onRowMenu, onPlay })
+    const row = (i: number) => screen.getByRole('cell', { name: `Song ${i}` }).parentElement!
+
+    fireEvent.click(row(0))
+    fireEvent.click(row(2), { shiftKey: true })
+    fireEvent.click(row(1), { ctrlKey: true })
+    expect(onPlay).toHaveBeenCalledTimes(1)
+    expect(row(0)).toHaveAttribute('aria-selected', 'true')
+    expect(row(1)).not.toHaveAttribute('aria-selected')
+
+    fireEvent.keyDown(row(2), { key: 'F10', shiftKey: true })
+    expect(onRowMenu.mock.lastCall![0]).toEqual([0, 2])
+
+    // A row outside the selection gets a menu of its own.
+    fireEvent.contextMenu(row(3))
+    expect(onRowMenu.mock.lastCall![0]).toEqual([3])
   })
 })
 

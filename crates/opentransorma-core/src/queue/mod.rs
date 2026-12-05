@@ -56,6 +56,10 @@ pub enum QueueSource {
     Playlist {
         id: Uuid,
     },
+    /// A Playlist folder (every Playlist inside it), by its id.
+    PlaylistFolder {
+        id: Uuid,
+    },
     /// A Facet value: an Artist, Genre or Style, by its key.
     Artist {
         key: String,

@@ -43,3 +43,21 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md). Storage is i
 
 - `playlist.kind`: `manual` in v1; `smart` later, with a `rules` field.
 - `playlist.previous_order`: the saved hand order, as an ordered list of Song IDs, or empty.
+
+## Details settled while building v1
+
+Where the rules above were silent, v1 does this:
+
+- **Sidebar order:** inside a folder (or the top level), its folders come first, then its Playlists, each in their own hand order. Playing, exporting and combining a folder all follow this order.
+- **Moving:** drag a Playlist onto a folder to move it in (at the end), or onto another Playlist to put it just before it. A folder dropped on the top quarter of another folder goes just before it; anywhere else on the row, into it. Dropping on the empty part of the sidebar moves to the top level. **Move to…** in each item's menu does the same from the keyboard. A folder can't move into itself or its own subfolders.
+- **New Playlist** from the sidebar lands at the top level, or inside the folder whose menu it came from; from **Add to Playlist…** it lands at the top level holding the chosen Songs.
+- **Add to Playlist…** (right-click, the menu key or Shift+F10 on a Song or selection) lists the 5 Playlists this device added to or created most recently (or the first Playlists in sidebar order if there are none yet), a filter to reach any other, and **New Playlist…**. Recents are per device and aren't synced.
+- **The duplicate question** is asked once per add, for the whole batch. **Add anyway** adds everything; **Skip** adds only the Songs not there yet (and a Song repeated in the batch once).
+- **Save Queue as Playlist** saves every entry the Queue shows, in order (the played ones it keeps included), as a new top-level Playlist.
+- **Sorting** compares text ignoring case and accents (the same fold as Facets). Songs with no value for the column go last in either direction; ties keep hand order. Clicking a column cycles ascending, descending, hand order. Play from a sorted view queues in the sorted order. While the view is sorted, rows can't be dragged.
+- **Restore previous order** uses up the saved order (the button then goes away). Dragging, adding or removing after *Apply this order* keeps the saved order. `previous_order` is stored as a JSON array of Song ids, 32 hex digits each.
+- **Deleting a folder** with **Move contents out** puts its folders and Playlists in its parent, after the ones already there. An empty folder is deleted without the dialog. **Undo** (while the toast shows, 8 seconds) puts deleted and moved items back at their old places; Songs removed from the Library since are left out, and an imported Playlist is linked to its playlist file again. If the parent folder was deleted meanwhile, they come back at the top level.
+- **Export:** paths use `/` between folders on every OS; a Song on another drive than the saved file is written with its absolute path. A Song with no known duration gets `#EXTINF:-1`; one with no title uses its file name, and one with no Artist has only the title. Missing Songs are written at the path they were last seen at. **One file per Playlist** writes a new folder named after the Playlist folder inside the folder the user picks (`Name (2)` if that exists); characters no OS allows in names become `_`, and two Playlists with the same name in a folder become `Name.m3u8` and `Name (2).m3u8`.
+- **Exported files aren't imported back:** an export's second line is `# Exported by OpenTransorma`, a comment other players ignore. A scan skips playlist files carrying it, so an export saved inside the Root Folder doesn't come back as a copy of its own Playlist.
+- **Read-only Library:** every change is refused (the controls are disabled, and the core refuses anyway); playing and exporting still work.
+- **Playing a folder** records the folder as the Queue's source (`playlistFolder`).

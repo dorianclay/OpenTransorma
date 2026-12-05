@@ -146,6 +146,10 @@ pub(super) fn import(
                         continue;
                     }
                 };
+                // Exported by this app: its Playlist is already here.
+                if parse::is_exported(&parse::decode(&bytes)) {
+                    continue;
+                }
                 let songs = match &mut songs {
                     Some(songs) => songs,
                     None => songs.insert(song_index(&tx, root_folder_id)?),
