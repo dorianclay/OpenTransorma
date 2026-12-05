@@ -25,10 +25,26 @@ Manage and play your digital music library in one place. It supports:
 
 Its design is modern, but relaxed, because you should be focusing on your music!
 
+## Install
+
+There are no releases yet. When there are, they'll be on the [Releases](https://github.com/dorianclay/OpenTransorma/releases) page, each with a `SHA256SUMS.txt` to check your download against. The app isn't notarized by Apple or code-signed for Windows yet, so your system will warn you the first time you open it.
+
+- **macOS 12 or later** (Apple Silicon and Intel): open the `.dmg` and drag OpenTransorma to Applications. The first time, open the app once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or, in Terminal:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/OpenTransorma.app
+  ```
+
+  After an update, macOS may ask again for access to your music folders.
+- **Windows 10 (1809) or later**: run the `-setup.exe` installer (or the `.msi`). If Windows says "Windows protected your PC", click **More info → Run anyway**.
+- **Linux** (x86_64; Ubuntu 22.04, Fedora 38 or newer): either the `.AppImage` (`chmod +x OpenTransorma_*.AppImage`, then run it), or the `.deb` / `.rpm` (`sudo apt install ./OpenTransorma_*.deb`, or `sudo dnf install ./OpenTransorma-*.rpm`).
+
+The app checks for new releases and offers them with **Update available · Restart to update**; it never updates by itself or while a Song is playing. The `.deb` and `.rpm` don't update themselves: install the newer package from a later release instead.
+
 ## Contributing
 
 - [v1 spec](docs/spec/README.md), [decisions](docs/adr/) and [glossary](GLOSSARY.md)
-- [Development setup](docs/development.md)
+- [Development setup](docs/development.md) and [releasing](docs/releasing.md)
 
 ## License
 

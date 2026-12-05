@@ -11,6 +11,7 @@ import { routePath, useRouter } from './routes'
 import { LibraryNotice, LibraryPrompt } from './shell/LibraryStatus'
 import { NowPlayingSidebar, PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
 import { useTheme } from './theme'
+import { UpdatePrompt } from './updates/UpdatePrompt'
 import { FilesPage } from './views/FilesPage'
 import {
   AlbumPage,
@@ -69,6 +70,7 @@ function Shell() {
       </div>
       <PlayerBar player={player} right={{ open: rightOpen, toggle: () => setRightOpen((o) => !o) }} />
       <LibraryPrompt status={library.status} onLease={library.answerLease} onDivergence={library.answerDivergence} />
+      <UpdatePrompt playing={player.status.state === 'playing'} />
     </div>
   )
 }

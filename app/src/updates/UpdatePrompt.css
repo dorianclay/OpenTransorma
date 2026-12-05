@@ -1,0 +1,41 @@
+/* A small pill floating above the player bar's right end; see UpdatePrompt.tsx. */
+.update-prompt {
+  position: fixed;
+  right: 24px;
+  bottom: 92px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(460px, calc(100vw - 48px));
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+
+.update-prompt > span {
+  white-space: nowrap;
+}
+
+.update-action {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  white-space: nowrap;
+}
+
+.update-action:hover {
+  filter: brightness(1.05);
+}
+
+.update-prompt > .update-error {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent);
+}
