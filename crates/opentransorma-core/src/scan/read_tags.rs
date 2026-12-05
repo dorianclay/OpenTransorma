@@ -22,7 +22,8 @@ use std::time::{Duration, Instant};
 use rusqlite::params;
 use serde::Serialize;
 
-use super::{ScanError, forbid_downloads_on_this_thread};
+use super::{ScanError, forbid_downloads_on_this_thread, matching};
+use crate::audio_key::{self, AUDIO_KEY_VERSION, AudioKey};
 use crate::library::Library;
 use crate::playback::{self, PlayerError};
 use crate::tags::{self, FileTags, ReadError};
@@ -67,7 +68,8 @@ struct Job {
 /// What reading one file gave.
 #[derive(Debug)]
 pub(crate) enum Outcome {
-    Read(Box<FileTags>),
+    /// Read, with the file's audio key if it could be computed.
+    Read(Box<FileTags>, Option<AudioKey>),
     /// Couldn't be decoded. Whatever Tags could still be read are kept, so the
     /// Housekeeping Crate can show which Song it is.
     Unimportable {
@@ -90,7 +92,8 @@ pub(crate) trait FileReader: Send + Sync + 'static {
     fn read(&self, path: &Path) -> Outcome;
 }
 
-/// Reads Tags with lofty, then checks the player can decode the audio.
+/// Reads Tags with lofty, checks the player can decode the audio, then computes the
+/// audio key.
 pub(crate) struct LocalFiles;
 
 impl FileReader for LocalFiles {
@@ -101,7 +104,7 @@ impl FileReader for LocalFiles {
     fn read(&self, path: &Path) -> Outcome {
         match tags::read_file(path) {
             Ok(tags) => match playback::check_decodable(path) {
-                Ok(()) => Outcome::Read(Box::new(tags)),
+                Ok(()) => Outcome::Read(Box::new(tags), local_audio_key(path)),
                 Err(PlayerError::Open(e)) => outcome(Err(ReadError::from_io(e))),
                 Err(e) => Outcome::Unimportable {
                     reason: e.to_string(),
@@ -113,9 +116,21 @@ impl FileReader for LocalFiles {
     }
 }
 
+/// The audio key of a file whose Tags were just read. Without one the Song can't be
+/// matched by its audio, but its Tags still count.
+fn local_audio_key(path: &Path) -> Option<AudioKey> {
+    match audio_key::audio_key(path) {
+        Ok(key) => Some(key),
+        Err(e) => {
+            log::info!("no audio key for {}: {e}", path.display());
+            None
+        }
+    }
+}
+
 pub(crate) fn outcome(result: Result<FileTags, ReadError>) -> Outcome {
     match result {
-        Ok(tags) => Outcome::Read(Box::new(tags)),
+        Ok(tags) => Outcome::Read(Box::new(tags), None),
         Err(ReadError::CloudOnly) => Outcome::Deferred,
         Err(ReadError::Unimportable(reason)) => Outcome::Unimportable { reason, tags: None },
         Err(ReadError::Io(e)) => Outcome::Failed(e),
@@ -243,7 +258,7 @@ impl TagReading {
         for (job, outcome) in &batch.0 {
             self.progress.done += 1;
             match outcome {
-                Outcome::Read(_) => self.progress.read += 1,
+                Outcome::Read(..) => self.progress.read += 1,
                 Outcome::Unimportable { reason, .. } => {
                     log::info!("unimportable: {}: {reason}", job.path.display());
                     self.progress.unimportable += 1;
@@ -358,7 +373,7 @@ fn pending(library: &Library) -> Result<(Vec<Job>, usize), ScanError> {
 }
 
 /// Joins component by component: Windows verbatim (`\\?\`) paths don't accept `/`.
-fn absolute(root: &Path, rel_path: &str) -> PathBuf {
+pub(super) fn absolute(root: &Path, rel_path: &str) -> PathBuf {
     rel_path
         .split('/')
         .filter(|c| !c.is_empty())
@@ -377,7 +392,8 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
                  codec = ?4, sample_rate = ?5, bit_depth = ?6, channels = ?7,
                  duration_ms = ?8, id3_version = ?9,
                  title = ?10, album = ?11, album_artist = ?12, year = ?13,
-                 track_no = ?14, disc_no = ?15, is_compilation = ?16, isrc = ?17
+                 track_no = ?14, disc_no = ?15, is_compilation = ?16, isrc = ?17,
+                 audio_key = ?19, audio_key_version = ?20
              WHERE {SAME_FILE}"
         ))?;
         let mut unimportable = tx.prepare_cached(&format!(
@@ -396,13 +412,14 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
              VALUES (?1, ?2, ?3, ?4, ?5)",
         )?;
 
+        let mut keyed = Vec::new();
         for (job, outcome) in results {
             let same_file = params![job.song_id, job.size, job.mtime];
-            let (status, tags) = match outcome {
-                Outcome::Read(tags) => ("present", tags),
+            let (status, tags, key) = match outcome {
+                Outcome::Read(tags, key) => ("present", tags, key.as_ref()),
                 Outcome::Unimportable {
                     tags: Some(tags), ..
-                } => ("unimportable", tags),
+                } => ("unimportable", tags, None),
                 Outcome::Unimportable { tags: None, .. } => {
                     if unimportable.execute(same_file)? > 0 {
                         clear_tags.execute([&job.song_id])?;
@@ -437,9 +454,14 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
                 f.is_compilation,
                 f.isrc,
                 status,
+                key.map(|k| k.as_bytes().as_slice()),
+                key.map(|_| AUDIO_KEY_VERSION),
             ])?;
             if changed == 0 {
                 continue;
+            }
+            if key.is_some() {
+                keyed.push(job.song_id.clone());
             }
             // Tags win: the cache is replaced, never merged.
             clear_tags.execute([&job.song_id])?;
@@ -451,6 +473,8 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
                 *ord += 1;
             }
         }
+        // Songs keyed only now may be Missing Songs' files under a new name.
+        matching::relink_by_audio_key(&tx, &keyed)?;
     }
     tx.commit()?;
     Ok(())

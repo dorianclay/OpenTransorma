@@ -38,7 +38,7 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); storage is i
 For each file seen, in order:
 
 1. **Same root-relative path**: same Song.
-2. **Same file ID on this device.** File IDs differ between devices, so they're stored per device (`song_file_id`), not once in the Snapshot.
+2. **Same file ID on this device.** File IDs differ between devices, so they're stored per device (`song_file_id`), not once in the Snapshot. On Linux the file ID is the inode number plus the file's birth time, because Linux filesystems reuse a deleted file's inode number at once; a file whose filesystem records no birth time has no file ID.
 3. **Same size + modified time + extension.**
 4. **Same audio key** (local files only).
 
@@ -47,6 +47,14 @@ After that:
 - A Song whose file has vanished and matches nothing becomes **Missing**. It is never deleted automatically.
 - A new file matching nothing becomes a **new Song**.
 - A file that matches **more than one** candidate is **unresolved**, and the Housekeeping Crate decides. The scanner never guesses.
+
+How it works:
+
+- **Candidates** are the Songs not seen at their path in this scan, whatever their status. Songs inside folders the walk couldn't list are left alone, never marked Missing.
+- **Several matches:** if step 3 finds several Songs, the audio key may still single one out. Two files matching the same Song are both unresolved. An unresolved file gets no Song; it's recorded in `unresolved_match`, and its candidate Songs become `unresolved` until the Housekeeping Crate decides. Unresolved matches are worked out again on every scan.
+- **Coming back:** a Song found again by any step keeps its id (so its Playlists and Plays), takes the new path and is present again. Its Tags are read again if it was Missing or its file changed.
+- **The audio key** (`audio_key`, `audio_key_version`) is XXH3-128 over the format, the audio payload's length and four 64 KiB slices from inside the payload (the whole payload if it is shorter), with every tag region skipped: see the `research/audio-hashing` branch. The tag readers compute it for every local file they read.
+- **When the scan reads a file:** only for step 4, only for a local file that steps 2–3 didn't settle, and only if some candidate has an audio key to compare. A file the scan couldn't key (cloud-only, say) becomes a new Song. When the tag readers later key it, and its audio is exactly one Missing Song's, it's folded into that Song (which keeps its id). This happens only if nothing refers to the new Song yet (no Playlists, Plays, Recording links, Separator overrides or review) and the Missing Song was last seen before the new one appeared.
 
 ## Playlist import
 
