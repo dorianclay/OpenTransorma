@@ -1,10 +1,9 @@
 // Playback state shared by the player bar, the right sidebar and Song lists.
 // Everything plays through the Queue, which lives in the Rust shell; this mirrors
 // it from the `queue-event` and `player-event` events.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import type { PlayerStatus, QueueView, Repeat, SongRow } from './api'
-import { usePersistentState } from './persist'
 
 const STOPPED: PlayerStatus = {
   state: 'stopped',
@@ -57,8 +56,6 @@ export type Player = {
   dismissUndo: () => void
 }
 
-const isVolume = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1
-
 /** A Song's name for messages: its title, else its file name. */
 export function songName(song: SongRow): string {
   return song.title ?? song.relPath.split('/').pop() ?? song.relPath
@@ -69,11 +66,21 @@ export function usePlayer(): Player {
   const [queue, setQueue] = useState<QueueView>(EMPTY_QUEUE)
   const [error, setError] = useState<string | null>(null)
   const [replaced, setReplaced] = useState<number | null>(null)
-  const [volume, setVolumeState] = usePersistentState('opentransorma.volume', 1, isVolume)
+  const [volume, setVolumeState] = useState(1)
+  // The engine starts at this device's saved volume; take it from the first status.
+  const volumeLoaded = useRef(false)
+  const appliedVolume = useRef(1)
 
   const refresh = useCallback(() => {
     api.queueState().then(setQueue, () => {})
-    api.playerStatus().then(setStatus, () => {})
+    api.playerStatus().then((s) => {
+      setStatus(s)
+      if (!volumeLoaded.current) {
+        volumeLoaded.current = true
+        appliedVolume.current = s.volume
+        setVolumeState(s.volume)
+      }
+    }, () => {})
   }, [])
 
   useEffect(() => {
@@ -91,10 +98,13 @@ export function usePlayer(): Player {
     return () => stops.forEach((stop) => stop())
   }, [refresh])
 
-  // The engine starts at full volume: apply the one remembered on this device, and
-  // every change after it.
+  // Apply each change of volume at once, and save it on this device once it settles.
   useEffect(() => {
+    if (!volumeLoaded.current || volume === appliedVolume.current) return
+    appliedVolume.current = volume
     api.setVolume(volume).catch(() => {})
+    const save = setTimeout(() => api.saveVolume(volume).catch(() => {}), 500)
+    return () => clearTimeout(save)
   }, [volume])
 
   // Keep the position moving while playing.

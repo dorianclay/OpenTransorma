@@ -189,6 +189,7 @@ export type PlayerEvent =
 
 export const seek = (positionMs: number) => invoke<PlayerStatus>('seek', { positionMs })
 export const setVolume = (volume: number) => invoke<PlayerStatus>('set_volume', { volume })
+export const saveVolume = (volume: number) => invoke<void>('save_volume', { volume })
 export const outputDevices = () => invoke<OutputDevice[]>('output_devices')
 export const setOutputDevice = (id: string | null) => invoke<PlayerStatus>('set_output_device', { id })
 export const playerStatus = () => invoke<PlayerStatus>('player_status')

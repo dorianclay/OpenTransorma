@@ -110,9 +110,37 @@ describe('Queue replaced · Undo', () => {
 })
 
 describe('Volume', () => {
-  it('is remembered on this device and applied when the app starts', async () => {
-    localStorage.setItem('opentransorma.volume', '0.4')
-    await renderListening()
-    expect(invoke).toHaveBeenCalledWith('set_volume', { volume: 0.4 })
+  function VolumeHarness() {
+    const player = usePlayer()
+    return (
+      <>
+        <output aria-label="volume">{player.volume}</output>
+        <button type="button" onClick={() => player.setVolume(0.25)}>
+          quieter
+        </button>
+      </>
+    )
+  }
+
+  it("starts at the engine's volume, which the app applied from this device's settings", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'queue_state') return queue
+      if (cmd === 'player_status')
+        return { state: 'stopped', path: null, positionMs: 0, durationMs: null, volume: 0.4, outputDevice: null }
+    })
+    render(<VolumeHarness />)
+    expect(await screen.findByText('0.4')).toBeInTheDocument()
+    expect(invoke).not.toHaveBeenCalledWith('set_volume', expect.anything())
+  })
+
+  it('applies a change at once and saves it once it settles', async () => {
+    render(<VolumeHarness />)
+    await screen.findByText('1')
+    vi.useFakeTimers()
+    act(() => screen.getByRole('button', { name: 'quieter' }).click())
+    expect(invoke).toHaveBeenCalledWith('set_volume', { volume: 0.25 })
+    expect(invoke).not.toHaveBeenCalledWith('save_volume', expect.anything())
+    act(() => vi.advanceTimersByTime(500))
+    expect(invoke).toHaveBeenCalledWith('save_volume', { volume: 0.25 })
   })
 })

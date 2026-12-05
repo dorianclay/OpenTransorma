@@ -58,4 +58,4 @@ Plays are written to the device's event log and the Library Database as specifie
 
 The Queue (with origins), the current position, and shuffle and repeat state are saved in **app-data, per device**. They never go in the Library Database. The app reopens **paused** where it left off.
 
-The **volume** is remembered per device too, with the app's other display settings. A Queue reopened paused can't be seeked until it resumes, because the player loads the Song only then.
+The **volume** is remembered per device too, with normalization and the EQ in `device.json`, and applied when the app starts. A Queue reopened paused can't be seeked until it resumes, because the player loads the Song only then.

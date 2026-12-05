@@ -55,10 +55,34 @@ pub fn absolute_path(root: &Path, rel_path: &str) -> PathBuf {
 }
 
 /// `path` relative to `root`, `/`-separated, if it is inside it.
+///
+/// On Windows one of them may be in the `\\?\` form `canonicalize` gives and the other
+/// not (a file watcher's event, a path the user picked); they are compared without it.
 pub fn relative_path(root: &Path, path: &Path) -> Option<String> {
-    let rest = path.strip_prefix(root).ok()?;
+    let rest = match path.strip_prefix(root) {
+        Ok(rest) => rest.to_owned(),
+        Err(_) => without_verbatim(path)
+            .strip_prefix(without_verbatim(root))
+            .ok()?
+            .to_owned(),
+    };
     let parts: Option<Vec<&str>> = rest.components().map(|c| c.as_os_str().to_str()).collect();
     Some(parts?.join("/"))
+}
+
+/// `path` without a Windows verbatim prefix: `\\?\C:\x` is `C:\x`, and
+/// `\\?\UNC\server\share` is `\\server\share`. Other paths are returned as they are.
+fn without_verbatim(path: &Path) -> PathBuf {
+    let Some(s) = path.to_str() else {
+        return path.to_owned();
+    };
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_owned()
+    }
 }
 
 /// The `rel_path` prefix of Songs inside `folder`, or `""` for the Root Folder.
@@ -210,6 +234,35 @@ fn song_id(bytes: Vec<u8>) -> rusqlite::Result<SongId> {
 mod tests {
     use super::*;
     use crate::app_data::AppData;
+
+    #[cfg(windows)]
+    #[test]
+    fn relative_paths_ignore_the_verbatim_prefix() {
+        let rel = |root: &str, path: &str| relative_path(Path::new(root), Path::new(path));
+        assert_eq!(
+            rel(r"\\?\C:\Music", r"C:\Music\A\b.flac").as_deref(),
+            Some("A/b.flac")
+        );
+        assert_eq!(
+            rel(r"C:\Music", r"\\?\C:\Music\A\b.flac").as_deref(),
+            Some("A/b.flac")
+        );
+        assert_eq!(
+            rel(r"\\?\UNC\nas\share\Music", r"\\nas\share\Music\b.flac").as_deref(),
+            Some("b.flac")
+        );
+        assert_eq!(rel(r"\\?\C:\Music", r"C:\Other\b.flac"), None);
+    }
+
+    #[test]
+    fn relative_paths_are_slash_separated_and_inside_the_root() {
+        let root = Path::new("/r/Music");
+        assert_eq!(
+            relative_path(root, &root.join("A").join("b.flac")).as_deref(),
+            Some("A/b.flac")
+        );
+        assert_eq!(relative_path(root, Path::new("/r/Other/b.flac")), None);
+    }
 
     fn library_with(paths: &[&str]) -> (tempfile::TempDir, Library) {
         let dir = tempfile::tempdir().unwrap();
