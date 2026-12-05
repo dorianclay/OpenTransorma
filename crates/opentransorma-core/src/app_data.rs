@@ -58,11 +58,34 @@ struct LibrariesFile {
 #[derive(Debug, Clone)]
 pub struct AppData {
     dir: PathBuf,
+    device_name: Option<String>,
 }
 
 impl AppData {
     pub fn at(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            device_name: None,
+        }
+    }
+
+    /// Sets the name other devices see in this device's lease ("open on Dorian's
+    /// MacBook"). The app passes the OS's computer name, which the core can't read
+    /// portably.
+    pub fn with_device_name(mut self, name: impl Into<String>) -> Self {
+        self.device_name = Some(name.into());
+        self
+    }
+
+    /// This device's name for leases: the one set by [`AppData::with_device_name`],
+    /// else the host name from the environment, else a placeholder.
+    pub fn device_name(&self) -> String {
+        self.device_name
+            .clone()
+            .or_else(|| std::env::var("COMPUTERNAME").ok())
+            .or_else(|| std::env::var("HOSTNAME").ok())
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| "Unknown device".to_owned())
     }
 
     pub fn dir(&self) -> &Path {
