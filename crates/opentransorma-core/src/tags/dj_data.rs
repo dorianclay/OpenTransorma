@@ -1,0 +1,46 @@
+//! DJ Data: Tags written by DJ software, never cached, shown or changed.
+//!
+//! This is the one list, taken from the Tag editing spec
+//! (docs/spec/tag-editing.md, "Never shown and never editable"). The Tag write guard
+//! (#41) must use it too, so the two can't drift apart.
+//!
+//! The binary kinds on that list (ID3 `GEOB` frames whose description starts with
+//! `Serato` and same-name GEOBs from other tools such as Mixed In Key, and `RVA2`
+//! `SeratoGain`) never reach the tag cache because no binary frame does. The text
+//! kinds are matched here.
+
+/// The freeform MP4 atom namespace Serato writes base64 *text* under
+/// (`----:com.serato.dj:*`).
+const SERATO_MP4_MEAN: &str = "com.serato.dj";
+
+/// The key prefix of Serato's Vorbis Comments (`SERATO_*`, any case). Serato uses the
+/// same names elsewhere (e.g. ID3 `TXXX` descriptions), so it applies to any text key.
+const SERATO_KEY_PREFIX: &str = "serato_";
+
+/// A freeform MP4 atom's `mean` that marks DJ Data.
+pub(crate) fn is_dj_mp4_mean(mean: &str) -> bool {
+    mean.eq_ignore_ascii_case(SERATO_MP4_MEAN)
+}
+
+/// A text field name that marks DJ Data.
+pub(crate) fn is_dj_text_key(key: &str) -> bool {
+    key.get(..SERATO_KEY_PREFIX.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(SERATO_KEY_PREFIX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_the_spec_list_and_nothing_else() {
+        assert!(is_dj_mp4_mean("com.serato.dj"));
+        assert!(!is_dj_mp4_mean("com.apple.iTunes"));
+        assert!(is_dj_text_key("SERATO_MARKERS_V2"));
+        assert!(is_dj_text_key("serato_overview"));
+        assert!(!is_dj_text_key("STYLE"));
+        assert!(!is_dj_text_key("SERATO"));
+        assert!(!is_dj_text_key("COMMENT: Serato playlist"));
+        assert!(!is_dj_text_key("é"));
+    }
+}
