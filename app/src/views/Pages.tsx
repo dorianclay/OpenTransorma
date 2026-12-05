@@ -48,8 +48,8 @@ export function HomePage({ coreVersion }: { coreVersion: string | null }) {
   return (
     <Page title="Home">
       <p>
-        Your Library isn't set up yet. For now, open <Link to={{ view: 'files' }}>Files</Link> and choose a folder
-        to list and play its Songs.
+        Browsing by Artist, Album, Genre and Style is on its way. For now, open{' '}
+        <Link to={{ view: 'files' }}>Files</Link> to choose your Root Folder and play its Songs.
       </p>
       <p className="muted small">{coreVersion ? `core ${coreVersion}` : 'core not connected'}</p>
     </Page>

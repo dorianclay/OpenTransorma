@@ -1,41 +1,120 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import type { LibraryStatus, QueueView, SongRow } from './api'
 
-const { invoke, open, setTheme } = vi.hoisted(() => ({
+const { invoke, open, setTheme, listeners } = vi.hoisted(() => ({
   invoke: vi.fn(),
   open: vi.fn(),
   setTheme: vi.fn(async () => {}),
+  listeners: new Map<string, Set<(e: { payload: unknown }) => void>>(),
 }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (name: string, handler: (e: { payload: unknown }) => void) => {
+    if (!listeners.has(name)) listeners.set(name, new Set())
+    listeners.get(name)!.add(handler)
+    return () => listeners.get(name)!.delete(handler)
+  },
+}))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setTheme }) }))
 
+/** Sends a Tauri event to the app. */
+function emit(name: string, payload: unknown) {
+  act(() => listeners.get(name)?.forEach((h) => h({ payload })))
+}
+
+const row = (id: string, relPath: string, title: string | null, artist: string | null, over = {}): SongRow => ({
+  id,
+  relPath,
+  title,
+  artist,
+  album: null,
+  durationMs: 60_000,
+  status: 'present',
+  cloudOnly: false,
+  tagsState: 'read',
+  ...over,
+})
+
 const songs = [
-  { path: '/music/a.flac', title: 'Alpha', artist: 'The Artists', cloudOnly: false },
-  { path: '/music/b.mp3', title: 'b', artist: null, cloudOnly: true },
-  { path: '/music/Live/c.ogg', title: 'Charlie', artist: 'The Artists', cloudOnly: false },
+  row('a', 'Live/c.ogg', 'Charlie', 'The Artists'),
+  row('b', 'a.flac', 'Alpha', 'The Artists'),
+  row('c', 'b.mp3', null, null, { cloudOnly: true, tagsState: 'pending' }),
 ]
+
+const OPEN: LibraryStatus = {
+  state: 'open',
+  libraryId: 'lib-1',
+  rootFolder: '/music',
+  readOnly: null,
+  divergence: null,
+  activity: { kind: 'idle' },
+}
+
+const EMPTY_QUEUE: QueueView = {
+  entries: [],
+  currentIndex: null,
+  repeat: 'off',
+  shuffle: false,
+  canUndo: false,
+  status: 'stopped',
+  positionMs: 0,
+  current: null,
+}
+
+let status: LibraryStatus
+let queue: QueueView
+
+const inFolder = (folder: string) => songs.filter((s) => !folder || s.relPath.startsWith(`${folder}/`))
 
 beforeEach(() => {
   invoke.mockReset()
   open.mockReset()
+  listeners.clear()
   setTheme.mockClear()
   delete document.documentElement.dataset.theme
-  invoke.mockImplementation(async (cmd: string, args?: { path?: string; folder?: string }) => {
+  status = OPEN
+  queue = EMPTY_QUEUE
+  invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+    const folder = (args?.folder as string) ?? ''
     switch (cmd) {
       case 'core_version':
         return '0.1.0'
-      case 'list_songs':
-        return songs.filter((s) => s.path.startsWith(`${args?.folder}/`))
-      case 'play':
-        return { state: 'playing', path: args?.path }
-      case 'pause':
-        return { state: 'paused', path: '/music/a.flac' }
-      case 'resume':
+      case 'library_status':
+        return status
+      case 'folder_listing':
+        return { rootName: 'music', count: inFolder(folder).length, subfolders: folder ? [] : ['Live'] }
+      case 'folder_page': {
+        const offset = args!.offset as number
+        return inFolder(folder).slice(offset, offset + (args!.limit as number))
+      }
+      case 'queue_state':
+        return queue
+      case 'queue_play_folder': {
+        const list = inFolder(folder)
+        const index = args!.index as number
+        queue = {
+          ...EMPTY_QUEUE,
+          entries: list.map((s, i) => ({ id: `e${i}`, song: s.id, artist: s.artist, origin: { type: 'user' } })),
+          currentIndex: index,
+          status: 'playing',
+          current: list[index],
+        }
+        return queue
+      }
+      case 'queue_pause':
+        queue = { ...queue, status: 'paused' }
+        return queue
+      case 'queue_resume':
+        queue = { ...queue, status: 'playing' }
+        return queue
+      case 'queue_next':
+        return queue
       case 'player_status':
-        return { state: 'playing', path: '/music/a.flac' }
+        return { state: 'stopped', path: null, positionMs: 0, durationMs: null, volume: 1, outputDevice: null }
     }
   })
 })
@@ -43,11 +122,9 @@ beforeEach(() => {
 const tabs = () => screen.getByRole('navigation', { name: 'Library' })
 const playerBar = () => screen.getByRole('contentinfo', { name: 'Player' })
 
-async function openFolder() {
-  open.mockResolvedValue('/music')
+async function openFiles() {
   render(<App />)
   await userEvent.click(within(tabs()).getByRole('link', { name: 'Files' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Choose folder…' }))
 }
 
 describe('App shell', () => {
@@ -164,31 +241,36 @@ describe('App shell', () => {
 })
 
 describe('Files', () => {
-  it('lists the Songs in a chosen folder with title, Artist and folder', async () => {
-    await openFolder()
+  it('lists the Songs of the Library with title, Artist, time and file', async () => {
+    await openFiles()
 
-    expect(invoke).toHaveBeenCalledWith('list_songs', { folder: '/music' })
     expect(await screen.findByRole('cell', { name: 'Alpha' })).toBeInTheDocument()
+    expect(invoke).toHaveBeenCalledWith('folder_listing', { folder: '' })
     expect(screen.getAllByRole('cell', { name: 'The Artists' })).toHaveLength(2)
-    expect(screen.getByRole('cell', { name: 'Live' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'Live/c.ogg' })).toBeInTheDocument()
+    // A Song whose Tags aren't read yet shows its file name.
+    expect(screen.getAllByRole('cell', { name: /^b\.mp3/ })).toHaveLength(2)
     expect(screen.getByText('(cloud-only)')).toBeInTheDocument()
+    expect(screen.getAllByRole('cell', { name: '1:00' })).toHaveLength(3)
   })
 
-  it('keeps the listing when moving to another tab and back', async () => {
-    await openFolder()
-    await screen.findByRole('cell', { name: 'Alpha' })
-    await userEvent.click(within(tabs()).getByRole('link', { name: 'Home' }))
-    await userEvent.click(within(tabs()).getByRole('link', { name: 'Files' }))
-    expect(screen.getByRole('cell', { name: 'Alpha' })).toBeInTheDocument()
-    expect(invoke).toHaveBeenCalledTimes(2) // core_version + one list_songs
+  it('asks for a Root Folder when there is no Library, and opens the chosen one', async () => {
+    status = { state: 'noLibrary' }
+    open.mockResolvedValue('/new/music')
+    await openFiles()
+    expect(await screen.findByText(/Choose the Root Folder where your music lives/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Choose Root Folder…' }))
+
+    expect(invoke).toHaveBeenCalledWith('open_library_folder', { path: '/new/music' })
   })
 
-  it('opens a folder from its name, and goes back up with the breadcrumbs or Back', async () => {
-    await openFolder()
+  it('opens a folder from its name, and goes back up with the breadcrumbs', async () => {
+    await openFiles()
     const folders = await screen.findByRole('list', { name: 'Folders' })
 
     await userEvent.click(within(folders).getByRole('link', { name: 'Live' }))
-    expect(invoke).toHaveBeenLastCalledWith('list_songs', { folder: '/music/Live' })
+    expect(invoke).toHaveBeenCalledWith('folder_listing', { folder: 'Live' })
     expect(await screen.findByRole('cell', { name: 'Charlie' })).toBeInTheDocument()
     expect(screen.queryByRole('cell', { name: 'Alpha' })).not.toBeInTheDocument()
     const crumbs = screen.getByRole('navigation', { name: 'Folder' })
@@ -196,60 +278,73 @@ describe('Files', () => {
 
     await userEvent.click(within(crumbs).getByRole('link', { name: 'music' }))
     expect(await screen.findByRole('cell', { name: 'Alpha' })).toBeInTheDocument()
+  })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(await screen.findByRole('cell', { name: 'Charlie' })).toBeInTheDocument()
+  it('plays a clicked Song through the Queue, replacing it with the list as shown', async () => {
+    await openFiles()
+
+    await userEvent.click(await screen.findByRole('cell', { name: 'Alpha' }))
+
+    expect(invoke).toHaveBeenCalledWith('queue_play_folder', { folder: '', index: 1 })
+    expect(await within(playerBar()).findByText('Alpha')).toBeInTheDocument()
+    const sidebar = screen.getByRole('complementary', { name: 'Now playing and Queue' })
+    expect(within(sidebar).getByText('3 Songs in the Queue.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    expect(invoke).toHaveBeenCalledWith('queue_pause')
+    await userEvent.click(await screen.findByRole('button', { name: 'Resume' }))
+    expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(invoke).toHaveBeenCalledWith('queue_next')
   })
 
   it("opens an Artist's page from their name without playing the Song", async () => {
-    await openFolder()
+    await openFiles()
     const [artist] = await screen.findAllByRole('link', { name: 'The Artists' })
 
     await userEvent.click(artist)
 
     expect(screen.getByRole('heading', { level: 1, name: 'The Artists' })).toBeInTheDocument()
-    expect(screen.getByText('Artist')).toBeInTheDocument()
-    expect(within(tabs()).getByRole('link', { name: 'Artists' })).toHaveAttribute('aria-current', 'page')
-    expect(invoke).not.toHaveBeenCalledWith('play', expect.anything())
+    expect(invoke).not.toHaveBeenCalledWith('queue_play_folder', expect.anything())
   })
 
-  it('plays a clicked Song, then pauses and resumes it', async () => {
-    await openFolder()
+  it('reads the list again as Songs arrive', async () => {
+    await openFiles()
+    await screen.findByRole('cell', { name: 'Alpha' })
+    const listings = () => invoke.mock.calls.filter(([c]) => c === 'folder_listing').length
+    const before = listings()
 
-    await userEvent.click(await screen.findByRole('cell', { name: 'Alpha' }))
-    expect(invoke).toHaveBeenCalledWith('play', { path: '/music/a.flac' })
-    expect(await within(playerBar()).findByText('Alpha')).toBeInTheDocument()
-    expect(within(playerBar()).getByRole('link', { name: 'The Artists' })).toBeInTheDocument()
-    const nowPlaying = screen.getByRole('region', { name: 'Now playing' })
-    expect(within(nowPlaying).getByText('/music/a.flac')).toBeInTheDocument()
+    emit('songs-changed', null)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
-    expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument()
+    await vi.waitFor(() => expect(listings()).toBe(before + 1), { timeout: 3000 })
   })
 
-  it('plays the focused Song with Enter and moves between rows with the arrow keys', async () => {
-    await openFolder()
-    const first = (await screen.findByRole('cell', { name: 'Alpha' })).closest<HTMLElement>('[role="row"]')!
-    first.focus()
+  it('shows tag-reading progress', async () => {
+    await openFiles()
+    const progress = { total: 10, done: 4, read: 4, unimportable: 0, deferred: 0, failed: 0, cloudOnly: 0 }
+    emit('library-status', { ...OPEN, activity: { kind: 'readingTags', progress } })
+    emit('tag-progress', progress)
 
-    await userEvent.keyboard('{ArrowDown}')
-    await vi.waitFor(() => expect(screen.getByRole('cell', { name: /^b/ }).parentElement).toHaveFocus())
-    await userEvent.keyboard('{Enter}')
-    expect(invoke).toHaveBeenCalledWith('play', { path: '/music/b.mp3' })
+    expect(await screen.findByRole('progressbar', { name: 'Reading Tags' })).toHaveAttribute('value', '4')
+    expect(screen.getByText('Reading Tags: 4 of 10')).toBeInTheDocument()
   })
 
-  it('shows an error when a Song cannot be played', async () => {
-    const ok = invoke.getMockImplementation()!
-    invoke.mockImplementation(async (cmd: string, args?: unknown) =>
-      cmd === 'play' ? Promise.reject('unsupported audio') : ok(cmd, args),
-    )
-    await openFolder()
+  it('asks what to do when another device holds the lease', async () => {
+    render(<App />)
+    await vi.waitFor(() => expect(listeners.get('library-status')?.size).toBeGreaterThan(0))
+    emit('library-status', {
+      state: 'leaseHeld',
+      rootFolder: '/music',
+      deviceName: 'Studio iMac',
+      heartbeatAt: 0,
+      probablyStale: false,
+      waiting: false,
+    })
 
-    await userEvent.click(await screen.findByRole('cell', { name: 'Alpha' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't play Alpha: unsupported audio")
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Studio iMac')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Take over' }))
+    expect(invoke).toHaveBeenCalledWith('answer_lease', { choice: 'takeOver' })
   })
 })

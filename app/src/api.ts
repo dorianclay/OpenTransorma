@@ -1,12 +1,135 @@
-// Typed wrappers over the Tauri commands in app/src-tauri/src/lib.rs.
+// Typed wrappers over the Tauri commands and events in app/src-tauri/src/lib.rs.
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 
-export type SongEntry = {
-  path: string
-  title: string
-  artist: string | null
-  cloudOnly: boolean
+// ---- The Library ----
+
+/** How far tag reading has got (the `tag-progress` event). */
+export type TagProgress = {
+  total: number
+  done: number
+  read: number
+  unimportable: number
+  deferred: number
+  failed: number
+  cloudOnly: number
 }
+
+export type Activity = { kind: 'idle' } | { kind: 'scanning' } | { kind: 'readingTags'; progress: TagProgress }
+
+export type ReadOnly =
+  | { reason: 'newerSchema'; found: number }
+  | { reason: 'openElsewhere'; deviceName: string }
+  | { reason: 'leaseLost'; deviceName: string }
+
+export type Divergence = {
+  expectedGeneration: number
+  theirs: { path: string; generation: number; writtenAt: number | null } | null
+  conflictedCopies: number
+}
+
+/** What the user should see about the Library (the `library-status` event). */
+export type LibraryStatus =
+  | { state: 'starting' }
+  | { state: 'noLibrary' }
+  | { state: 'opening'; rootFolder: string }
+  | {
+      state: 'leaseHeld'
+      rootFolder: string
+      deviceName: string
+      heartbeatAt: number
+      probablyStale: boolean
+      waiting: boolean
+    }
+  | {
+      state: 'open'
+      libraryId: string
+      rootFolder: string
+      readOnly: ReadOnly | null
+      divergence: Divergence | null
+      activity: Activity
+    }
+  | { state: 'failed'; rootFolder: string | null; message: string }
+
+export type LeaseChoice = 'openReadOnly' | 'wait' | 'takeOver' | 'cancel'
+export type DivergenceAnswer = 'keepMine' | 'keepTheirs'
+
+export type SongStatus = 'present' | 'missing' | 'unresolved' | 'unimportable'
+
+/** A Song as the Files view lists it. */
+export type SongRow = {
+  id: string
+  /** Relative to the Root Folder, `/`-separated. */
+  relPath: string
+  title: string | null
+  artist: string | null
+  album: string | null
+  durationMs: number | null
+  status: SongStatus
+  cloudOnly: boolean
+  tagsState: 'read' | 'pending' | 'stale'
+}
+
+export type FolderListing = { rootName: string; count: number; subfolders: string[] }
+
+export const coreVersion = () => invoke<string>('core_version')
+export const libraryStatus = () => invoke<LibraryStatus>('library_status')
+export const openLibraryFolder = (path: string) => invoke<void>('open_library_folder', { path })
+export const answerLease = (choice: LeaseChoice) => invoke<void>('answer_lease', { choice })
+export const answerDivergence = (answer: DivergenceAnswer) => invoke<void>('answer_divergence', { answer })
+export const folderListing = (folder: string) => invoke<FolderListing>('folder_listing', { folder })
+export const folderPage = (folder: string, offset: number, limit: number) =>
+  invoke<SongRow[]>('folder_page', { folder, offset, limit })
+
+// ---- The Queue ----
+
+export type QueueStatus = 'stopped' | 'playing' | 'paused' | 'downloading'
+export type Repeat = 'off' | 'all' | 'one'
+
+export type QueueEntry = {
+  id: string
+  song: string
+  artist: string | null
+  origin: { type: 'user' } | { type: 'source'; from: { kind: string } & Record<string, unknown> }
+  flag?: 'missing'
+}
+
+export type QueueView = {
+  entries: QueueEntry[]
+  currentIndex: number | null
+  repeat: Repeat
+  shuffle: boolean
+  canUndo: boolean
+  status: QueueStatus
+  positionMs: number
+  /** The current Song's details. */
+  current: SongRow | null
+}
+
+/** Emitted as the `queue-event` Tauri event. */
+export type QueueEvent =
+  | { type: 'changed' }
+  | { type: 'replaced' }
+  | { type: 'nowPlaying'; entry: string; song: string }
+  | { type: 'downloading'; entry: string; song: string }
+  | { type: 'skipped'; entry: string; song: string; reason: { type: string; message?: string } }
+  | { type: 'endOfQueue' }
+
+export const queueState = () => invoke<QueueView>('queue_state')
+/** Play from the Files view: the whole folder, in the order shown, from `index`. */
+export const queuePlayFolder = (folder: string, index: number) =>
+  invoke<QueueView>('queue_play_folder', { folder, index })
+export const queuePlayNext = (songs: string[]) => invoke<QueueView>('queue_play_next', { songs })
+export const queueAdd = (songs: string[]) => invoke<QueueView>('queue_add', { songs })
+export const queueNext = () => invoke<QueueView>('queue_next')
+export const queuePrevious = () => invoke<QueueView>('queue_previous')
+export const queuePause = () => invoke<QueueView>('queue_pause')
+export const queueResume = () => invoke<QueueView>('queue_resume')
+export const queueSetShuffle = (on: boolean) => invoke<QueueView>('queue_set_shuffle', { on })
+export const queueSetRepeat = (repeat: Repeat) => invoke<QueueView>('queue_set_repeat', { repeat })
+export const queueUndo = () => invoke<QueueView>('queue_undo')
+
+// ---- The player ----
 
 export type PlayState = 'stopped' | 'playing' | 'paused'
 
@@ -38,15 +161,38 @@ export type PlayerEvent =
   /** The chosen device couldn't be opened (or didn't open in time); playback carries on where it was. */
   | { type: 'outputFailed'; device: OutputDevice; message: string }
 
-export const coreVersion = () => invoke<string>('core_version')
-export const listSongs = (folder: string) => invoke<SongEntry[]>('list_songs', { folder })
-export const play = (path: string) => invoke<PlayerStatus>('play', { path })
-export const pause = () => invoke<PlayerStatus>('pause')
-export const resume = () => invoke<PlayerStatus>('resume')
-export const stop = () => invoke<PlayerStatus>('stop')
 export const seek = (positionMs: number) => invoke<PlayerStatus>('seek', { positionMs })
 export const setVolume = (volume: number) => invoke<PlayerStatus>('set_volume', { volume })
 export const outputDevices = () => invoke<OutputDevice[]>('output_devices')
-export const setOutputDevice = (id: string | null) =>
-  invoke<PlayerStatus>('set_output_device', { id })
+export const setOutputDevice = (id: string | null) => invoke<PlayerStatus>('set_output_device', { id })
 export const playerStatus = () => invoke<PlayerStatus>('player_status')
+
+// ---- Events ----
+
+type Events = {
+  'library-status': LibraryStatus
+  'tag-progress': TagProgress
+  'songs-changed': null
+  'queue-event': QueueEvent
+  'player-event': PlayerEvent
+}
+
+/**
+ * Listens to a Tauri event until the returned function is called. Safe to call
+ * from an effect: unlistening before `listen` resolves still unlistens.
+ */
+export function on<K extends keyof Events>(name: K, handler: (payload: Events[K]) => void): () => void {
+  let stop: (() => void) | null = null
+  let stopped = false
+  listen<Events[K]>(name, (e) => handler(e.payload)).then(
+    (unlisten) => {
+      if (stopped) unlisten()
+      else stop = unlisten
+    },
+    () => {},
+  )
+  return () => {
+    stopped = true
+    stop?.()
+  }
+}

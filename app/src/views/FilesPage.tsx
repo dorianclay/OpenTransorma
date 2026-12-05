@@ -1,87 +1,94 @@
-// Files: a chosen folder and its Songs. Until the Library is wired up, this is
-// where the user picks music and starts playback.
-import { useEffect, useMemo } from 'react'
-import type { FolderListing } from '../folder'
-import { breadcrumbs, subfolders } from '../folder'
+// Files: the Library's Root Folder as folders, and every Song in the folder shown
+// (subfolders included), straight from the Library Database. Playing a Song
+// replaces the Queue with this list, in the order shown.
+import { useCallback } from 'react'
+import type { SongRow } from '../api'
+import { breadcrumbs, subfolder, useFolderSongs } from '../folder'
+import type { Library } from '../library'
 import type { Player } from '../player'
 import { Link } from '../router'
 import { useRouter } from '../routes'
 import { Icon } from '../shell/Icon'
+import { ActivityIndicator } from '../shell/LibraryStatus'
 import { SongTable } from './SongTable'
 
-export function FilesPage({ folder: wanted, listing, player }: { folder?: string; listing: FolderListing; player: Player }) {
+export function FilesPage({ folder = '', library, player }: { folder?: string; library: Library; player: Player }) {
   const { navigate } = useRouter()
-  const { root, folder, songs, scanning, error, list } = listing
+  const { status } = library
+  const libraryKey = status.state === 'open' ? status.libraryId : null
+  const songs = useFolderSongs(folder, libraryKey)
+  const { playFolder } = player
+  const onPlay = useCallback((index: number, song: SongRow) => playFolder(folder, index, song), [playFolder, folder])
 
-  // Opening a folder link (or going back to one) lists that folder.
-  useEffect(() => {
-    if (wanted && wanted !== folder) list(wanted)
-  }, [wanted, folder, list])
-
-  const folders = useMemo(() => (folder ? subfolders(folder, songs) : []), [folder, songs])
-
-  async function chooseFolder() {
-    const picked = await listing.choose()
-    if (picked) navigate({ view: 'files', folder: picked })
+  async function chooseRootFolder() {
+    if (await library.chooseRootFolder()) navigate({ view: 'files' })
   }
 
   return (
     <section className="page-body files">
       <div className="files-head">
         <h1 className="page-title">Files</h1>
-        <button type="button" className="button" onClick={chooseFolder}>
-          Choose folder…
+        <button type="button" className="button" onClick={chooseRootFolder}>
+          {libraryKey ? 'Change Root Folder…' : 'Choose Root Folder…'}
         </button>
       </div>
 
-      {root && folder && (
+      <ActivityIndicator status={status} progress={library.progress} />
+
+      {songs.rootName && (
         <nav aria-label="Folder" className="crumbs">
-          {breadcrumbs(root, folder).map((crumb, i, all) => (
-            <span key={crumb.path}>
+          {breadcrumbs(songs.rootName, folder).map((crumb, i, all) => (
+            <span key={crumb.folder}>
               {i > 0 && <span className="muted"> › </span>}
               {i === all.length - 1 ? (
                 <span aria-current="location">{crumb.name}</span>
               ) : (
-                <Link to={{ view: 'files', folder: crumb.path }}>{crumb.name}</Link>
+                <Link to={{ view: 'files', folder: crumb.folder || undefined }}>{crumb.name}</Link>
               )}
             </span>
           ))}
         </nav>
       )}
 
-      {error && (
+      {(library.error || songs.error) && (
         <p role="alert" className="error">
-          {error}
+          {library.error ?? songs.error}
         </p>
       )}
 
-      {folders.length > 0 && !scanning && (
+      {songs.subfolders.length > 0 && (
         <ul className="folder-chips" aria-label="Folders">
-          {folders.map((f) => (
-            <li key={f.path}>
-              <Link to={{ view: 'files', folder: f.path }} className="chip">
+          {songs.subfolders.map((name) => (
+            <li key={name}>
+              <Link to={{ view: 'files', folder: subfolder(folder, name) }} className="chip">
                 <Icon name="folder" size={16} />
-                {f.name}
+                {name}
               </Link>
             </li>
           ))}
         </ul>
       )}
 
-      {scanning ? (
-        <p className="empty muted">Scanning…</p>
-      ) : songs.length > 0 ? (
+      {!libraryKey ? (
+        <p className="empty muted">
+          {status.state === 'starting' || status.state === 'opening'
+            ? 'Opening your Library…'
+            : 'Choose the Root Folder where your music lives. Your files stay where they are.'}
+        </p>
+      ) : songs.count > 0 ? (
         <SongTable
-          songs={songs}
+          count={songs.count}
+          rowAt={songs.rowAt}
+          need={songs.need}
           label="Songs"
           folder={folder}
-          currentPath={player.status.path}
-          onPlay={player.play}
+          currentId={player.nowPlaying?.id ?? null}
+          onPlay={onPlay}
         />
-      ) : folder ? (
-        <p className="empty muted">No audio files in this folder.</p>
+      ) : songs.loading ? (
+        <p className="empty muted">Loading…</p>
       ) : (
-        <p className="empty muted">Choose a folder to list its Songs.</p>
+        <p className="empty muted">No audio files in this folder.</p>
       )}
     </section>
   )

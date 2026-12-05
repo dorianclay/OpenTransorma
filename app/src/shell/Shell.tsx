@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isEditable } from '../keys'
 import type { Player } from '../player'
+import { songName } from '../player'
 import type { Route } from '../routes'
 import { Link } from '../router'
 import { useRouter } from '../routes'
@@ -159,6 +160,7 @@ export function PlaylistsSidebar({ open }: { open: boolean }) {
 
 export function NowPlayingSidebar({ player, open }: { player: Player; open: boolean }) {
   const song = player.nowPlaying
+  const queued = player.queue.entries.length
   return (
     <aside id={RIGHT_SIDEBAR_ID} className="sidebar sidebar-right" aria-label="Now playing and Queue" hidden={!open}>
       <section className="now-playing-details" aria-label="Now playing">
@@ -166,14 +168,14 @@ export function NowPlayingSidebar({ player, open }: { player: Player; open: bool
         {song ? (
           <>
             <div className="artwork" aria-hidden="true" />
-            <div className="np-title">{song.title}</div>
+            <div className="np-title">{songName(song)}</div>
             {song.artist && (
               <div>
                 <Link to={{ view: 'artist', name: song.artist }}>{song.artist}</Link>
               </div>
             )}
-            <div className="muted small np-path" title={song.path}>
-              {song.path}
+            <div className="muted small np-path" title={song.relPath}>
+              {song.relPath}
             </div>
           </>
         ) : (
@@ -182,15 +184,18 @@ export function NowPlayingSidebar({ player, open }: { player: Player; open: bool
       </section>
       <section aria-label="Queue">
         <h2 className="sidebar-heading">Queue</h2>
-        <p className="muted small">The Queue is empty.</p>
+        <p className="muted small">
+          {queued === 0 ? 'The Queue is empty.' : `${queued} ${queued === 1 ? 'Song' : 'Songs'} in the Queue.`}
+        </p>
       </section>
     </aside>
   )
 }
 
 export function PlayerBar({ player, right }: { player: Player; right: Toggle }) {
-  const { status, nowPlaying } = player
-  const paused = status.state === 'paused'
+  const { queue, nowPlaying } = player
+  const playing = queue.status === 'playing' || queue.status === 'downloading'
+  const empty = queue.entries.length === 0
   return (
     <footer className="player-bar" aria-label="Player">
       <div className="player-now">
@@ -198,7 +203,7 @@ export function PlayerBar({ player, right }: { player: Player; right: Toggle }) 
           <>
             <div className="artwork small" aria-hidden="true" />
             <div className="ell">
-              <div className="ell">{nowPlaying.title}</div>
+              <div className="ell">{songName(nowPlaying)}</div>
               {nowPlaying.artist && (
                 <div className="ell small">
                   <Link to={{ view: 'artist', name: nowPlaying.artist }} className="jump muted">
@@ -213,20 +218,27 @@ export function PlayerBar({ player, right }: { player: Player; right: Toggle }) 
         )}
       </div>
       <div className="player-controls">
-        <button type="button" className="icon-button" aria-label="Previous" title="Previous" disabled>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Previous"
+          title="Previous"
+          disabled={empty}
+          onClick={player.previous}
+        >
           <Icon name="previous" />
         </button>
         <button
           type="button"
           className="play-button"
-          aria-label={paused ? 'Resume' : 'Pause'}
-          title={paused ? 'Resume' : 'Pause'}
-          disabled={status.state === 'stopped'}
+          aria-label={playing ? 'Pause' : queue.status === 'paused' ? 'Resume' : 'Play'}
+          title={playing ? 'Pause' : queue.status === 'paused' ? 'Resume' : 'Play'}
+          disabled={empty}
           onClick={player.togglePause}
         >
-          <Icon name={paused || status.state === 'stopped' ? 'play' : 'pause'} size={20} />
+          <Icon name={playing ? 'pause' : 'play'} size={20} />
         </button>
-        <button type="button" className="icon-button" aria-label="Next" title="Next" disabled>
+        <button type="button" className="icon-button" aria-label="Next" title="Next" disabled={empty} onClick={player.next}>
           <Icon name="next" />
         </button>
       </div>
