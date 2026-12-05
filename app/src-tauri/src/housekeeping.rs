@@ -325,3 +325,44 @@ pub async fn crate_remove_entry(
     })
     .await
 }
+
+/// **Add to Housekeeping Crate…**: Songs the user wants to come back to, with a note.
+#[tauri::command]
+pub async fn crate_add_by_hand(
+    songs: Vec<SongId>,
+    note: String,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<usize, String> {
+    change(app, state.library.clone(), false, move |l| {
+        housekeeping::add_by_hand(l, &songs, &note)
+    })
+    .await
+}
+
+/// **Edit note** of a Song added by hand.
+#[tauri::command]
+pub async fn crate_set_note(
+    song: SongId,
+    note: String,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<(), String> {
+    change(app, state.library.clone(), false, move |l| {
+        housekeeping::set_note(l, song, &note)
+    })
+    .await
+}
+
+/// **Done** for Songs added by hand.
+#[tauri::command]
+pub async fn crate_done(
+    songs: Vec<SongId>,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<usize, String> {
+    change(app, state.library.clone(), false, move |l| {
+        housekeeping::done_by_hand(l, &songs)
+    })
+    .await
+}

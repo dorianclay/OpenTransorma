@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import * as api from '../api'
 import type { SongRow } from '../api'
 import { QueueMenuItems } from '../browse/SongList'
+import { addToCrate } from '../crate/addToCrate'
 import type { Player } from '../player'
 import { useRouter } from '../routes'
 import { editTags } from '../tags/open'
@@ -218,6 +219,15 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
               }}
             >
               Edit tags…
+            </MenuItem>
+            <MenuItem
+              disabled={readOnly}
+              onSelect={() => {
+                setMenu(null)
+                addToCrate(menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? []))
+              }}
+            >
+              Add to Housekeeping Crate…
             </MenuItem>
             <MenuItem
               disabled={readOnly}

@@ -27,6 +27,7 @@ export const KIND_TITLE: Record<ItemKind, string> = {
   recording_suggestion: 'Same Recording?',
   playlist_changed: 'Playlist files changed on disk',
   unmatched_entry: 'Playlist entries that matched no Song',
+  by_hand: 'Added by you',
   new: 'New Songs',
   tag_gap: 'Empty fields',
   loose_track: 'Loose tracks',
@@ -40,6 +41,7 @@ export const SONG_KINDS: ReadonlySet<ItemKind> = new Set<ItemKind>([
   'write_failure',
   'unimportable',
   'missing',
+  'by_hand',
   'new',
   'tag_gap',
   'loose_track',
@@ -119,6 +121,7 @@ export function songOf(item: Item): string | null {
     case 'song':
     case 'missing':
     case 'tagGap':
+    case 'byHand':
     case 'suspiciousSeparator':
       return d.song
     default:

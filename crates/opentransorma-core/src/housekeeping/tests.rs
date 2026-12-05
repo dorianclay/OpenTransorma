@@ -977,6 +977,115 @@ fn an_unmatched_playlist_entry_is_found_or_removed() {
     );
 }
 
+// ---- Added by hand ---------------------------------------------------------------------
+
+fn note_of(item: &Item) -> (SongId, String) {
+    match &item.detail {
+        Detail::ByHand { song, note, .. } => (*song, note.clone()),
+        other => panic!("not added by hand: {other:?}"),
+    }
+}
+
+#[test]
+fn songs_added_by_hand_stay_with_their_note_until_done() {
+    let f = fixture();
+    let a = f.add("a.mp3", &[("TITLE", "A"), ("ALBUM", "X")]);
+    let b = f.add("b.mp3", &[("TITLE", "B"), ("ALBUM", "X")]);
+    assert_eq!(
+        add_by_hand(&f.library, &[a, b, a], "  wrong year ").unwrap(),
+        2
+    );
+    let notes: Vec<_> = f.items(ItemKind::ByHand).iter().map(note_of).collect();
+    assert_eq!(notes.len(), 2);
+    assert!(notes.iter().all(|(_, n)| n == "wrong year"));
+    assert_eq!(ItemKind::ByHand.section(), Section::NeedsDecision);
+    assert_eq!(overview(&f.library).unwrap().badge, 2);
+
+    // Edit note; adding again without a note keeps it, with one replaces it.
+    set_note(&f.library, a, "find a better rip").unwrap();
+    add_by_hand(&f.library, &[a], "").unwrap();
+    let find = |song| {
+        f.items(ItemKind::ByHand)
+            .iter()
+            .map(note_of)
+            .find(|(s, _)| *s == song)
+            .unwrap()
+            .1
+    };
+    assert_eq!(find(a), "find a better rip");
+    add_by_hand(&f.library, &[b], "lyrics").unwrap();
+    assert_eq!(find(b), "lyrics");
+
+    // Dismissed, it comes back when added again.
+    dismiss(&f.library, ItemKind::ByHand, &b.0.to_string()).unwrap();
+    assert_eq!(f.subjects(ItemKind::ByHand), [a.0.to_string()]);
+    add_by_hand(&f.library, &[b], "").unwrap();
+    assert_eq!(f.items(ItemKind::ByHand).len(), 2);
+
+    // Done.
+    assert_eq!(done_by_hand(&f.library, &[a, b]).unwrap(), 2);
+    assert!(f.items(ItemKind::ByHand).is_empty());
+    assert!(matches!(
+        set_note(&f.library, a, "x"),
+        Err(CrateError::NoItem)
+    ));
+    assert!(matches!(
+        add_by_hand(&f.library, &[SongId(Uuid::now_v7())], ""),
+        Err(CrateError::UnknownSong(_))
+    ));
+}
+
+#[test]
+fn a_note_added_by_hand_follows_relink_and_swap_in_like_plays() {
+    let mut f = fixture();
+    for name in ["single.mp3", "album.mp3", "old.mp3"] {
+        f.touch(name, name.as_bytes());
+    }
+    f.scan();
+    let (single, album, old) = (f.id("single.mp3"), f.id("album.mp3"), f.id("old.mp3"));
+    for song in [single, album] {
+        f.retag(
+            song,
+            &[("TITLE", "Hit"), ("ARTIST", "A"), ("ISRC", "GBAHT2400001")],
+        );
+    }
+    add_by_hand(&f.library, &[single], "wrong year").unwrap();
+    add_by_hand(&f.library, &[album], "check the cover").unwrap();
+    add_by_hand(&f.library, &[old], "").unwrap();
+    std::fs::remove_file(f.music.join("single.mp3")).unwrap();
+    std::fs::remove_file(f.music.join("old.mp3")).unwrap();
+    f.touch("Elsewhere/renamed.mp3", b"something else entirely");
+    f.scan();
+    let fresh = f.id("Elsewhere/renamed.mp3");
+    add_by_hand(&f.library, &[fresh], "new rip").unwrap();
+
+    // Swap in: the note joins the copy's.
+    swap_in(&f.library, single, album).unwrap();
+    // Relink onto a file already found as a new Song: the old Song keeps the note.
+    relink(
+        &f.library,
+        old,
+        &f.music.join("Elsewhere/renamed.mp3"),
+        f.device,
+    )
+    .unwrap();
+    let mut notes: Vec<_> = f.items(ItemKind::ByHand).iter().map(note_of).collect();
+    notes.sort_by_key(|(s, _)| *s != album);
+    assert_eq!(
+        notes,
+        [
+            (album, "check the cover · wrong year".to_owned()),
+            (old, "new rip".to_owned())
+        ]
+    );
+
+    // Removing a Song removes its item.
+    std::fs::remove_file(f.music.join("Elsewhere/renamed.mp3")).unwrap();
+    f.scan();
+    remove_missing(&f.library, &[old]).unwrap();
+    assert_eq!(f.subjects(ItemKind::ByHand), [album.0.to_string()]);
+}
+
 // ---- Paging and read-only --------------------------------------------------------------
 
 #[test]
@@ -1033,6 +1142,9 @@ fn a_read_only_library_shows_the_crate_but_refuses_every_change() {
     refused(keep_my_playlist(&ro, "Mix.m3u8"));
     refused(find_unmatched_entry(&ro, "0:Mix.m3u8", a).map(drop));
     refused(remove_unmatched_entry(&ro, "0:Mix.m3u8"));
+    refused(add_by_hand(&ro, &[a], "note").map(drop));
+    refused(set_note(&ro, a, "note"));
+    refused(done_by_hand(&ro, &[a]).map(drop));
     refused(set_gap_checklist(&ro, &["STYLE"]));
     refused(split_on(&ro, Facet::Artist, " x ", SplitScope::Library));
     refused(never_split(&ro, Facet::Artist, "A, B"));

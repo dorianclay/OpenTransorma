@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import type { SongRow } from '../api'
 import type { Player } from '../player'
+import { addToCrate } from '../crate/addToCrate'
 import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
 import { Menu, MenuItem } from '../playlists/Overlays'
 import { useRouter } from '../routes'
@@ -45,7 +46,7 @@ export function QueueMenuItems({ songs, onClose }: { songs: string[]; onClose: (
 
 /**
  * The menu of one or more Song rows: Play next, Add to end of Queue, Show song details
- * (one row), Add to Playlist…, Edit tags….
+ * (one row), Add to Playlist…, Edit tags…, Add to Housekeeping Crate….
  */
 export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () => void }) {
   const { navigate } = useRouter()
@@ -72,6 +73,14 @@ export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () =>
         }}
       >
         Edit tags…
+      </MenuItem>
+      <MenuItem
+        onSelect={() => {
+          onClose()
+          addToCrate(menu.songs)
+        }}
+      >
+        Add to Housekeeping Crate…
       </MenuItem>
     </Menu>
   )

@@ -19,7 +19,7 @@ import { CloudBadge } from '../views/SongTable'
 import * as api from './api'
 import type { Item } from './api'
 import { ask } from './ask'
-import { FindDialog } from './Dialogs'
+import { FindDialog, NoteDialog } from './Dialogs'
 import { VARIANT_FIELD, fieldName, plural } from './kinds'
 
 export type Fix = {
@@ -278,6 +278,36 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
         </>
       )
       break
+    case 'byHand':
+      actions = (
+        <>
+          <FixButton fix={fix} primary onClick={() => void fix.run(() => api.done([d.song]))}>
+            Done
+          </FixButton>
+          <FixButton
+            fix={fix}
+            onClick={() =>
+              openDialog((close) =>
+                createElement(NoteDialog, {
+                  title: 'Edit note',
+                  action: 'Save',
+                  initial: d.note,
+                  close,
+                  onSubmit: async (note: string) => {
+                    const ok = await fix.run(() => api.setNote(d.song, note), { stays: true })
+                    if (!ok) throw new Error("Couldn't save the note")
+                  },
+                }),
+              )
+            }
+          >
+            Edit note…
+          </FixButton>
+          <EditTagsButton fix={fix} songs={[d.song]} />
+          {dismiss}
+        </>
+      )
+      break
     case 'spellingVariant':
       actions = dismiss
       break
@@ -403,6 +433,16 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
         <>
           <code className="crate-entry ell">{d.entry}</code>
           <span className="small muted">Entry {d.ord + 1} of {d.relPath} matched no Song</span>
+        </>
+      )
+    case 'byHand':
+      return (
+        <>
+          <SongLabel song={songs.get(d.song)} id={d.song} />
+          <span className="small">
+            {d.note ? <span className="crate-note">{d.note}</span> : <span className="muted">No note</span>}
+            <span className="muted"> · added {date(d.addedAt)}</span>
+          </span>
         </>
       )
     case 'tagGap':
