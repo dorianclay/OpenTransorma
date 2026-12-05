@@ -107,6 +107,11 @@ pub enum Section {
 }
 
 impl Section {
+    /// Whether the Crate tab's badge counts this section's items.
+    pub fn in_badge(self) -> bool {
+        matches!(self, Section::Problems | Section::NeedsDecision)
+    }
+
     pub const ALL: [Section; 5] = [
         Section::Problems,
         Section::NeedsDecision,
@@ -380,7 +385,9 @@ pub struct SectionCount {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
-    /// The Crate tab's badge: every active item.
+    /// The Crate tab's badge: the active items that need the user (Problems and Needs
+    /// a decision). New, Tag gaps and Not read yet are counted in their sections only,
+    /// so a big Library's gentler housekeeping doesn't swamp it.
     pub badge: usize,
     /// Every dismissed item still in the Crate's data (the Dismissed filter).
     pub dismissed: usize,
@@ -431,7 +438,11 @@ pub fn overview(library: &Library) -> Result<Overview, CrateError> {
         |r| r.get(0),
     )?;
     Ok(Overview {
-        badge: sections.iter().map(|s| s.active).sum(),
+        badge: sections
+            .iter()
+            .filter(|s| s.section.in_badge())
+            .map(|s| s.active)
+            .sum(),
         dismissed: sections.iter().map(|s| s.dismissed).sum(),
         sections,
         not_read_yet_bytes: u64::try_from(not_read_yet_bytes).unwrap_or(0),

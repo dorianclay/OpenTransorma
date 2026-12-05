@@ -375,6 +375,19 @@ fn a_song_with_no_album_is_a_loose_track() {
 }
 
 #[test]
+fn the_badge_counts_only_what_needs_the_user() {
+    let f = fixture();
+    let song = f.add("a.mp3", &[("TITLE", "A"), ("ARTIST", "X")]);
+    // A Loose track (Tag gaps) alone doesn't raise the badge.
+    let o = overview(&f.library).unwrap();
+    assert_eq!(f.count(ItemKind::LooseTrack).0, 1);
+    assert_eq!(o.badge, 0);
+
+    record_write_failure(&f.library, song, &["GENRE"], "rolled back").unwrap();
+    assert_eq!(overview(&f.library).unwrap().badge, 1);
+}
+
+#[test]
 fn spellings_differing_in_case_accents_whitespace_or_and_are_variants() {
     let f = fixture();
     let a = f.add("a.mp3", &[("TITLE", "1"), ("ARTIST", "Simon & Garfunkel")]);
@@ -920,7 +933,7 @@ fn a_read_only_library_shows_the_crate_but_refuses_every_change() {
     let ro = held.open_read_only().unwrap();
 
     let o = overview(&ro).unwrap();
-    assert!(o.badge > 0);
+    assert!(o.sections.iter().map(|s| s.active).sum::<usize>() > 0);
     let subject = a.0.to_string();
     let refused = |r: Result<(), CrateError>| {
         assert!(
@@ -1044,7 +1057,7 @@ fn the_crate_answers_quickly_for_100k_songs() {
         slowest = slowest.max(took);
         println!("  {kind:?}: {} items, first page in {took:?}", page.total);
     }
-    assert!(o.badge > 0);
+    assert!(o.sections.iter().map(|s| s.active).sum::<usize>() > 0);
     assert!(counted.as_secs() < 10, "overview took {counted:?}");
     assert!(slowest.as_secs() < 5, "a page took {slowest:?}");
 }
