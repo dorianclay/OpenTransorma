@@ -261,10 +261,6 @@ impl Library {
         matches!(self.access, Access::ReadOnly(_))
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the scanner and later features")
-    )]
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
     }

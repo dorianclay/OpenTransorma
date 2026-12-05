@@ -1,16 +1,16 @@
-//! Tracer-bullet scan: walk a folder and read each audio file's title and artist.
+//! Tracer-bullet listing used by the app until it moves to a Library: walk a folder and
+//! read each local audio file's title and artist.
 //!
-//! Throwaway-grade. The real scanner (docs/spec/scanning.md) replaces this.
+//! Throwaway-grade. It shares the real walk and scan rules, but reads Tags inline;
+//! Tag-reading workers and the Library replace it.
 
 use std::path::{Path, PathBuf};
 
 use lofty::prelude::*;
 use serde::Serialize;
 
-/// File extensions treated as audio.
-const AUDIO_EXTENSIONS: &[&str] = &[
-    "mp3", "m4a", "mp4", "aac", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff",
-];
+use super::rules::FileKind;
+use super::{forbid_downloads_on_this_thread, walk};
 
 /// One audio file found by [`list_songs`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -25,46 +25,25 @@ pub struct SongEntry {
 
 /// Walks `root` recursively and lists its audio files, sorted by path.
 ///
-/// Hidden files and folders are skipped and symlinks aren't followed. A file whose
-/// tags can't be read is still listed, titled by its file name.
+/// Follows the scan rules (hidden files and folders, `.opentransorma/` and packages are
+/// skipped; symlinks aren't followed). A file whose tags can't be read is still listed,
+/// titled by its file name. Cloud-only files are never read.
 pub fn list_songs(root: &Path) -> std::io::Result<Vec<SongEntry>> {
-    let mut paths = Vec::new();
-    walk(root, &mut paths)?;
-    paths.sort();
-    Ok(paths.into_iter().map(read_entry).collect())
+    let _no_downloads = forbid_downloads_on_this_thread()?;
+    let walk = walk(root)?;
+    Ok(walk
+        .files
+        .into_iter()
+        .filter(|f| f.kind == FileKind::Audio)
+        .map(|f| read_entry(root.join(&f.rel_path), f.cloud_only))
+        .collect())
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let file_type = entry.file_type()?;
-        let path = entry.path();
-        if file_type.is_dir() {
-            // An unreadable subfolder shouldn't stop the whole walk.
-            let _ = walk(&path, out);
-        } else if file_type.is_file() && is_audio(&path) {
-            out.push(path);
-        }
-    }
-    Ok(())
-}
-
-fn is_audio(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-fn read_entry(path: PathBuf) -> SongEntry {
+fn read_entry(path: PathBuf, cloud_only: bool) -> SongEntry {
     let fallback_title = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let cloud_only = is_cloud_only(&path);
     let (title, artist) = if cloud_only {
         (None, None)
     } else {
@@ -89,33 +68,6 @@ fn read_title_artist(path: &Path) -> (Option<String>, Option<String>) {
         v.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
     };
     (clean(tag.title()), clean(tag.artist()))
-}
-
-/// True if the file is a cloud placeholder whose content isn't on disk.
-/// Reading such a file would download it (docs/spec/scanning.md).
-fn is_cloud_only(path: &Path) -> bool {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return false;
-    };
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::macos::fs::MetadataExt;
-        const SF_DATALESS: u32 = 0x4000_0000;
-        meta.st_flags() & SF_DATALESS != 0
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
-        const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
-        meta.file_attributes() & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE)
-            != 0
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = meta;
-        false
-    }
 }
 
 #[cfg(test)]

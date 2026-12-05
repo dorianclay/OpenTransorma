@@ -20,6 +20,14 @@ symphonia = { version = "0.6.1", features = ["all"] }
 thiserror = "2.0.21"
 uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
 
+# Metadata-only directory walk (getattrlistbulk) and the no-download I/O policy.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.191"
+
+# Per-device file IDs, read without recalling cloud-only files.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [lints]
 workspace = true
 
