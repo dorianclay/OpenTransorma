@@ -5,6 +5,7 @@
 
 pub mod app_data;
 pub mod library;
+pub mod loudness;
 pub mod playback;
 pub mod queue;
 pub mod scan;

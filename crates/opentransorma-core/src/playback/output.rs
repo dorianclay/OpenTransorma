@@ -66,7 +66,9 @@ pub(crate) enum Failure {
 /// State one open output shares between the engine and its render callback.
 #[derive(Debug, Default)]
 pub(crate) struct StreamState {
-    /// Samples the callback has taken from the ring buffer, played or discarded.
+    /// Samples the callback has taken from the ring buffer and sent to the device (or
+    /// discarded). Audio still inside the DSP chain's look-ahead doesn't count yet, so
+    /// this is what has been heard.
     read: AtomicU64,
     /// Samples before this count are discarded unheard (a seek or a new Song).
     discard_until: AtomicU64,
@@ -105,6 +107,11 @@ pub(crate) struct Renderer {
     state: Arc<StreamState>,
     dsp: DspChain,
     read: u64,
+    /// Which of the last frames sent into the DSP chain were audio (not silence), for
+    /// as many frames as the chain delays: those are still inside it, not yet heard.
+    in_chain: Box<[bool]>,
+    in_chain_pos: usize,
+    audio_in_chain: usize,
     gain: f32,
     gain_step: f32,
 }
@@ -122,8 +129,11 @@ impl Renderer {
             channels: format.channels,
             controls,
             state,
+            in_chain: vec![false; dsp.latency_frames()].into_boxed_slice(),
             dsp,
             read: 0,
+            in_chain_pos: 0,
+            audio_in_chain: 0,
             gain: 0.0,
             gain_step: 1.0 / (FADE_SECONDS * format.rate as f32),
         }
@@ -146,7 +156,11 @@ impl Renderer {
             }
             // Fade the new audio in rather than cutting to it.
             self.gain = 0.0;
+            self.dsp.reset();
+            self.in_chain.fill(false);
+            self.audio_in_chain = 0;
         }
+        let position = self.read;
 
         let target = self.controls.target_gain();
         // Keep reading while fading out to a pause; stop once silent.
@@ -167,7 +181,16 @@ impl Renderer {
         }
         out[n..].fill(0.0);
 
-        self.dsp.process(out, ch);
+        self.dsp.process(out, ch, position);
+        if !self.in_chain.is_empty() {
+            for i in 0..frames {
+                let audio = i < n / ch;
+                let slot = &mut self.in_chain[self.in_chain_pos];
+                self.audio_in_chain = self.audio_in_chain + usize::from(audio) - usize::from(*slot);
+                *slot = audio;
+                self.in_chain_pos = (self.in_chain_pos + 1) % self.in_chain.len();
+            }
+        }
 
         for frame in out.chunks_exact_mut(ch) {
             if self.gain < target {
@@ -180,7 +203,8 @@ impl Renderer {
             }
         }
 
-        self.state.read.store(self.read, Ordering::Release);
+        let heard = self.read - (self.audio_in_chain * ch) as u64;
+        self.state.read.store(heard, Ordering::Release);
     }
 }
 
