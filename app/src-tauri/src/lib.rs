@@ -644,6 +644,7 @@ pub fn run() {
             browse::tagged_songs,
             browse::song_view,
             browse::browse_play,
+            browse::browse_add_to_queue,
             now_playing::song_artwork,
             search::search_library,
             seek,

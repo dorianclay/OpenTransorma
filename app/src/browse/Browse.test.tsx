@@ -126,7 +126,10 @@ beforeEach(() => {
       case 'queue_state':
       case 'browse_play':
       case 'queue_play_next':
+      case 'queue_add':
         return EMPTY_QUEUE
+      case 'browse_add_to_queue':
+        return ({ album: 2, artist: 5, genre: 3 } as Record<string, number>)[(args!.source as { kind: string }).kind] ?? 0
       case 'player_status':
         return { state: 'stopped', path: null, positionMs: 0, durationMs: null, volume: 1, outputDevice: null }
       case 'playlist_tree':
@@ -235,6 +238,10 @@ describe('Artist page', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Shuffle play' }))
     expect(playCalls()[1]).toEqual({ source: { kind: 'artist', key: 'alpha' }, start: 0, shuffle: true })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add to Queue' }))
+    expect(invoke).toHaveBeenCalledWith('browse_add_to_queue', { source: { kind: 'artist', key: 'alpha' } })
+    expect(await screen.findByText('Added 5 Songs to the Queue')).toBeInTheDocument()
   })
 
   it('still has a header when no Song is on it any more', async () => {
@@ -265,11 +272,42 @@ describe('Album page', () => {
     ])
   })
 
+  it('adds its Songs to the end of the Queue without replacing it', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
+    const hero = (await screen.findByRole('heading', { level: 1, name: 'Ace' })).closest('header')!
+    const buttons = within(hero).getAllByRole('button').map((b) => b.textContent)
+    expect(buttons.slice(0, 3)).toEqual(['Play', 'Shuffle play', 'Add to Queue'])
+
+    await userEvent.click(within(hero).getByRole('button', { name: 'Add to Queue' }))
+    expect(invoke).toHaveBeenCalledWith('browse_add_to_queue', { source: { kind: 'album', key: 'alpha\u001face' } })
+    expect(await screen.findByText('Added 2 Songs to the Queue')).toBeInTheDocument()
+    expect(playCalls()).toEqual([])
+  })
+
+  it('queues one row, or the selection in the order shown, from the row menu', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
+    fireEvent.contextMenu(await screen.findByRole('cell', { name: 'Second' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Play next' }))
+    expect(invoke).toHaveBeenCalledWith('queue_play_next', { songs: ['a2'] })
+    expect(await screen.findByText('Playing 1 Song next')).toBeInTheDocument()
+
+    // Selected from the bottom up, queued top down.
+    await userEvent.click(screen.getByRole('cell', { name: 'Second' }))
+    fireEvent.click(screen.getByRole('cell', { name: 'First' }), { metaKey: true })
+    fireEvent.contextMenu(screen.getByRole('cell', { name: 'First' }))
+    expect(screen.queryByRole('menuitem', { name: 'Show song details' })).toBeNull()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to end of Queue' }))
+    expect(invoke).toHaveBeenCalledWith('queue_add', { songs: ['a1', 'a2'] })
+    expect(await screen.findByText('Added 2 Songs to the Queue')).toBeInTheDocument()
+  })
+
   it('opens a Song page from the row menu', async () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
     fireEvent.contextMenu(await screen.findByRole('cell', { name: 'First' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show Song' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show song details' }))
 
     expect(await screen.findByRole('heading', { level: 1, name: 'First' })).toBeInTheDocument()
     expect(invoke).toHaveBeenCalledWith('song_view', { id: 'a1' })
@@ -309,6 +347,10 @@ describe('Genre page', () => {
 
     await userEvent.click(screen.getByRole('cell', { name: 'Deeper' }))
     expect(playCalls()).toEqual([{ source: { kind: 'genre', key: 'house' }, start: 1, shuffle: false }])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add to Queue' }))
+    expect(invoke).toHaveBeenCalledWith('browse_add_to_queue', { source: { kind: 'genre', key: 'house' } })
+    expect(await screen.findByText('Added 3 Songs to the Queue')).toBeInTheDocument()
   })
 })
 
@@ -317,7 +359,7 @@ describe('Song page', () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
     fireEvent.contextMenu(await screen.findByRole('cell', { name: 'First' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show Song' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show song details' }))
 
     const appears = await screen.findByRole('region', { name: 'Appears on' })
     expect(within(appears).getAllByRole('link').map((a) => a.title)).toEqual(['Ace', 'Now 1'])

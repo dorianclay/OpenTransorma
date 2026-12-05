@@ -63,3 +63,5 @@ export const songView = (id: string) => invoke<SongView | null>('song_view', { i
 /** Play from `start` in the order the page shows, or shuffle play. */
 export const play = (source: PlaySource, start: number, shuffle: boolean) =>
   invoke<QueueView>('browse_play', { source, start, shuffle })
+/** Add to Queue: appends the page's Songs, in the order shown; resolves with how many. */
+export const addToQueue = (source: PlaySource) => invoke<number>('browse_add_to_queue', { source })

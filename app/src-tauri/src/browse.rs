@@ -109,3 +109,20 @@ pub async fn browse_play(
     })
     .await
 }
+
+/// **Add to Queue** on an Album, Artist, Genre or Style page: appends the page's
+/// Songs, in the order it shows, to the end of the Queue without replacing it.
+/// Returns how many Songs were added.
+#[tauri::command]
+pub async fn browse_add_to_queue(source: QueueSource, state: Shared<'_>) -> Result<usize, String> {
+    let songs = read(&state, move |l| browse::queue_songs(l, &source))
+        .await?
+        .ok_or("only an Album, Artist, Genre or Style can be queued from here")?;
+    let added = songs.len();
+    with_queue(Arc::clone(&state), move |_, q| {
+        q.add_to_queue(songs);
+        Ok(())
+    })
+    .await?;
+    Ok(added)
+}

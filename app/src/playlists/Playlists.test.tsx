@@ -145,6 +145,8 @@ beforeEach(() => {
         case "queue_play_folder":
         case "playlist_play":
         case "playlist_play_folder":
+        case "queue_add":
+        case "queue_play_next":
           return EMPTY_QUEUE;
         case "player_status":
           return {
@@ -619,7 +621,7 @@ describe("Adding Songs", () => {
     });
     fireEvent.contextMenu(screen.getByRole("cell", { name: "Charlie" }));
     // Two Songs: the row menu offers only Add to Playlist….
-    expect(screen.queryByRole("menuitem", { name: "Show Song" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Show song details" })).toBeNull();
     await userEvent.click(
       screen.getByRole("menuitem", { name: "Add to Playlist…" }),
     );
@@ -781,6 +783,29 @@ describe("A Playlist page", () => {
         { id: "p-mix", positions: [2], before: 0 },
       ]),
     );
+  });
+
+  it("queues one row or the selection, in the order shown, from the row menu", async () => {
+    await openMix();
+    fireEvent.contextMenu(screen.getByRole("cell", { name: "Charlie" }));
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Add to end of Queue" }),
+    );
+    expect(calls("queue_add")).toEqual([{ songs: ["s3"] }]);
+    expect(
+      await screen.findByText("Added 1 Song to the Queue"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("cell", { name: "Charlie" }));
+    fireEvent.click(screen.getByRole("cell", { name: "Alpha" }), {
+      metaKey: true,
+    });
+    fireEvent.contextMenu(screen.getByRole("cell", { name: "Alpha" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Play next" }));
+    expect(calls("queue_play_next")).toEqual([{ songs: ["s1", "s3"] }]);
+    expect(
+      await screen.findByText("Playing 2 Songs next"),
+    ).toBeInTheDocument();
   });
 
   it("removes Songs with Delete, by their place in the hand order", async () => {
