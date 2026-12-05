@@ -197,6 +197,21 @@ describe('Grids', () => {
     expect(within(tabs()).getByRole('link', { name: 'Artists' })).toHaveAttribute('aria-current', 'page')
   })
 
+  it('lays tiles out in as many equal columns as fit, rows as tall as the tiles', async () => {
+    // 12 Artists in a 1000px-wide view: 5 columns of 184px, so rows of 184 + 64.
+    artists = Array.from({ length: 12 }, (_, i) => facet(`Artist ${String(i).padStart(2, '0')}`, 1))
+    await openTab('Artists')
+    const grid = await screen.findByRole('list', { name: 'Artists' })
+    await within(grid).findByRole('link', { name: /Artist 11/ })
+    const rows = grid.querySelectorAll<HTMLElement>('.tile-grid-row')
+    expect(rows).toHaveLength(3)
+    rows.forEach((r, i) => {
+      expect(r.style.gridTemplateColumns).toMatch(/^repeat\(5, minmax\(0(px)?, 1fr\)\)$/)
+      expect(r.style.transform).toBe(`translateY(${i * 248}px)`)
+    })
+    expect(within(rows[2]).getAllByRole('listitem')).toHaveLength(2)
+  })
+
   it('says so when there is nothing to show', async () => {
     await openTab('Styles')
     expect(await screen.findByText('No Styles yet.')).toBeInTheDocument()

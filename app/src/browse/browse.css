@@ -100,14 +100,27 @@
   min-height: 0;
 }
 
+/* Columns and their gap are set by grid.tsx (gridLayout), which also sizes the rows. */
 .tile-grid-row {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   display: grid;
-  gap: 20px;
   padding-top: 4px;
+}
+
+/* In a grid, tiles take their column's width (shelves keep the fixed size above). */
+.tile-grid-row .tile {
+  width: auto;
+  min-width: 0;
+}
+
+.tile-grid-row .tile-art,
+.tile-grid-row .tile-loading {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
 }
 
 /* ---------- Entity headers ---------- */
