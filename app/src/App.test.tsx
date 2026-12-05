@@ -117,6 +117,10 @@ beforeEach(() => {
         return { state: 'stopped', path: null, positionMs: 0, durationMs: null, volume: 1, outputDevice: null }
       case 'search_library':
         return { songs: [], moreSongs: false, artists: { items: [], more: false }, albums: { items: [], more: false }, suggestion: null }
+      case 'lookup_settings':
+        return { enabled: false, hasDiscogsToken: false }
+      case 'lookup_status':
+        return { activity: 'off', queued: 0, discogsRefused: false, progress: { checked: 0, due: 0 } }
     }
   })
 })
@@ -153,6 +157,24 @@ describe('App shell', () => {
 
     await userEvent.click(within(tabs()).getByRole('link', { name: 'Genres' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Genres' })).toBeInTheDocument()
+  })
+
+  it('opens Settings from a gear button, in the page area like every page, as a centered column', async () => {
+    render(<App />)
+    const button = screen.getByRole('button', { name: 'Settings' })
+    // A cog, not a sun: eight teeth (an arc on the outer circle each) and a centre hole.
+    const gear = button.querySelector('svg path')!.getAttribute('d')!
+    expect(gear.match(/A9\.6 9\.6/g)).toHaveLength(8)
+    expect(gear).toContain('M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z')
+    expect(gear).not.toMatch(/M12 2\.5v3/)
+
+    await userEvent.click(button)
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Settings' })
+    const column = heading.closest('section')!
+    expect(column).toHaveClass('settings')
+    // Straight inside the page container, which fills the space between the sidebars.
+    expect(column.parentElement).toHaveClass('page')
+    expect(await within(column).findByRole('heading', { level: 2 })).toBeInTheDocument()
   })
 
   it('goes back and forward with the buttons, Cmd+[ / Cmd+] and Alt+arrows', async () => {
