@@ -250,26 +250,81 @@ pub fn serato_geobs(mp3: bool) -> Vec<Vec<u8>> {
     out
 }
 
-/// Ordinary Tags plus Serato DJ Data, as ID3 frames.
+/// Ordinary Tags plus Serato DJ Data, as ID3 frames. Both versions carry the
+/// ID3v2.4-only frames iTunes, Mp3tag and Serato also put in v2.3 tags (sort frames,
+/// `TMOO`, `RVA2 SeratoGain`); in v2.3 the `RVA2` sits between two GEOBs, so its
+/// position is checked too.
 pub fn serato_id3_frames(major: u8, mp3: bool) -> Vec<Vec<u8>> {
     let mut frames = vec![
         frame(major, "TIT2", &text(major, "Original Title")),
         frame(major, "TPE1", &text(major, "Artist One")),
+        frame(major, "TSOP", &text(major, "One, Artist")),
         frame(major, "TALB", &text(major, "An Album")),
+        frame(major, "TSOA", &text(major, "Album, An")),
+        frame(major, "TSOT", &text(major, "Title, Original")),
+        frame(major, "TMOO", &text(major, "Calm")),
         frame(major, "TRCK", &text(major, "4/10")),
         frame(major, "TCON", &text(major, "House")),
         frame(major, "TXXX", &txxx(major, "STYLE", "Deep House")),
         frame(major, "TXXX", &txxx(major, "SERATO_PLAYCOUNT", "12")),
         frame(major, "APIC", &apic_png(PNG_1X1)),
     ];
-    for g in serato_geobs(mp3) {
+    for (i, g) in serato_geobs(mp3).into_iter().enumerate() {
         frames.push(frame(major, "GEOB", &g));
+        if major == 3 && i == 1 {
+            frames.push(frame(major, "RVA2", &rva2_serato_gain()));
+        }
     }
     if major == 4 {
         frames.push(frame(major, "RVA2", &rva2_serato_gain()));
-        frames.push(frame(major, "TSOP", &text(major, "One, Artist")));
     }
     frames
+}
+
+/// One ID3v2.2 frame (3-character ID, 3-byte size, no flags).
+pub fn frame_v22(id: &str, body: &[u8]) -> Vec<u8> {
+    assert_eq!(id.len(), 3);
+    let mut out = id.as_bytes().to_vec();
+    out.extend(&(body.len() as u32).to_be_bytes()[1..]);
+    out.extend(body);
+    out
+}
+
+/// The frames of the first ID3v2 tag in `file` (an MP3 or the ID3 chunk of a WAV or
+/// AIFF file), as (ID, flags, data) in order. Not for unsynchronised tags.
+pub fn id3_frames(file: &[u8]) -> Vec<(String, [u8; 2], Vec<u8>)> {
+    let tag: &[u8] = if file.starts_with(b"ID3") {
+        file
+    } else {
+        let big_endian = file.starts_with(b"FORM");
+        let found = chunks(file, big_endian)
+            .into_iter()
+            .find(|(id, _)| id.eq_ignore_ascii_case(b"id3 "))
+            .expect("an ID3 chunk");
+        return id3_frames(&found.1);
+    };
+    let major = tag[3];
+    assert_eq!(tag[5] & 0xc0, 0, "unsynchronised or extended header");
+    let size = tag[6..10]
+        .iter()
+        .fold(0usize, |n, &b| (n << 7) | usize::from(b & 0x7f));
+    let body = &tag[10..10 + size];
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos + 10 <= body.len() && body[pos] != 0 {
+        let h = &body[pos..pos + 10];
+        let len = if major == 4 {
+            h[4..8]
+                .iter()
+                .fold(0usize, |n, &b| (n << 7) | usize::from(b & 0x7f))
+        } else {
+            u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as usize
+        };
+        let id = String::from_utf8(h[..4].to_vec()).unwrap();
+        out.push((id, [h[8], h[9]], body[pos + 10..pos + 10 + len].to_vec()));
+        pos += 10 + len;
+    }
+    out
 }
 
 /// `tone.mp3` with its own (empty) ID3 tag taken off.

@@ -50,7 +50,7 @@ fn fixtures() -> Vec<Fixture> {
             id3: Some("ID3v2.4"),
         },
         Fixture {
-            name: "mp3, ID3v2.3, Serato GEOBs + Mixed In Key GEOB",
+            name: "mp3, ID3v2.3, Serato GEOBs + Mixed In Key GEOB + RVA2 SeratoGain + sort frames",
             build: |d| {
                 mp3_with(
                     d,
@@ -58,7 +58,7 @@ fn fixtures() -> Vec<Fixture> {
                     &id3_tag(3, &serato_id3_frames(3, true), 1024, false),
                 )
             },
-            dj_items: 8 + 1,
+            dj_items: 8 + 1 + 1, // GEOBs, RVA2, TXXX:SERATO_PLAYCOUNT
             id3: Some("ID3v2.3"),
         },
         Fixture {
@@ -70,7 +70,7 @@ fn fixtures() -> Vec<Fixture> {
                     &id3_tag(3, &serato_id3_frames(3, true), 0, true),
                 )
             },
-            dj_items: 8 + 1,
+            dj_items: 8 + 1 + 1, // GEOBs, RVA2, TXXX:SERATO_PLAYCOUNT
             id3: Some("ID3v2.3"),
         },
         Fixture {
@@ -89,7 +89,7 @@ fn fixtures() -> Vec<Fixture> {
                     &id3_tag(3, &serato_id3_frames(3, false), 513, false),
                 )
             },
-            dj_items: 7 + 1,
+            dj_items: 7 + 1 + 1,
             id3: Some("ID3v2.3"),
         },
         Fixture {
@@ -126,7 +126,7 @@ fn fixtures() -> Vec<Fixture> {
                     &id3_tag(3, &serato_id3_frames(3, false), 0, false),
                 )
             },
-            dj_items: 7 + 1,
+            dj_items: 7 + 1 + 1,
             id3: Some("ID3v2.3"),
         },
         Fixture {
@@ -191,6 +191,15 @@ fn edits() -> Vec<(&'static str, TagEdit)> {
             )]),
         ),
         ("remove the album", fields(vec![FieldEdit::remove("ALBUM")])),
+        // ID3v2.4-only frames (TSOP, TMOO), which lofty alone drops from ID3v2.3.
+        (
+            "edit a sort field",
+            fields(vec![FieldEdit::set("ARTISTSORT", &["Artist, The"])]),
+        ),
+        (
+            "set the mood",
+            fields(vec![FieldEdit::set("MOOD", &["Dark"])]),
+        ),
         (
             "add a custom field",
             fields(vec![FieldEdit::set("CATALOGNUMBER", &["CAT-001"])]),
@@ -414,50 +423,134 @@ fn fully_identical_duplicate_geobs_are_refused_because_lofty_merges_them() {
     );
 }
 
+/// The frames of the file at `path` other than `except`, in order.
+fn frames_except(path: &Path, except: &str) -> Vec<(String, [u8; 2], Vec<u8>)> {
+    id3_frames(&std::fs::read(path).unwrap())
+        .into_iter()
+        .filter(|(id, _, _)| id != except)
+        .collect()
+}
+
 #[test]
-fn an_rva2_in_an_id3v23_tag_is_refused_because_lofty_drops_it() {
+fn untouched_frames_of_an_id3v23_tag_stay_byte_identical() {
+    // lofty alone drops ID3v2.4-only frames (TSOP, TSOA, TSOT, TMOO, RVA2…) when it
+    // writes ID3v2.3, but iTunes, Mp3tag and Serato put them in v2.3 tags (#81).
+    for name in ["mp3", "wav", "aiff"] {
+        let mut frames = serato_id3_frames(3, name == "mp3");
+        let mut read_only = frame(3, "TSST", &text(3, "Disc Subtitle"));
+        read_only[8] = 0x20; // The "read only" flag, which must survive.
+        frames.extend([
+            read_only,
+            frame(3, "TPRO", &text(3, "2020 A Label")),
+            frame(3, "XSOP", &text(3, "One, Artist")), // Unknown to lofty.
+            // A frame with the first placeholder ID the save uses internally.
+            frame(3, "TZ00", &text(3, "not a placeholder")),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let path = match name {
+            "mp3" => mp3_with(d, "a.mp3", &id3_tag(3, &frames, 64, false)),
+            "wav" => wav_with(d, "a.wav", b"id3 ", &id3_tag(3, &frames, 0, false)),
+            _ => aiff_with(d, "a.aiff", &id3_tag(3, &frames, 7, false)),
+        };
+        let before = frames_except(&path, "TIT2");
+        assert!(before.iter().any(|(id, _, _)| id == "RVA2"), "{name}");
+
+        write_tags(&path, &title("New")).unwrap();
+
+        assert_eq!(frames_except(&path, "TIT2"), before, "{name}");
+        assert_eq!(values(&path, "TITLE"), ["New"], "{name}");
+        let after = read_file(&path).unwrap();
+        assert_eq!(after.properties.id3_version.as_deref(), Some("ID3v2.3"));
+        assert_eq!(values(&path, "ARTISTSORT"), ["One, Artist"], "{name}");
+    }
+}
+
+#[test]
+fn sort_fields_in_an_id3v23_tag_can_be_edited_and_added() {
     let dir = tempfile::tempdir().unwrap();
-    let tag = id3_tag(
-        3,
-        &[
-            frame(3, "TIT2", &text(3, "T")),
-            frame(3, "RVA2", &rva2_serato_gain()),
-        ],
-        0,
-        false,
+    let path = mp3_with(
+        dir.path(),
+        "a.mp3",
+        &id3_tag(3, &serato_id3_frames(3, true), 0, false),
     );
-    let path = mp3_with(dir.path(), "rva2.mp3", &tag);
+    let fp = dj_fingerprint(&path).unwrap();
+    let before = frames_except(&path, "TSOP");
 
-    let e = assert_refused(&path, &title("New"));
+    write_tags(
+        &path,
+        &TagEdit {
+            fields: vec![FieldEdit::set("ARTISTSORT", &["Artist, The"])],
+            cover: None,
+        },
+    )
+    .unwrap();
 
-    assert!(
-        matches!(&e, WriteError::Verification(why) if why.contains("SeratoGain")),
-        "{e}"
+    assert_eq!(values(&path, "ARTISTSORT"), ["Artist, The"]);
+    assert_eq!(frames_except(&path, "TSOP"), before);
+    assert_eq!(dj_fingerprint(&path).unwrap(), fp);
+    let tsop: Vec<_> = id3_frames(&std::fs::read(&path).unwrap())
+        .into_iter()
+        .filter(|(id, _, _)| id == "TSOP")
+        .collect();
+    assert_eq!(tsop.len(), 1);
+    // Written for ID3v2.3: UTF-16 with a BOM (v2.3 has no UTF-8).
+    assert_eq!(tsop[0].2[0], 1, "{tsop:?}");
+
+    // A tag-less MP3 gets an ID3v2.3 tag, which keeps a new sort field.
+    let bare = mp3_with(dir.path(), "bare.mp3", &[]);
+    write_tags(
+        &bare,
+        &TagEdit {
+            fields: vec![
+                FieldEdit::set("TITLE", &["T"]),
+                FieldEdit::set("ALBUMSORT", &["Album, The"]),
+            ],
+            cover: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(values(&bare, "ALBUMSORT"), ["Album, The"]);
+    assert_eq!(
+        read_file(&bare).unwrap().properties.id3_version.as_deref(),
+        Some("ID3v2.3")
     );
 }
 
 #[test]
-fn a_field_lofty_would_drop_from_id3v23_is_refused() {
-    // lofty discards v2.4-only frames such as TSOP when it writes ID3v2.3, but iTunes
-    // and Mp3tag put them in v2.3 tags.
+fn an_id3v22_tag_keeps_its_sort_frames_when_it_becomes_id3v23() {
     let dir = tempfile::tempdir().unwrap();
+    let t = |v: &str| text(3, v); // Latin-1 text: the same body in v2.2.
     let tag = id3_tag(
-        3,
+        2,
         &[
-            frame(3, "TIT2", &text(3, "T")),
-            frame(3, "TSOP", &text(3, "Artist, The")),
+            frame_v22("TT2", &t("Old")),
+            frame_v22("TP1", &t("Artist One")),
+            frame_v22("TSP", &t("One, Artist")),
+            frame_v22("TSA", &t("Album, An")),
+            frame_v22("TST", &t("Old, The")),
         ],
-        0,
+        16,
         false,
     );
-    let path = mp3_with(dir.path(), "tsop.mp3", &tag);
+    let path = mp3_with(dir.path(), "v22.mp3", &tag);
+    assert_eq!(values(&path, "ARTISTSORT"), ["One, Artist"]);
 
-    let e = assert_refused(&path, &title("New"));
+    write_tags(&path, &title("New")).unwrap();
 
-    assert!(
-        matches!(&e, WriteError::Verification(why) if why.contains("wasn't edited")),
-        "{e}"
-    );
+    let after = read_file(&path).unwrap();
+    assert_eq!(after.properties.id3_version.as_deref(), Some("ID3v2.3"));
+    assert_eq!(values(&path, "TITLE"), ["New"]);
+    assert_eq!(values(&path, "ARTISTSORT"), ["One, Artist"]);
+    assert_eq!(values(&path, "ALBUMSORT"), ["Album, An"]);
+    assert_eq!(values(&path, "TITLESORT"), ["Old, The"]);
+    let ids: Vec<String> = id3_frames(&std::fs::read(&path).unwrap())
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    for id in ["TSOP", "TSOA", "TSOT"] {
+        assert!(ids.iter().any(|i| i == id), "{id} in {ids:?}");
+    }
 }
 
 #[test]
