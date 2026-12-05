@@ -47,6 +47,10 @@ jobs:
           git checkout --quiet --detach FETCH_HEAD
           git log -1 --format='Checked out %H'
 
+      - name: App version is the same everywhere (docs/releasing.md)
+        if: runner.os == 'Linux'
+        run: node .github/scripts/check-version.mjs
+
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |

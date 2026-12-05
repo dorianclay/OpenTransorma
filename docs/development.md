@@ -26,3 +26,7 @@ npm run tauri dev           # run the app with hot reload (from app/)
 npm run lint && npm run typecheck && npm test   # frontend checks (from app/)
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
+
+## Releases
+
+Version tags build every bundle into a draft GitHub Release. The checklist, the version source of truth, the update key and local `tauri build` notes are in [Releasing](releasing.md).

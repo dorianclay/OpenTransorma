@@ -1,0 +1,206 @@
+name: Release
+
+# A version tag (vX.Y.Z) builds every bundle into a draft GitHub Release, with the
+# updater's latest.json and SHA256SUMS.txt; the maintainer publishes it by hand.
+# Running it by hand (workflow_dispatch) is a dry run: it builds and signs every
+# bundle and keeps them as workflow artifacts, with no release.
+# See docs/releasing.md and docs/spec/packaging.md.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Check version, create draft release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout initialises a SHA-1
+      # repository and fails to fetch, so check out with plain git instead.
+      # $GITHUB_REF is refs/tags/vX.Y.Z for a tag push, or the branch for a dry run.
+      - name: Check out (SHA-256 repository)
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth=1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Version matches the tag
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            node .github/scripts/check-version.mjs "$GITHUB_REF_NAME"
+          else
+            node .github/scripts/check-version.mjs
+          fi
+
+      - name: Create the draft release
+        id: release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Re-running the workflow reuses the draft; a published release is never touched.
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"")
+          existing=${existing%%$'\n'*}
+          if [ -n "$existing" ]; then
+            read -r id draft <<< "$existing"
+            if [ "$draft" != true ]; then
+              echo "::error::Release $TAG is already published; bump the version and tag again."
+              exit 1
+            fi
+            echo "Reusing draft release $id"
+          else
+            # Release notes: the install steps, then notes generated from PR titles.
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" \
+              -f name="OpenTransorma ${TAG#v}" \
+              -F body=@.github/release-notes.md \
+              -F draft=true \
+              -F generate_release_notes=true \
+              --jq .id)
+            echo "Created draft release $id"
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: prepare
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Universal: one .dmg (and updater .app.tar.gz) for Apple Silicon and Intel.
+          - os: macos-latest
+            args: --target universal-apple-darwin
+          # NSIS -setup.exe and .msi.
+          - os: windows-latest
+            args: ""
+          # .AppImage, .deb and .rpm. 22.04 keeps the builds working on older glibc.
+          - os: ubuntu-22.04
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out (SHA-256 repository)
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth=1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          git log -1 --format='Checked out %H'
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev xdg-utils
+
+      # CMake and a C compiler (for libopus) are preinstalled on GitHub's runners.
+      - name: Install Rust (from rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup toolchain install
+          if [ "$RUNNER_OS" = macOS ]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: app/package.json
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      # Builds, signs the updater bundles with the update key, uploads every bundle to
+      # the draft release and merges this platform into its latest.json. With no
+      # releaseId (a dry run) it uploads workflow artifacts instead.
+      - name: Build and upload
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          args: ${{ matrix.args }}
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          updaterJsonPreferNsis: true
+          retryAttempts: 1
+          uploadWorkflowArtifacts: ${{ github.event_name == 'workflow_dispatch' }}
+
+  checksums:
+    name: Checksums
+    needs: [prepare, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check the release is complete, upload SHA256SUMS.txt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+        run: |
+          mkdir assets
+          cd assets
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | "\(.id) \(.name)"' > ../assets.txt
+          while read -r asset_id name; do
+            if [ "$name" = SHA256SUMS.txt ]; then
+              # A re-run: replace the old list.
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" < /dev/null
+              continue
+            fi
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" < /dev/null > "$name"
+          done < ../assets.txt
+
+          # Every bundle, and an updater entry for every platform (the build jobs
+          # merge latest.json one at a time, so a lost race would drop a platform).
+          missing=0
+          for pattern in '*.dmg' '*.app.tar.gz' '*.app.tar.gz.sig' '*-setup.exe' '*-setup.exe.sig' '*.msi' \
+                         '*.AppImage' '*.AppImage.sig' '*.deb' '*.rpm' 'latest.json'; do
+            if ! compgen -G "$pattern" > /dev/null; then
+              echo "::error::No $pattern in the release"
+              missing=1
+            fi
+          done
+          for platform in darwin-aarch64 darwin-x86_64 windows-x86_64 linux-x86_64; do
+            if ! jq -e --arg p "$platform" '.platforms[$p].url and .platforms[$p].signature' latest.json > /dev/null 2>&1; then
+              echo "::error::latest.json has no $platform entry"
+              missing=1
+            fi
+          done
+          [ "$missing" = 0 ] || exit 1
+
+          sha256sum -- * > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: text/plain" \
+            --data-binary @../SHA256SUMS.txt \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=SHA256SUMS.txt" > /dev/null
