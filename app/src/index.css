@@ -129,16 +129,14 @@ p {
   overflow: auto;
 }
 
-.scroll::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+/* No scrollbars anywhere: everything still scrolls (wheel, trackpad, keyboard),
+   but no bar takes width from the content or covers it. */
+* {
+  scrollbar-width: none;
 }
 
-.scroll::-webkit-scrollbar-thumb {
-  background: var(--line);
-  border-radius: 10px;
-  border: 3px solid transparent;
-  background-clip: padding-box;
+*::-webkit-scrollbar {
+  display: none;
 }
 
 /* A jump-link: any Artist, Album, Genre, Style or folder name. */
@@ -362,6 +360,9 @@ p {
 }
 
 .now-playing-details .artwork {
+  /* Never squeezed by the column: the whole square shows, edge to edge. */
+  flex: none;
+  max-width: 100%;
   margin-bottom: 10px;
 }
 
