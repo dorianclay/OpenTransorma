@@ -1,11 +1,12 @@
 // Home: artwork-forward shelves of what is new, what was played lately, and the
-// biggest Genres.
-import { Link } from '../router'
+// biggest Genres. With nothing to browse, it leads to adding a Library instead.
+import type { Library } from '../library'
+import { AddLibrary } from './AddLibrary'
 import * as browse from './api'
 import { useLoad } from './load'
 import { Shelf } from './tiles'
 
-export function HomePage({ coreVersion }: { coreVersion: string | null }) {
+export function HomePage({ coreVersion, library }: { coreVersion: string | null; library: Library }) {
   const { data: home, loading } = useLoad(browse.home)
   const empty = home && !home.recentlyAdded.length && !home.recentlyPlayed.length && !home.genres.length
 
@@ -24,12 +25,7 @@ export function HomePage({ coreVersion }: { coreVersion: string | null }) {
           <Shelf title="Genres" kind="genre" tiles={home.genres} />
         </>
       ) : (
-        !loading && (
-          <p className="empty muted">
-            Nothing to browse yet. Open <Link to={{ view: 'files' }}>Files</Link> to choose the Root Folder where your
-            music lives; Artists, Albums, Genres and Styles appear here as their Tags are read.
-          </p>
-        )
+        !loading && <AddLibrary library={library} />
       )}
       <p className="muted small">{coreVersion ? `core ${coreVersion}` : 'core not connected'}</p>
     </section>
