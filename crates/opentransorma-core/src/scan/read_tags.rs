@@ -55,14 +55,14 @@ impl TagProgress {
 }
 
 /// One Song to read.
-#[derive(Debug)]
-struct Job {
-    song_id: Vec<u8>,
-    path: PathBuf,
+#[derive(Debug, Clone)]
+pub(super) struct Job {
+    pub(super) song_id: Vec<u8>,
+    pub(super) path: PathBuf,
     /// As listed, so a file that changes before its result is recorded isn't
     /// overwritten with Tags of an older version.
-    size: Option<i64>,
-    mtime: Option<i64>,
+    pub(super) size: Option<i64>,
+    pub(super) mtime: Option<i64>,
 }
 
 /// What reading one file gave.
@@ -380,7 +380,7 @@ pub(super) fn absolute(root: &Path, rel_path: &str) -> PathBuf {
         .fold(root.to_owned(), |path, c| path.join(c))
 }
 
-fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError> {
+pub(super) fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError> {
     let tx = library.conn().unchecked_transaction()?;
     {
         // Only if the file is still the one that was read, and not Missing meanwhile.

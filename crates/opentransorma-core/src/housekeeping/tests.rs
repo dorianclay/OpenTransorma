@@ -604,6 +604,28 @@ fn unimportable_and_unread_cloud_only_files_are_listed() {
     assert_eq!(f.subjects(ItemKind::Unimportable), [bad.0.to_string()]);
     assert_eq!(f.subjects(ItemKind::NotReadYet), [cloud.0.to_string()]);
     assert_eq!(overview(&f.library).unwrap().not_read_yet_bytes, 3_000_000);
+    assert_eq!(not_read_yet_songs(&f.library).unwrap(), [cloud]);
+}
+
+#[test]
+fn download_and_read_all_takes_the_active_not_read_yet_songs() {
+    let f = fixture();
+    let insert = |rel_path: &str| {
+        let id = SongId(Uuid::now_v7());
+        f.conn()
+            .execute(
+                "INSERT INTO song (id, root_folder_id, rel_path, is_cloud_only, size,
+                                   first_seen_at, last_seen_at)
+                 VALUES (?1, 1, ?2, 1, 1000, 0, 0)",
+                params![id.0.as_bytes(), rel_path],
+            )
+            .unwrap();
+        id
+    };
+    let (a, b) = (insert("a.flac"), insert("b.flac"));
+    dismiss(&f.library, ItemKind::NotReadYet, &b.0.to_string()).unwrap();
+
+    assert_eq!(not_read_yet_songs(&f.library).unwrap(), [a]);
 }
 
 // ---- Missing Songs ---------------------------------------------------------------------

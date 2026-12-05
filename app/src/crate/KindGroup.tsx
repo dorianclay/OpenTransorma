@@ -1,6 +1,6 @@
 // One kind of item in a Crate section: a page of its items at a time (a big Library
 // can have tens of thousands), each with its fixes, and a selection for bulk fixes on
-// Song items (Edit tags…, Mark reviewed, Remove, Dismiss). A fixed item leaves at once;
+// Song items (Edit tags…, Mark reviewed, Remove, Download & read…, Dismiss). A fixed item leaves at once;
 // the list is read again when the Crate changes.
 import { Fragment, useEffect, useId, useState } from 'react'
 import type { SongRow } from '../api'
@@ -9,6 +9,7 @@ import { editTags } from '../tags/open'
 import * as api from './api'
 import type { ItemKind, ItemPage, Show } from './api'
 import { ask } from './ask'
+import { downloadAndRead, useDownload } from './download'
 import { KIND_TITLE, PAGE_SIZE, SONG_KINDS, plural, songOf } from './kinds'
 import { FixButton, ItemRow } from './Rows'
 import type { Fix } from './Rows'
@@ -41,6 +42,7 @@ export function KindGroup({
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{ subject: string | null; message: string } | null>(null)
+  const downloading = useDownload().running
 
   useEffect(() => {
     let live = true
@@ -175,6 +177,15 @@ export function KindGroup({
           {show === 'active' && kind === 'by_hand' && (
             <FixButton fix={groupFix} primary onClick={() => void run(chosenSubjects, () => api.done(chosenSongs))}>
               Done
+            </FixButton>
+          )}
+          {show === 'active' && kind === 'not_read_yet' && (
+            <FixButton
+              fix={{ ...groupFix, busy: busy || downloading }}
+              primary
+              onClick={() => void downloadAndRead(chosenSongs)}
+            >
+              Download & read…
             </FixButton>
           )}
           {show === 'active' && kind !== 'unimportable' && (

@@ -7,6 +7,7 @@
 //! - Quitting saves the Queue, then publishes the Library and releases its lease.
 
 mod browse;
+mod download;
 mod housekeeping;
 mod lookup;
 mod now_playing;
@@ -701,6 +702,10 @@ pub fn run() {
             housekeeping::crate_add_by_hand,
             housekeeping::crate_set_note,
             housekeeping::crate_done,
+            download::crate_download_size,
+            download::crate_download_and_read,
+            download::crate_cancel_download,
+            download::crate_download_progress,
             tag_editor::tags_editor_view,
             tag_editor::tags_completions,
             tag_editor::tags_save,

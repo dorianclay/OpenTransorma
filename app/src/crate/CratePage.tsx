@@ -8,10 +8,11 @@ import * as app from '../api'
 import type { LibraryStatus } from '../api'
 import { usePersistentState } from '../persist'
 import { openDialog, showToast } from '../playlists/store'
-import { filesAndSize } from '../tags/api'
+import { filesAndSize, formatSize } from '../tags/api'
 import * as api from './api'
 import type { SectionCount, Show } from './api'
 import { ChecklistDialog } from './Dialogs'
+import { cancelDownload, clearDownloadSummary, downloadAndRead, summary, useDownload } from './download'
 import { CRATE_GROUPS } from './groups'
 import type { CrateGroup } from './groups'
 import { KindGroup } from './KindGroup'
@@ -166,8 +167,8 @@ function SectionBlock({
       openAtFirst={OPEN_AT_FIRST[section.section]}
       extra={section.section === 'tag_gaps' && <ChecklistButton readOnly={readOnly} />}
     >
-      {section.section === 'not_read_yet' && show === 'active' && count > 0 && (
-        <NotReadYet files={count} bytes={notReadYetBytes} />
+      {section.section === 'not_read_yet' && show === 'active' && (
+        <NotReadYet files={count} bytes={notReadYetBytes} readOnly={readOnly} />
       )}
       {kinds.length === 0 && (
         <p className="small muted crate-nothing">{show === 'active' ? 'Nothing here.' : 'Nothing dismissed here.'}</p>
@@ -187,15 +188,56 @@ function SectionBlock({
   )
 }
 
-/** "Download & read", with the count and size first. Not built yet (#111): says it is coming. */
-function NotReadYet({ files, bytes }: { files: number; bytes: number }) {
+/**
+ * The count and size, **Download & read all…** (it asks first with the size), and while
+ * a run is under way its progress line with Cancel; afterwards what it read.
+ */
+function NotReadYet({ files, bytes, readOnly }: { files: number; bytes: number; readOnly: string | null }) {
+  const { running, cancelling, progress: p, error } = useDownload()
+  if (running && p) {
+    return (
+      <div className="crate-download">
+        <span role="status">
+          Downloading & reading {Math.min(p.done + 1, p.total).toLocaleString()} of {p.total.toLocaleString()} ·{' '}
+          {formatSize(p.doneBytes)} of {formatSize(p.totalBytes)}
+        </span>
+        <progress max={p.total} value={p.done} aria-label="Download & read progress" />
+        <button type="button" className="button crate-fix" disabled={cancelling} onClick={cancelDownload}>
+          {cancelling ? 'Cancelling…' : 'Cancel'}
+        </button>
+      </div>
+    )
+  }
+  if (files === 0 && !p && !error) return null
   return (
     <div className="crate-download">
-      <span>{filesAndSize(files, bytes)} only in the cloud: Tags not read yet.</span>
-      <button type="button" className="button crate-fix" disabled title="Download & read is coming in a later version">
-        Download & read
-      </button>
-      <span className="small muted">Download & read is coming in a later version.</span>
+      {files > 0 && (
+        <>
+          <span>{filesAndSize(files, bytes)} only in the cloud: Tags not read yet.</span>
+          <button
+            type="button"
+            className="button crate-fix pl-primary"
+            disabled={readOnly !== null}
+            title={readOnly ?? 'Download every file listed here and read its Tags'}
+            onClick={() => void downloadAndRead(null)}
+          >
+            Download & read all…
+          </button>
+        </>
+      )}
+      {p && (
+        <span role="status" className="small">
+          {summary(p)}{' '}
+          <button type="button" className="button crate-fix" onClick={clearDownloadSummary}>
+            OK
+          </button>
+        </span>
+      )}
+      {error && (
+        <span role="alert" className="error">
+          Download & read stopped: {error}
+        </span>
+      )}
     </div>
   )
 }
