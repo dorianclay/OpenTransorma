@@ -326,7 +326,7 @@ impl Collector {
 
 /// A format-specific key's normalised field name: the Vorbis Comment name of the same
 /// field when lofty knows it, else the key itself in upper case.
-fn normalise(tag_type: TagType, key: &str) -> String {
+pub(super) fn normalise(tag_type: TagType, key: &str) -> String {
     // These hold "number/total"; lofty maps them to the total as well as the number.
     match key.to_ascii_uppercase().as_str() {
         "TRCK" | "TRACK" => return "TRACKNUMBER".into(),
@@ -339,7 +339,7 @@ fn normalise(tag_type: TagType, key: &str) -> String {
     }
 }
 
-fn vorbis_name(item: ItemKey, fallback: &str) -> String {
+pub(super) fn vorbis_name(item: ItemKey, fallback: &str) -> String {
     item.map_key(TagType::VorbisComments)
         .map(str::to_owned)
         .unwrap_or_else(|| fallback.to_uppercase())
