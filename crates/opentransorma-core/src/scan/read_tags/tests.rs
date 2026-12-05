@@ -92,6 +92,35 @@ fn tag<'a>(tags: &'a [(String, i64, String, bool)], field: &str) -> Vec<&'a str>
 }
 
 #[test]
+fn records_the_audio_key_of_each_song_read() {
+    let mut f = fixture();
+    let mp3 = mp3_with_serato(&f.music, "a.mp3");
+    tone("tone.opus", &f.music, "b.opus");
+    std::fs::write(f.music.join("broken.flac"), b"not audio").unwrap();
+    f.scan();
+
+    read_tags(&f.library, |_| {}).unwrap();
+
+    let key: Vec<u8> = f
+        .query("SELECT audio_key FROM song WHERE rel_path = ?1", "a.mp3")
+        .unwrap();
+    assert_eq!(
+        key,
+        crate::audio_key::audio_key(&mp3)
+            .unwrap()
+            .as_bytes()
+            .to_vec()
+    );
+    assert_eq!(f.song("a.mp3", "audio_key_version").as_deref(), Some("1"));
+    assert_eq!(f.song("b.opus", "audio_key_version").as_deref(), Some("1"));
+    let none: Option<Option<Vec<u8>>> = f.query(
+        "SELECT audio_key FROM song WHERE rel_path = ?1",
+        "broken.flac",
+    );
+    assert_eq!(none, Some(None));
+}
+
+#[test]
 fn reads_tags_and_facet_fields_of_local_songs() {
     let mut f = fixture();
     m4a_with_serato(&f.music, "Charli xcx/Brat/03.m4a", "Club classics");

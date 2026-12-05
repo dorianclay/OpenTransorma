@@ -4,6 +4,7 @@
 //! depend on Tauri (see docs/adr/0001-rust-core-tauri-react.md).
 
 pub mod app_data;
+pub mod audio_key;
 pub mod library;
 pub mod loudness;
 pub mod playback;

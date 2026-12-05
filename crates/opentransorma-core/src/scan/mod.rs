@@ -1,14 +1,15 @@
 //! Scanning a Root Folder (docs/spec/scanning.md).
 //!
-//! [`scan`] is the first scan's fast walk: a metadata-only pass that records every
-//! audio file as a Song (root-relative path, size, modified time, this device's file
-//! ID and the cloud-only flag) without reading any file. [`read_tags`] then reads the
-//! Tags of local Songs on background threads that never download. The audio key,
-//! matching moved files and marking Songs Missing are separate steps built on top.
+//! [`scan`] is the fast walk: a metadata-only pass that records every audio file as a
+//! Song (root-relative path, size, modified time, this device's file ID and the
+//! cloud-only flag), matches files that moved to the Songs they belong to (see
+//! `matching.rs`) and marks Songs whose file is gone Missing. [`read_tags`] then reads
+//! the Tags and audio key of local Songs on background threads that never download.
 
 mod cloud;
 #[cfg(target_os = "macos")]
 mod macos;
+mod matching;
 mod read_tags;
 pub mod rules;
 mod tracer;
@@ -17,14 +18,16 @@ mod walk;
 mod windows;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::app_data::now_ms;
+use crate::audio_key::{AUDIO_KEY_VERSION, AudioKey, audio_key};
 use crate::library::Library;
+use matching::{Candidate, Verdict};
 
 pub use cloud::{DownloadsForbidden, forbid_downloads_on_this_thread, is_download_refused};
 pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
@@ -57,14 +60,20 @@ pub struct ScanReport {
     pub audio_files: usize,
     /// Of those, how many are cloud-only.
     pub cloud_only: usize,
-    /// Songs created for audio files at paths no Song had.
+    /// Songs created for audio files that matched no Song.
     pub new_songs: usize,
     /// Playlist files seen (imported by later work).
     pub playlist_files: usize,
-    /// Present Songs whose file wasn't seen at their path. They are left alone here;
-    /// matching moved files and marking Songs Missing come later.
-    pub not_seen: usize,
-    /// Folders and files the walk couldn't look at.
+    /// Songs whose file was found under a new path (moved or renamed). Missing Songs
+    /// found again count here too.
+    pub moved: usize,
+    /// Songs newly marked Missing: their file is gone and no file matched them.
+    pub missing: usize,
+    /// Files that matched several Songs, left for the Housekeeping Crate to decide
+    /// (`unresolved_match`).
+    pub unresolved: usize,
+    /// Folders and files the walk couldn't look at. Songs inside them are left as they
+    /// were, never marked Missing.
     pub problems: Vec<WalkProblem>,
 }
 
@@ -72,22 +81,43 @@ pub struct ScanReport {
 /// in the working copy.
 ///
 /// For each audio file, the Song at the same root-relative path is updated (size,
-/// modified time, cloud-only flag, `last_seen_at`, this device's file ID); a path no
-/// Song has becomes a new Song with `tags_state = 'pending'`. If a Song's size or
-/// modified time changed since its Tags were read, its Tags are marked `stale`.
+/// modified time, cloud-only flag, `last_seen_at`, this device's file ID). Files at
+/// paths no Song has are matched to Songs not seen at theirs (see `scan/matching.rs`); a
+/// matched Song keeps its id and takes the new path, and a file matching nothing
+/// becomes a new Song with `tags_state = 'pending'`. If a Song's size or modified time
+/// changed since its Tags were read, or it was Missing, its Tags are marked `stale`.
 ///
-/// Nothing is deleted or marked Missing, and no file is read: the walk never
-/// downloads a cloud-only file. `device_id` is this device's ID from `device.json`.
+/// A Song whose file is gone and matched nothing becomes Missing; Songs are never
+/// deleted. A file matching several Songs is recorded in `unresolved_match` and those
+/// Songs become `unresolved`.
+///
+/// No cloud-only file is read, so nothing is downloaded. A local file is read (its
+/// audio key, at most 256 KiB) only if it matched nothing cheaper and a Song not seen
+/// has an audio key to compare. `device_id` is this device's ID from `device.json`.
 pub fn scan(library: &mut Library, device_id: Uuid) -> Result<ScanReport, ScanError> {
     let root = library.root_folder().to_owned();
-    // The walk reads no file contents; this makes sure nothing it calls can download.
+    // The walk reads no file contents, and audio keys are only read from local files;
+    // this makes sure nothing here can download.
     let guard = forbid_downloads_on_this_thread();
     if let Err(e) = &guard {
         log::warn!("couldn't forbid downloads on the scan thread: {e}");
     }
-    let walk = walk(&root).map_err(|source| ScanError::RootFolder { path: root, source })?;
+    let walk = walk(&root).map_err(|source| ScanError::RootFolder {
+        path: root.clone(),
+        source,
+    })?;
+    let mut key_of = |file: &FoundFile| {
+        if file.cloud_only || guard.is_err() {
+            return None;
+        }
+        let path = read_tags::absolute(&root, &file.rel_path);
+        audio_key(&path)
+            .inspect_err(|e| log::info!("no audio key for {}: {e}", path.display()))
+            .ok()
+    };
+    let report = record(library, device_id, &walk, now_ms(), &mut key_of);
     drop(guard);
-    record(library, device_id, &walk, now_ms())
+    report
 }
 
 /// Writes a walk's audio files into the working copy, in one transaction.
@@ -96,11 +126,13 @@ fn record(
     device_id: Uuid,
     walk: &Walk,
     now: i64,
+    key_of: &mut dyn FnMut(&FoundFile) -> Option<AudioKey>,
 ) -> Result<ScanReport, ScanError> {
     let mut report = ScanReport {
         problems: walk.problems.clone(),
         ..ScanReport::default()
     };
+    let unseen_folders = unseen_folders(library.root_folder(), &walk.problems);
     let tx = library.conn().unchecked_transaction()?;
     let root_folder_id: i64 = tx
         .query_row("SELECT min(id) FROM root_folder", [], |r| r.get(0))
@@ -109,42 +141,16 @@ fn record(
         .ok_or(ScanError::NoRootFolder)?;
     let device = device_id.as_bytes().as_slice();
     let mut seen = HashSet::new();
+    let mut left_over = Vec::new();
     {
         // A missing Song that reappears at its path is the same Song, present again.
-        // If several Songs share the path, prefer the present one; telling them apart
-        // is the matching step's job.
+        // If several Songs share the path, prefer the present one.
         let mut find = tx.prepare_cached(
             "SELECT id, size, mtime FROM song
              WHERE root_folder_id = ?1 AND rel_path = ?2
              ORDER BY status = 'present' DESC, first_seen_at
              LIMIT 1",
         )?;
-        let mut update = tx.prepare_cached(
-            "UPDATE song SET
-                 size = ?2, mtime = ?3, is_cloud_only = ?4, last_seen_at = ?5,
-                 status = CASE status WHEN 'missing' THEN 'present' ELSE status END,
-                 tags_state = CASE WHEN ?6 AND tags_state = 'read' THEN 'stale'
-                                   ELSE tags_state END,
-                 -- A changed file's loudness is measured again.
-                 loudness_lufs = CASE WHEN ?6 THEN NULL ELSE loudness_lufs END,
-                 true_peak = CASE WHEN ?6 THEN NULL ELSE true_peak END
-             WHERE id = ?1",
-        )?;
-        let mut insert = tx.prepare_cached(
-            "INSERT INTO song (id, root_folder_id, rel_path, status, size, mtime,
-                               is_cloud_only, tags_state, first_seen_at, last_seen_at)
-             VALUES (?1, ?2, ?3, 'present', ?4, ?5, ?6, 'pending', ?7, ?7)",
-        )?;
-        // One file ID per Song per device. A file ID now at this path belongs to this
-        // Song, even if another Song had it before (the file moved, or the OS reused it).
-        let mut forget_old_id = tx.prepare_cached(
-            "DELETE FROM song_file_id WHERE song_id = ?1 AND device_id = ?2 AND file_id <> ?3",
-        )?;
-        let mut record_id = tx.prepare_cached(
-            "INSERT INTO song_file_id (song_id, device_id, file_id) VALUES (?1, ?2, ?3)
-             ON CONFLICT (device_id, file_id) DO UPDATE SET song_id = excluded.song_id",
-        )?;
-
         for file in &walk.files {
             match file.kind {
                 FileKind::Playlist => {
@@ -155,63 +161,242 @@ fn record(
             }
             report.audio_files += 1;
             report.cloud_only += usize::from(file.cloud_only);
-            let size = i64::try_from(file.size).unwrap_or(i64::MAX);
-
             let existing: Option<(Vec<u8>, Option<i64>, Option<i64>)> = find
                 .query_row(params![root_folder_id, file.rel_path], |r| {
                     Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                 })
                 .optional()?;
-            let song_id = match existing {
-                Some((id, old_size, old_mtime)) => {
-                    let changed = old_size != Some(size) || old_mtime != Some(file.mtime_ms);
-                    update.execute(params![
-                        id,
-                        size,
-                        file.mtime_ms,
-                        file.cloud_only,
-                        now,
-                        changed
-                    ])?;
-                    id
+            match existing {
+                Some((id, size, mtime)) => {
+                    found_at(&tx, &id, file, (size, mtime), device, now)?;
+                    seen.insert(id);
                 }
-                None => {
+                None => left_over.push(file),
+            }
+        }
+    }
+
+    // Songs not seen at their path may have moved.
+    let candidates: Vec<Candidate> = candidates(&tx, root_folder_id, device)?
+        .into_iter()
+        .filter(|c| !seen.contains(&c.id) && !is_inside(&c.rel_path, &unseen_folders))
+        .collect();
+    let verdicts = matching::match_files(&left_over, &candidates, key_of);
+
+    // Unresolved matches are worked out afresh on every scan.
+    let earlier: Vec<(i64, String)> = tx
+        .prepare("SELECT id, rel_path FROM unresolved_match WHERE root_folder_id = ?1")?
+        .query_map([root_folder_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, rel_path) in earlier {
+        if !is_inside(&rel_path, &unseen_folders) {
+            tx.execute("DELETE FROM unresolved_match WHERE id = ?1", [id])?;
+        }
+    }
+
+    let mut matched = vec![false; candidates.len()];
+    let mut parked = vec![false; candidates.len()];
+    {
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO song (id, root_folder_id, rel_path, status, size, mtime,
+                               is_cloud_only, tags_state, first_seen_at, last_seen_at)
+             VALUES (?1, ?2, ?3, 'present', ?4, ?5, ?6, 'pending', ?7, ?7)",
+        )?;
+        let mut unresolved = tx.prepare_cached(
+            "INSERT INTO unresolved_match
+                 (root_folder_id, rel_path, size, mtime, file_id, candidate_song_ids)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        for (file, verdict) in left_over.iter().zip(&verdicts) {
+            match verdict {
+                Verdict::Moved(c) => {
+                    let song = &candidates[*c];
+                    found_at(&tx, &song.id, file, (song.size, song.mtime), device, now)?;
+                    matched[*c] = true;
+                    report.moved += 1;
+                }
+                Verdict::New => {
                     let id = Uuid::now_v7().as_bytes().to_vec();
                     insert.execute(params![
                         id,
                         root_folder_id,
                         file.rel_path,
-                        size,
+                        size_of(file),
                         file.mtime_ms,
                         file.cloud_only,
                         now
                     ])?;
+                    record_file_id(&tx, &id, file, device)?;
                     report.new_songs += 1;
-                    id
                 }
-            };
-            if let Some(file_id) = &file.file_id {
-                forget_old_id.execute(params![song_id, device, file_id.as_bytes()])?;
-                record_id.execute(params![song_id, device, file_id.as_bytes()])?;
+                Verdict::Unresolved(cs) => {
+                    let ids: Vec<String> = cs.iter().map(|&c| hex(&candidates[c].id)).collect();
+                    unresolved.execute(params![
+                        root_folder_id,
+                        file.rel_path,
+                        size_of(file),
+                        file.mtime_ms,
+                        file.file_id.as_ref().map(FileId::as_bytes),
+                        serde_json::to_string(&ids).unwrap_or_default(),
+                    ])?;
+                    for &c in cs {
+                        parked[c] = true;
+                    }
+                    report.unresolved += 1;
+                }
             }
-            seen.insert(song_id);
         }
 
-        let mut present =
-            tx.prepare("SELECT id FROM song WHERE root_folder_id = ?1 AND status = 'present'")?;
-        let ids = present.query_map([root_folder_id], |r| r.get::<_, Vec<u8>>(0))?;
-        for id in ids {
-            report.not_seen += usize::from(!seen.contains(&id?));
+        // Songs no file matched: parked while a file that may be theirs is unresolved,
+        // otherwise Missing. Never deleted.
+        let mut set_status =
+            tx.prepare_cached("UPDATE song SET status = ?2 WHERE id = ?1 AND status <> ?2")?;
+        for (c, song) in candidates.iter().enumerate() {
+            if matched[c] {
+                continue;
+            }
+            let status = if parked[c] { "unresolved" } else { "missing" };
+            let changed = set_status.execute(params![song.id, status])?;
+            report.missing += usize::from(changed > 0 && status == "missing");
         }
     }
     tx.commit()?;
     Ok(report)
 }
 
+fn size_of(file: &FoundFile) -> i64 {
+    i64::try_from(file.size).unwrap_or(i64::MAX)
+}
+
+/// Records that Song `id`'s file is `file`: its path, size, modified time and this
+/// device's file ID. A Song that was Missing or unresolved is present again. If the
+/// file changed since (`old` size and modified time), or the Song was gone, its Tags
+/// are read again.
+fn found_at(
+    tx: &Transaction<'_>,
+    id: &[u8],
+    file: &FoundFile,
+    old: (Option<i64>, Option<i64>),
+    device: &[u8],
+    now: i64,
+) -> rusqlite::Result<()> {
+    let size = size_of(file);
+    let changed = old != (Some(size), Some(file.mtime_ms));
+    tx.prepare_cached(
+        "UPDATE song SET
+             rel_path = ?7, size = ?2, mtime = ?3, is_cloud_only = ?4, last_seen_at = ?5,
+             status = CASE WHEN status IN ('missing', 'unresolved') THEN 'present'
+                           ELSE status END,
+             tags_state = CASE WHEN (?6 OR status IN ('missing', 'unresolved'))
+                                    AND tags_state = 'read' THEN 'stale'
+                               ELSE tags_state END,
+             -- A changed file's loudness is measured again.
+             loudness_lufs = CASE WHEN ?6 THEN NULL ELSE loudness_lufs END,
+             true_peak = CASE WHEN ?6 THEN NULL ELSE true_peak END
+         WHERE id = ?1",
+    )?
+    .execute(params![
+        id,
+        size,
+        file.mtime_ms,
+        file.cloud_only,
+        now,
+        changed,
+        file.rel_path
+    ])?;
+    record_file_id(tx, id, file, device)
+}
+
+/// One file ID per Song per device. A file ID now at this path belongs to this Song,
+/// even if another Song had it before (the file moved, or the OS reused it).
+fn record_file_id(
+    tx: &Transaction<'_>,
+    id: &[u8],
+    file: &FoundFile,
+    device: &[u8],
+) -> rusqlite::Result<()> {
+    let Some(file_id) = &file.file_id else {
+        return Ok(());
+    };
+    tx.prepare_cached(
+        "DELETE FROM song_file_id WHERE song_id = ?1 AND device_id = ?2 AND file_id <> ?3",
+    )?
+    .execute(params![id, device, file_id.as_bytes()])?;
+    tx.prepare_cached(
+        "INSERT INTO song_file_id (song_id, device_id, file_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT (device_id, file_id) DO UPDATE SET song_id = excluded.song_id",
+    )?
+    .execute(params![id, device, file_id.as_bytes()])?;
+    Ok(())
+}
+
+/// Every Song of the Root Folder that could be matched to a file, with this device's
+/// file ID for it.
+fn candidates(
+    tx: &Transaction<'_>,
+    root_folder_id: i64,
+    device: &[u8],
+) -> rusqlite::Result<Vec<Candidate>> {
+    let mut stmt = tx.prepare(
+        "SELECT s.id, s.rel_path, s.size, s.mtime,
+                CASE WHEN s.audio_key_version = ?3 THEN s.audio_key END, f.file_id
+         FROM song s
+         LEFT JOIN song_file_id f ON f.song_id = s.id AND f.device_id = ?2
+         WHERE s.root_folder_id = ?1
+           AND s.status IN ('present', 'missing', 'unresolved', 'unimportable')",
+    )?;
+    stmt.query_map(params![root_folder_id, device, AUDIO_KEY_VERSION], |r| {
+        Ok(Candidate {
+            id: r.get(0)?,
+            rel_path: r.get(1)?,
+            size: r.get(2)?,
+            mtime: r.get(3)?,
+            audio_key: r
+                .get::<_, Option<Vec<u8>>>(4)?
+                .and_then(|k| AudioKey::from_slice(&k)),
+            file_id: r.get(5)?,
+        })
+    })?
+    .collect()
+}
+
+/// The root-relative paths of the folders (and files) the walk couldn't look at.
+/// `Some("")` stands for the whole Root Folder.
+fn unseen_folders(root: &Path, problems: &[WalkProblem]) -> Vec<String> {
+    problems
+        .iter()
+        .map(|p| match p.path.strip_prefix(root) {
+            Ok(rel) => rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+            // Outside the Root Folder can't happen; be safe and treat it as all of it.
+            Err(_) => String::new(),
+        })
+        .collect()
+}
+
+/// True if `rel_path` is `folder` or inside it.
+fn is_inside(rel_path: &str, folders: &[String]) -> bool {
+    folders.iter().any(|f| {
+        f.is_empty()
+            || rel_path == f
+            || rel_path
+                .strip_prefix(f.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app_data::AppData;
+    use crate::tags::tests::{flac_with_serato, mp3_with_serato, tone};
     use walk::tests::touch;
 
     struct Fixture {
@@ -408,19 +593,356 @@ mod tests {
     }
 
     #[test]
-    fn vanished_files_are_reported_not_deleted_or_marked() {
+    fn vanished_files_become_missing_and_are_never_deleted() {
         let mut f = fixture();
         touch(&f.music, "a.flac");
         touch(&f.music, "b.flac");
         scan(&mut f.library, f.device).unwrap();
+        let b = song_id(&f.library, "b.flac");
+        attach_playlist_and_play(&f.library, &b);
 
         std::fs::remove_file(f.music.join("b.flac")).unwrap();
         let report = scan(&mut f.library, f.device).unwrap();
+        let again = scan(&mut f.library, f.device).unwrap();
 
-        assert_eq!(report.not_seen, 1);
+        assert_eq!(report.missing, 1);
+        assert_eq!(again.missing, 0, "already Missing");
         let rows = songs(&f.library);
         assert_eq!(rows.len(), 2);
-        assert!(rows.iter().all(|r| r.status == "present"));
+        assert_eq!(rows[0].status, "present");
+        assert_eq!(rows[1].status, "missing");
+        assert_eq!(song_id(&f.library, "b.flac"), b);
+        assert_eq!(attachments(&f.library, &b), (1, 1));
+    }
+
+    /// Puts the Song in a Playlist and gives it a Play.
+    fn attach_playlist_and_play(library: &Library, song: &[u8]) {
+        let conn = library.conn();
+        let playlist = Uuid::now_v7().as_bytes().to_vec();
+        conn.execute(
+            "INSERT INTO playlist (id, name, ord) VALUES (?1, 'Mix', 0)",
+            [&playlist],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO playlist_entry (playlist_id, ord, song_id) VALUES (?1, 0, ?2)",
+            params![playlist, song],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO play (id, song_id, started_at, tz_offset_min, played_ms, duration_ms,
+                               device_id)
+             VALUES (?1, ?2, 0, 0, 1000, 1000, ?1)",
+            params![Uuid::now_v7().as_bytes().as_slice(), song],
+        )
+        .unwrap();
+    }
+
+    /// (Playlist entries, Plays) pointing at the Song.
+    fn attachments(library: &Library, song: &[u8]) -> (i64, i64) {
+        let conn = library.conn();
+        let count = |sql: &str| conn.query_row(sql, [song], |r| r.get(0)).unwrap();
+        (
+            count("SELECT count(*) FROM playlist_entry WHERE song_id = ?1"),
+            count("SELECT count(*) FROM play WHERE song_id = ?1"),
+        )
+    }
+
+    fn status(library: &Library, id: &[u8]) -> (String, String) {
+        library
+            .conn()
+            .query_row(
+                "SELECT rel_path, status FROM song WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    fn song_count(library: &Library) -> i64 {
+        library
+            .conn()
+            .query_row("SELECT count(*) FROM song", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_renamed_file_keeps_its_song_by_file_id() {
+        let mut f = fixture();
+        touch(&f.music, "Old name.mp3");
+        scan(&mut f.library, f.device).unwrap();
+        let id = song_id(&f.library, "Old name.mp3");
+        attach_playlist_and_play(&f.library, &id);
+
+        // Like a rename in Finder: same file, same file ID, new path.
+        std::fs::create_dir(f.music.join("Sorted")).unwrap();
+        std::fs::rename(
+            f.music.join("Old name.mp3"),
+            f.music.join("Sorted/New name.mp3"),
+        )
+        .unwrap();
+        let report = scan(&mut f.library, f.device).unwrap();
+
+        assert_eq!((report.moved, report.new_songs, report.missing), (1, 0, 0));
+        assert_eq!(
+            status(&f.library, &id),
+            ("Sorted/New name.mp3".into(), "present".into())
+        );
+        assert_eq!(song_count(&f.library), 1);
+        assert_eq!(attachments(&f.library, &id), (1, 1));
+    }
+
+    #[test]
+    fn a_moved_copy_keeps_its_song_by_size_mtime_and_extension() {
+        let mut f = fixture();
+        std::fs::write(f.music.join("a.flac"), b"some audio").unwrap();
+        set_mtime(&f.music.join("a.flac"), 1_700_000_000_000);
+        scan(&mut f.library, f.device).unwrap();
+        let id = song_id(&f.library, "a.flac");
+        attach_playlist_and_play(&f.library, &id);
+
+        // A copy elsewhere (a new file ID) with the same size and modified time, as a
+        // sync tool or another device leaves it; the original is gone.
+        std::fs::write(f.music.join("b.FLAC"), b"other data").unwrap();
+        set_mtime(&f.music.join("b.FLAC"), 1_700_000_000_000);
+        std::fs::remove_file(f.music.join("a.flac")).unwrap();
+        // So the walk can't match by file ID, whatever the OS reuses.
+        f.library
+            .conn()
+            .execute("DELETE FROM song_file_id", [])
+            .unwrap();
+        let report = scan(&mut f.library, f.device).unwrap();
+
+        assert_eq!((report.moved, report.new_songs), (1, 0));
+        assert_eq!(status(&f.library, &id), ("b.FLAC".into(), "present".into()));
+        assert_eq!(attachments(&f.library, &id), (1, 1));
+    }
+
+    #[test]
+    fn a_retagged_and_moved_file_keeps_its_song_by_audio_key() {
+        let mut f = fixture();
+        tone("tone.flac", &f.music, "Old/a.flac");
+        scan(&mut f.library, f.device).unwrap();
+        read_tags(&f.library, |_| {}).unwrap();
+        let id = song_id(&f.library, "Old/a.flac");
+        attach_playlist_and_play(&f.library, &id);
+
+        // Retagged (new size and modified time) and moved, as a new file.
+        flac_with_serato(&f.music, "New/b.flac");
+        set_mtime(&f.music.join("New/b.flac"), 1_800_000_000_000);
+        std::fs::remove_file(f.music.join("Old/a.flac")).unwrap();
+        f.library
+            .conn()
+            .execute("DELETE FROM song_file_id", [])
+            .unwrap();
+        let report = scan(&mut f.library, f.device).unwrap();
+
+        assert_eq!((report.moved, report.new_songs, report.missing), (1, 0, 0));
+        assert_eq!(
+            status(&f.library, &id),
+            ("New/b.flac".into(), "present".into())
+        );
+        assert_eq!(songs(&f.library)[0].tags_state, "stale", "read again");
+        assert_eq!(attachments(&f.library, &id), (1, 1));
+        read_tags(&f.library, |_| {}).unwrap();
+        let title: String = f
+            .library
+            .conn()
+            .query_row("SELECT title FROM song WHERE id = ?1", [&id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(title, "Flac Title");
+    }
+
+    #[test]
+    fn a_new_file_with_other_audio_is_a_new_song() {
+        let mut f = fixture();
+        tone("tone.flac", &f.music, "a.flac");
+        scan(&mut f.library, f.device).unwrap();
+        read_tags(&f.library, |_| {}).unwrap();
+        let id = song_id(&f.library, "a.flac");
+
+        std::fs::remove_file(f.music.join("a.flac")).unwrap();
+        tone("gapless-a.flac", &f.music, "b.flac");
+        let report = scan(&mut f.library, f.device).unwrap();
+
+        assert_eq!((report.moved, report.new_songs, report.missing), (0, 1, 1));
+        assert_eq!(status(&f.library, &id), ("a.flac".into(), "missing".into()));
+    }
+
+    #[test]
+    fn a_missing_song_found_under_another_name_is_present_again() {
+        let mut f = fixture();
+        tone("tone.ogg", &f.music, "a.ogg");
+        scan(&mut f.library, f.device).unwrap();
+        read_tags(&f.library, |_| {}).unwrap();
+        let id = song_id(&f.library, "a.ogg");
+        let parked = f.music.parent().unwrap().join("parked.ogg");
+        std::fs::rename(f.music.join("a.ogg"), &parked).unwrap();
+        scan(&mut f.library, f.device).unwrap();
+        assert_eq!(status(&f.library, &id).1, "missing");
+
+        // Back, as a copy under another name: matched by its audio key.
+        std::fs::create_dir(f.music.join("Found")).unwrap();
+        std::fs::copy(&parked, f.music.join("Found/again.ogg")).unwrap();
+        let report = scan(&mut f.library, f.device).unwrap();
+
+        assert_eq!((report.moved, report.new_songs), (1, 0));
+        assert_eq!(
+            status(&f.library, &id),
+            ("Found/again.ogg".into(), "present".into())
+        );
+    }
+
+    #[test]
+    fn a_file_matching_several_songs_is_unresolved() {
+        let mut f = fixture();
+        for name in ["a.mp3", "b.mp3"] {
+            std::fs::write(f.music.join(name), b"same").unwrap();
+            set_mtime(&f.music.join(name), 1_700_000_000_000);
+        }
+        scan(&mut f.library, f.device).unwrap();
+        let (a, b) = (song_id(&f.library, "a.mp3"), song_id(&f.library, "b.mp3"));
+
+        std::fs::remove_file(f.music.join("a.mp3")).unwrap();
+        std::fs::remove_file(f.music.join("b.mp3")).unwrap();
+        std::fs::write(f.music.join("c.mp3"), b"same").unwrap();
+        set_mtime(&f.music.join("c.mp3"), 1_700_000_000_000);
+        f.library
+            .conn()
+            .execute("DELETE FROM song_file_id", [])
+            .unwrap();
+        let report = scan(&mut f.library, f.device).unwrap();
+        let again = scan(&mut f.library, f.device).unwrap();
+
+        assert_eq!(
+            (report.unresolved, report.new_songs, report.moved),
+            (1, 0, 0)
+        );
+        assert_eq!(again.unresolved, 1);
+        assert_eq!(song_count(&f.library), 2, "no Song for the unresolved file");
+        assert_eq!(status(&f.library, &a).1, "unresolved");
+        assert_eq!(status(&f.library, &b).1, "unresolved");
+        let (rel_path, candidates): (String, String) = f
+            .library
+            .conn()
+            .query_row(
+                "SELECT rel_path, candidate_song_ids FROM unresolved_match",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(rel_path, "c.mp3");
+        let mut expected = vec![hex(&a), hex(&b)];
+        expected.sort();
+        let mut found: Vec<String> = serde_json::from_str(&candidates).unwrap();
+        found.sort();
+        assert_eq!(found, expected);
+
+        // The file goes away: nothing to decide, so both Songs are Missing.
+        std::fs::remove_file(f.music.join("c.mp3")).unwrap();
+        let report = scan(&mut f.library, f.device).unwrap();
+        assert_eq!(report.missing, 2);
+        let rows: i64 = f
+            .library
+            .conn()
+            .query_row("SELECT count(*) FROM unresolved_match", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+    }
+
+    #[test]
+    fn a_file_the_scan_could_not_key_is_folded_into_its_missing_song_once_read() {
+        let mut f = fixture();
+        tone("tone.mp3", &f.music, "a.mp3");
+        scan(&mut f.library, f.device).unwrap();
+        read_tags(&f.library, |_| {}).unwrap();
+        let id = song_id(&f.library, "a.mp3");
+        attach_playlist_and_play(&f.library, &id);
+
+        // Moved and retagged, and (say) cloud-only during the scan, so not keyed then.
+        mp3_with_serato(&f.music, "Moved/b.mp3");
+        std::fs::remove_file(f.music.join("a.mp3")).unwrap();
+        f.library
+            .conn()
+            .execute("DELETE FROM song_file_id", [])
+            .unwrap();
+        let walk = walk(&f.music).unwrap();
+        let report = record(&mut f.library, f.device, &walk, now_ms(), &mut |_| None).unwrap();
+        assert_eq!((report.new_songs, report.missing), (1, 1));
+        let provisional = song_id(&f.library, "Moved/b.mp3");
+
+        read_tags(&f.library, |_| {}).unwrap();
+
+        assert_eq!(song_count(&f.library), 1);
+        assert_eq!(
+            status(&f.library, &id),
+            ("Moved/b.mp3".into(), "present".into())
+        );
+        assert_eq!(attachments(&f.library, &id), (1, 1));
+        assert_ne!(provisional, id);
+        let title: String = f
+            .library
+            .conn()
+            .query_row("SELECT title FROM song WHERE id = ?1", [&id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(title, "Song Title");
+        let tags: i64 = f
+            .library
+            .conn()
+            .query_row("SELECT count(*) FROM tag WHERE song_id = ?1", [&id], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(tags > 0);
+    }
+
+    #[test]
+    fn songs_in_folders_the_walk_could_not_list_are_not_marked_missing() {
+        let mut f = fixture();
+        touch(&f.music, "ok.mp3");
+        touch(&f.music, "Locked/inside.mp3");
+        touch(&f.music, "Locked and more/other.mp3");
+        scan(&mut f.library, f.device).unwrap();
+
+        std::fs::remove_dir_all(f.music.join("Locked")).unwrap();
+        std::fs::remove_dir_all(f.music.join("Locked and more")).unwrap();
+        let mut walk = walk(&f.music).unwrap();
+        walk.problems.push(WalkProblem {
+            path: f.music.join("Locked"),
+            message: "permission denied".into(),
+        });
+        let report = record(&mut f.library, f.device, &walk, now_ms(), &mut |_| None).unwrap();
+
+        assert_eq!(report.missing, 1);
+        let inside = song_id(&f.library, "Locked/inside.mp3");
+        assert_eq!(status(&f.library, &inside).1, "present");
+        let other = song_id(&f.library, "Locked and more/other.mp3");
+        assert_eq!(status(&f.library, &other).1, "missing");
+    }
+
+    #[test]
+    fn a_new_song_already_in_a_playlist_is_not_folded() {
+        let mut f = fixture();
+        tone("tone.mp3", &f.music, "a.mp3");
+        scan(&mut f.library, f.device).unwrap();
+        read_tags(&f.library, |_| {}).unwrap();
+        let id = song_id(&f.library, "a.mp3");
+
+        mp3_with_serato(&f.music, "b.mp3");
+        std::fs::remove_file(f.music.join("a.mp3")).unwrap();
+        f.library
+            .conn()
+            .execute("DELETE FROM song_file_id", [])
+            .unwrap();
+        let walk = walk(&f.music).unwrap();
+        record(&mut f.library, f.device, &walk, now_ms(), &mut |_| None).unwrap();
+        let new = song_id(&f.library, "b.mp3");
+        attach_playlist_and_play(&f.library, &new);
+
+        read_tags(&f.library, |_| {}).unwrap();
+
+        assert_eq!(song_count(&f.library), 2);
+        assert_eq!(status(&f.library, &id).1, "missing");
     }
 
     #[test]

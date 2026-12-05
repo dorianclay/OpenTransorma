@@ -20,6 +20,8 @@ use super::rules::{self, FileKind};
 pub struct FileId(Vec<u8>);
 
 impl FileId {
+    // Linux IDs also carry the birth time (see `platform_bits`).
+    #[cfg(any(target_os = "macos", windows, test))]
     pub(crate) fn from_u64(id: u64) -> Self {
         Self(id.to_be_bytes().to_vec())
     }
@@ -247,10 +249,24 @@ fn platform_bits(meta: &std::fs::Metadata) -> (Option<FileId>, bool, bool) {
 }
 
 /// Linux and other Unixes are treated as having no cloud-only files.
+///
+/// The file ID is the inode number plus the file's birth time: Linux filesystems
+/// (ext4 especially) hand a deleted file's inode number to the next new file at once,
+/// so the inode alone would match a new file to a deleted Song. Without a birth time
+/// the file has no ID, and the other matching rules apply.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn platform_bits(meta: &std::fs::Metadata) -> (Option<FileId>, bool, bool) {
     use std::os::unix::fs::MetadataExt;
-    (Some(FileId::from_u64(meta.ino())), false, false)
+    let id = meta
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|born| {
+            let mut id = meta.ino().to_be_bytes().to_vec();
+            id.extend_from_slice(&born.as_nanos().to_be_bytes());
+            FileId(id)
+        });
+    (id, false, false)
 }
 
 /// File IDs that directory listings don't carry (Windows) are read per file.
