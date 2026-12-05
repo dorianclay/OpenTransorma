@@ -31,6 +31,12 @@ Each section is collapsible and shows its count.
   - **Matching:** Artist, Album, Genre and Style values that are identical once case, accents, whitespace and `&`/`and` are ignored. Exact matches after folding only; no fuzzy matching in v1.
   - **Fix:** **Pick the spelling to keep** bulk-writes it to every affected Song through the write guard.
 - **Recording-link suggestions:** Songs in different Recordings with the same Title and Artists (after folding) and durations within 5 seconds; remixes and edits stay separate. **Accept** links them; **Reject** unlinks them, and an unlink is never suggested again. See `recording_link` in [Library Database](library-database.md).
+  - **Remaster labels don't count (#82):** when comparing Titles, a trailing label is ignored if it is written as `(label)`, `[label]` or after a spaced dash (` - label`, also `–` or `—`), and is one of:
+    - `Remaster` / `Remastered`, optionally preceded by `Digital`, optionally followed by `Version`, with an optional four-digit year before and/or after: "2011 Remaster", "Remastered 2011", "2009 Digital Remaster", "Remastered Version";
+    - `Album Version`.
+  - Labels are matched on the folded Title, so case, accents and spacing don't matter. Several trailing labels are all ignored ("Song (Album Version) [Remastered 2011]" matches "Song"), but never the whole Title: "(Remastered)" alone stays as it is. A label must end the Title and be set apart; "Remastered Song" and "Song Remastered" are not changed.
+  - Every other label still counts, because it usually names a different recording: Radio Edit, Extended Mix, Live, Remix, Acoustic, Demo, Instrumental, Single Version. "Song (Live) [Remastered]" is suggested with "Song (Live)", not with "Song".
+  - The 5-second duration check still applies. This only adds suggestions; grouping by ISRC and the user's links and unlinks are unchanged.
 - **Suspicious separators:**
   - **What is flagged:** multi-value fields (Artist, Album Artist, Genre, Style) containing a likely joiner that isn't the field's Separator: ` feat. `, ` ft. `, ` x `, ` / `, `; `, ` & `.
   - **Fixes:** **Split on this** adds the joiner as a Separator for the field or for this Song. **Never split** adds a Split Exception.

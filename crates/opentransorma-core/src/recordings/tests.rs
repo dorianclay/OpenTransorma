@@ -279,6 +279,58 @@ fn remixes_and_edits_are_not_suggested() {
 }
 
 #[test]
+fn remasters_are_suggested_with_the_original() {
+    let f = fixture();
+    let a = f.add(song("Heroes", "David Bowie").lasting(370_000));
+    let b = f.add(song("Heroes (2017 Remaster)", "David Bowie").lasting(371_000));
+    let c = f.add(song("Heroes - Remastered 2017", "David Bowie").lasting(369_000));
+    let d = f.add(song("HÉROES (Album Version) [Remastered]", "David Bowie").lasting(370_500));
+    // Punctuation still counts: a quoted Title is another key.
+    f.add(song("\u{201c}Heroes\u{201d}", "David Bowie").lasting(370_000));
+    assert_eq!(
+        f.suggested(),
+        [(a, b), (a, c), (a, d), (b, c), (b, d), (c, d)]
+    );
+    // The suggestion shows the first Song's Title as tagged.
+    assert_eq!(suggestions(&f.library).unwrap()[0].title, "Heroes");
+    link(&f.library, a, b).unwrap();
+    link(&f.library, c, d).unwrap();
+    assert_eq!(f.suggested(), [(a, c)]);
+}
+
+#[test]
+fn live_remix_and_edit_labels_are_not_ignored() {
+    let f = fixture();
+    f.add(song("Song", "Band"));
+    f.add(song("Song (Radio Edit)", "Band"));
+    f.add(song("Song (Live)", "Band"));
+    f.add(song("Song (Remix)", "Band"));
+    f.add(song("Song - Extended Mix", "Band"));
+    assert!(f.suggested().is_empty());
+    // A remaster of the live version goes with the live version, not the studio one.
+    let live = f.add(song("Song (Live) [Remastered]", "Band"));
+    assert_eq!(f.suggested().len(), 1);
+    assert_eq!(f.suggested()[0].1, live);
+}
+
+#[test]
+fn a_remaster_is_still_told_apart_by_its_duration() {
+    let f = fixture();
+    f.add(song("Song", "Band").lasting(200_000));
+    f.add(song("Song (Remastered)", "Band").lasting(240_000));
+    assert!(f.suggested().is_empty());
+}
+
+#[test]
+fn a_title_that_is_only_a_label_is_not_emptied() {
+    let f = fixture();
+    let a = f.add(song("(Remastered)", "Band"));
+    let b = f.add(song("(remastered)", "Band"));
+    f.add(song("Remastered", "Band"));
+    assert_eq!(f.suggested(), [(a, b)]);
+}
+
+#[test]
 fn the_artists_are_compared_as_a_set() {
     let f = fixture();
     let a = f.add(song("Baby again..", "Fred again.., Skrillex, Four Tet"));
