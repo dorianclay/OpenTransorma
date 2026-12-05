@@ -31,6 +31,7 @@ export type OutputDevice = {
 export type PlayerEvent =
   | { type: 'started'; path: string }
   | { type: 'ended'; path: string }
+  | { type: 'advanced'; from: string; path: string }
   | { type: 'failed'; path: string; message: string }
   | { type: 'outputChanged'; device: OutputDevice }
   | { type: 'outputLost'; message: string }

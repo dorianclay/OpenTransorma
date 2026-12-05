@@ -1,6 +1,7 @@
 //! Playback: the [`Player`] trait and [`AudioEngine`], our engine behind it.
 //!
-//! The engine plays one Song at a time (the Queue drives it from outside):
+//! The engine plays one Song at a time, with the next one lined up for a gapless
+//! change of Song (the Queue drives it from outside):
 //!
 //! ```text
 //! file ─▶ decode (Symphonia + libopus) ─▶ convert (channels, band-limited resampling)
@@ -17,6 +18,7 @@ mod convert;
 mod decode;
 mod dsp;
 mod engine;
+mod gapless;
 mod output;
 
 use std::path::{Path, PathBuf};
@@ -32,6 +34,22 @@ pub trait Player: Send + Sync {
     /// Stops whatever is playing and plays `path` from the start. Returns once the file
     /// is open, so a Cloud-only Song waits here for its download.
     fn play(&self, path: &Path) -> Result<(), PlayerError>;
+
+    /// Sets the Song to play straight after the current one, gaplessly: its first
+    /// sample follows the current Song's last, and the player sends
+    /// [`PlayerEvent::Advanced`] (not `Ended` and `Started`) when it is heard. It is
+    /// then the current Song, so call this again with the one after it. `None` forgets
+    /// it, and the current Song ends as usual. A later call replaces an earlier one;
+    /// [`Player::play`] and [`Player::stop`] forget it.
+    ///
+    /// Opens the file before returning (a Cloud-only Song waits here for its download,
+    /// without holding up playback), so an unplayable Song is an error here, not a gap
+    /// later. Does nothing when stopped.
+    ///
+    /// Call it as soon as the current Song starts: the next Song's audio is buffered
+    /// up to a second ahead, and changing it after that costs a brief fade at the
+    /// current position.
+    fn set_next(&self, path: Option<&Path>) -> Result<(), PlayerError>;
 
     /// Pauses, keeping the position. Does nothing when stopped.
     fn pause(&self);
@@ -140,6 +158,10 @@ pub enum PlayerEvent {
     Started { path: PathBuf },
     /// A Song played to its end. The player is now stopped.
     Ended { path: PathBuf },
+    /// `from` played to its end and the next Song ([`Player::set_next`]), `path`,
+    /// carried straight on from it: `path` is now the current Song, its position
+    /// counting from zero.
+    Advanced { from: PathBuf, path: PathBuf },
     /// A Song couldn't be played to its end (for example, a damaged file). The player
     /// is now stopped.
     Failed { path: PathBuf, message: String },
