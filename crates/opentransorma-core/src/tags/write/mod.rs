@@ -6,7 +6,8 @@
 //!    the file fails with [`WriteError::Conflict`] before anything is written.
 //! 2. Copies the file to a temporary file in the same folder and writes the patch into
 //!    the copy with lofty's format-specific types (`apply.rs`), keeping the ID3 version
-//!    that was read (an MP3 with no ID3v2 tag gets ID3v2.3).
+//!    that was read (an MP3 with no ID3v2 tag gets ID3v2.3). ID3v2.4-only frames in an
+//!    ID3v2.3 tag, which lofty would drop, are carried through (`keep_v24.rs`).
 //! 3. Re-reads the copy and checks, against the original:
 //!    - the DJ Data fingerprint ([`super::dj_fingerprint`]): same items, same order,
 //!      byte-identical;
@@ -30,6 +31,7 @@
 //! [`WriteError::CloudOnly`] and nothing is touched.
 
 mod apply;
+mod keep_v24;
 mod replace;
 #[cfg(test)]
 mod tests;

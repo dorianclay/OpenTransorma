@@ -185,6 +185,34 @@ fn deunsync(data: &[u8]) -> Vec<u8> {
 
 /// Parses one whole ID3v2 tag (header included) and adds its DJ Data items.
 fn id3v2(tag: &[u8], fp: &mut DjFingerprint) -> Result<(), FingerprintError> {
+    walk_id3v2(tag, |f| {
+        frame(f.id, f.major, f.flags[1], f.tag_unsync, f.data, fp);
+    })
+}
+
+/// One frame of an ID3v2 tag, as stored.
+pub(crate) struct Id3Frame<'a> {
+    /// The tag's major version (2, 3 or 4).
+    pub major: u8,
+    pub id: &'a str,
+    /// The two flag bytes (`[0, 0]` in ID3v2.2, which has none).
+    pub flags: [u8; 2],
+    /// Everything after the frame header, with the tag's unsynchronisation (v2.2, v2.3)
+    /// removed.
+    pub data: &'a [u8],
+    /// Whether the whole tag is unsynchronised.
+    pub tag_unsync: bool,
+    /// Where the frame header starts, counted from the start of the tag. In a v2.2 or
+    /// v2.3 tag that is unsynchronised as a whole, it counts the bytes after
+    /// unsynchronisation was removed.
+    pub header_at: usize,
+}
+
+/// Calls `visit` with every frame of one whole ID3v2 tag (header included), in order.
+pub(crate) fn walk_id3v2(
+    tag: &[u8],
+    mut visit: impl FnMut(Id3Frame<'_>),
+) -> Result<(), FingerprintError> {
     if tag.len() < 10 || &tag[..3] != b"ID3" {
         return Err(unreadable("not an ID3v2 tag"));
     }
@@ -230,16 +258,65 @@ fn id3v2(tag: &[u8], fp: &mut DjFingerprint) -> Result<(), FingerprintError> {
             3 => u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as usize,
             _ => synchsafe(&h[4..8]) as usize,
         };
-        let format_flags = if major == 2 { 0 } else { h[9] };
+        let frame_flags = if major == 2 { [0, 0] } else { [h[8], h[9]] };
+        let header_at = 10 + pos;
         pos += header_len;
-        let raw = body
+        let data = body
             .get(pos..pos + len)
             .ok_or_else(|| unreadable("an ID3v2 frame runs past the end of its tag"))?;
         pos += len;
-        let id = String::from_utf8_lossy(id).into_owned();
-        frame(&id, major, format_flags, tag_unsync, raw, fp);
+        visit(Id3Frame {
+            major,
+            id: std::str::from_utf8(id).expect("checked to be ASCII"),
+            flags: frame_flags,
+            data,
+            tag_unsync,
+            header_at,
+        });
     }
     Ok(())
+}
+
+/// The first ID3v2 tag of a file, the one lofty reads and writes: at the start of an
+/// MP3 or AAC file, or in the first `id3 `/`ID3 ` chunk of a WAV or AIFF file. Returns
+/// where the tag starts in the file, and the whole tag.
+pub(crate) fn first_id3v2<R: Read + Seek>(
+    r: &mut R,
+) -> Result<Option<(u64, Vec<u8>)>, FingerprintError> {
+    let file_len = r.seek(SeekFrom::End(0))?;
+    let head = read_upto(r, 0, 12)?;
+    let wav = head.len() == 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WAVE";
+    let aiff =
+        head.len() == 12 && &head[..4] == b"FORM" && matches!(&head[8..12], b"AIFF" | b"AIFC");
+    if wav || aiff {
+        let mut pos = 12;
+        while pos + 8 <= file_len {
+            let h = read_exact_at(r, pos, 8)?;
+            let size_bytes = [h[4], h[5], h[6], h[7]];
+            let size = u64::from(if aiff {
+                u32::from_be_bytes(size_bytes)
+            } else {
+                u32::from_le_bytes(size_bytes)
+            });
+            if h[..4].eq_ignore_ascii_case(b"id3 ") {
+                if size > MAX_BLOCK || pos + 8 + size > file_len {
+                    return Err(unreadable("the ID3 chunk runs past the end of the file"));
+                }
+                return Ok(Some((pos + 8, read_exact_at(r, pos + 8, size as usize)?)));
+            }
+            pos += 8 + size + (size & 1);
+        }
+        return Ok(None);
+    }
+    if !head.starts_with(b"ID3") {
+        return Ok(None);
+    }
+    let header = read_exact_at(r, 0, 10)?;
+    let len = 10 + synchsafe(&header[6..10]);
+    if len > MAX_BLOCK || len > file_len {
+        return Err(unreadable("an ID3v2 tag runs past the end of the file"));
+    }
+    Ok(Some((0, read_exact_at(r, 0, len as usize)?)))
 }
 
 /// Adds one ID3 frame to the fingerprint if it is DJ Data.

@@ -31,6 +31,7 @@ use lofty::prelude::*;
 use lofty::tag::items::{Lang, Timestamp};
 use lofty::tag::{Tag, TagType};
 
+use super::keep_v24::{self, Placeholders, RawFrame};
 use super::{CoverEdit, FieldEdit, TagEdit, WriteError};
 use crate::tags::dj_data::is_dj_mp4_mean;
 use crate::tags::native::{normalise, vorbis_name};
@@ -80,15 +81,17 @@ pub(super) fn apply(
     let cover = edit.cover.as_ref().map(cover_picture).transpose()?;
     match file_type {
         FileType::Mpeg => {
+            let original = keep_v24::original_frames(file)?;
             let f = MpegFile::read_from(file, parse).map_err(read_error)?;
             let seed = f
                 .ape()
                 .map(|t| Tag::from(t.clone()))
                 .or_else(|| f.id3v1().map(|t| Tag::from(t.clone())));
             let tag = id3v2_or_seed(f.id3v2(), seed);
-            write_id3v2(file, tag, edit, cover, base)
+            write_id3v2(file, tag, original, edit, cover, base)
         }
         FileType::Wav => {
+            let original = keep_v24::original_frames(file)?;
             let f = WavFile::read_from(file, parse).map_err(read_error)?;
             let seed = f.riff_info().map(|t| Tag::from(t.clone()));
             let tag = id3v2_or_seed(f.id3v2(), seed);
@@ -96,16 +99,18 @@ pub(super) fn apply(
             write_id3v2(
                 file,
                 tag,
+                original,
                 edit,
                 cover,
                 base.uppercase_id3v2_chunk(!lowercase),
             )
         }
         FileType::Aiff => {
+            let original = keep_v24::original_frames(file)?;
             let f = AiffFile::read_from(file, parse).map_err(read_error)?;
             let seed = f.text_chunks().map(|t| Tag::from(t.clone()));
             let tag = id3v2_or_seed(f.id3v2(), seed);
-            write_id3v2(file, tag, edit, cover, base)
+            write_id3v2(file, tag, original, edit, cover, base)
         }
         FileType::Mp4 => {
             let f = Mp4File::read_from(file, parse).map_err(read_error)?;
@@ -196,33 +201,56 @@ fn seed_id3v2(mut seed: Tag) -> Id3v2Tag {
     Id3v2Tag::from(seed)
 }
 
+/// `original` holds the ID3v2.4-only frames of the file's ID3v2.3 tag, as stored.
 fn write_id3v2(
     file: &mut File,
     (mut tag, existed): (Id3v2Tag, bool),
+    original: Vec<RawFrame>,
     edit: &TagEdit,
     cover: Option<Option<Picture>>,
-    options: WriteOptions,
+    mut options: WriteOptions,
 ) -> Result<(), WriteError> {
     // Keep the version that was read. lofty can't write ID3v2.2; such a tag and a new
     // one become ID3v2.3.
-    let v4 = existed && tag.original_version() == Id3v2Version::V4;
-    for change in &edit.fields {
-        id3_field(&mut tag, change)?;
+    let read_version = existed.then(|| tag.original_version());
+    if read_version == Some(Id3v2Version::V4) {
+        edit_id3v2(&mut tag, edit, cover)?;
+        return save(file, &tag, options.use_id3v23(false));
     }
-    id3_numbers(&mut tag, edit)?;
+    // lofty drops ID3v2.4-only frames from a v2.3 tag; hide them from it (keep_v24.rs).
+    let original = if read_version == Some(Id3v2Version::V3) {
+        original
+    } else {
+        Vec::new()
+    };
+    let mut placeholders = Placeholders::untouched(&mut tag, original, edit);
+    edit_id3v2(&mut tag, edit, cover)?;
+    placeholders.edited(&mut tag);
+    save(file, &tag, options.use_id3v23(true))?;
+    placeholders.restore(file)
+}
+
+fn edit_id3v2(
+    tag: &mut Id3v2Tag,
+    edit: &TagEdit,
+    cover: Option<Option<Picture>>,
+) -> Result<(), WriteError> {
+    for change in &edit.fields {
+        id3_field(tag, change)?;
+    }
+    id3_numbers(tag, edit)?;
     if let Some(cover) = cover {
         tag.remove_picture_type(PictureType::CoverFront);
         if let Some(picture) = cover {
             tag.insert_picture(picture);
         }
     }
-    let mut options = options;
-    save(file, &tag, options.use_id3v23(!v4))
+    Ok(())
 }
 
 /// The field name the reader gives an ID3v2 frame (mirrors `native.rs`), or `None` for
 /// frames it doesn't show.
-fn id3_frame_field(frame: &Frame<'_>) -> Option<String> {
+pub(super) fn id3_frame_field(frame: &Frame<'_>) -> Option<String> {
     let id = frame.id_str();
     Some(match frame {
         Frame::Text(_) if id == "TCON" => "GENRE".into(),
