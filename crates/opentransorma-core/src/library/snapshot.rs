@@ -4,7 +4,6 @@
 //! The Snapshot is never opened as a live database (ADR 0002). It is only ever read
 //! with SQLite's `immutable` flag, or copied into app-data first.
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -532,7 +531,7 @@ fn replace_file_with(
 /// Makes a rename durable on POSIX. Best effort: some filesystems refuse it.
 fn sync_dir(dir: &Path) {
     #[cfg(unix)]
-    if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
+    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
         log::debug!("could not fsync {}: {e}", dir.display());
     }
     #[cfg(not(unix))]
