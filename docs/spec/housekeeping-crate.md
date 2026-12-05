@@ -52,4 +52,6 @@ Each section is collapsible and shows its count.
 | `song` | `first_seen_at` and `reviewed_at`: a Song is New when `first_seen_at` is later than the Library's first-scan time and `reviewed_at` is empty |
 | `write_failure` | `song_id`, `attempted_at`, `fields`, `reason` |
 | `unresolved_match` | `file` (path, size, mtime, file_id), `candidate_song_ids` |
+| `playlist_import` | imported playlist files; `changed_at` set means "changed on disk" (Re-import / Keep mine) |
+| `playlist_import_unresolved` | entries of an imported playlist file that matched no Song |
 | `library_setting` | `crate.gap_checklist`, the checklist of fields that count as gaps |

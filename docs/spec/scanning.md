@@ -65,6 +65,15 @@ How it works:
   - with absolute paths inside the Root Folder mapped to Songs
   - entries that can't be resolved are reported
 - **Changes on disk:** if an imported playlist file changes later, the Housekeeping Crate offers to **re-import** it. In-app edits are never overwritten silently.
+- **As built:**
+  - The Playlist is named after the file (without its extension) and lands in the top-level **Imported** folder, in subfolders named after the file's folders.
+  - Text: a UTF-8 byte-order mark is dropped; a file that isn't valid UTF-8 (`.m3u` or `.m3u8`) is read as Windows-1252. Lines end in LF, CRLF or CR; lines starting with `#` (`#EXTM3U`, `#EXTINF`…) are not entries.
+  - Entries may be relative paths, absolute paths (`/…`, `C:\…`, `\\server\share\…`) or `file://` URLs (percent-decoded); backslashes are folder separators. An absolute path is mapped by removing this device's Root Folder from the front, or else everything up to a folder with the Root Folder's name (a playlist written on another device). Other URLs never resolve.
+  - An entry is tried as written, then with everything from each `#` stripped (last `#` first), so `Track #1.mp3#0` finds `Track #1.mp3`.
+  - Paths match Songs exactly, then after Unicode normalization (NFC vs NFD), then ignoring case if exactly one Song matches.
+  - Every imported file is remembered in `playlist_import` with a fingerprint (size, modified time, SHA-256), so it is imported once, even if its Playlist is deleted. A changed size or modified time with the same contents just updates the fingerprint. Different contents set `changed_at` for the Crate; the Playlist is left alone.
+  - Unresolved entries are left out of the Playlist and stored in `playlist_import_unresolved` (position and text) for the Crate.
+  - Never downloads: a new cloud-only playlist file is imported once a scan finds it local; a cloud-only imported file whose size or modified time changed is flagged without being read.
 
 ## Not yet verified
 

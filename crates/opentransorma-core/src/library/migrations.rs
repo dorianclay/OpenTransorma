@@ -6,6 +6,7 @@ use rusqlite::Connection;
 const MIGRATIONS: &[&str] = &[
     include_str!("schema_v1.sql"),
     include_str!("migration_facets.sql"),
+    include_str!("migration_playlist_import.sql"),
 ];
 
 /// The schema version this build of the app writes.
@@ -92,6 +93,8 @@ mod tests {
             "crate_dismissal",
             "write_failure",
             "unresolved_match",
+            "playlist_import",
+            "playlist_import_unresolved",
         ] {
             assert!(
                 tables.iter().any(|t| t == expected),
