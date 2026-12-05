@@ -6,6 +6,7 @@ import type { Library } from './library'
 import { usePersistentState } from './persist'
 import { PlaylistPage } from './playlists/PlaylistPage'
 import { PlaylistsPage } from './playlists/Panels'
+import { SearchPage } from './search/SearchPage'
 import { usePlayer } from './player'
 import type { Player } from './player'
 import type { Route } from './routes'
@@ -18,7 +19,7 @@ import { PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
 import { useTheme } from './theme'
 import { UpdatePrompt } from './updates/UpdatePrompt'
 import { FilesPage } from './views/FilesPage'
-import { CratePage, SearchPage } from './views/Pages'
+import { CratePage } from './views/Pages'
 
 const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
 
@@ -109,6 +110,6 @@ function View({
     case 'playlist':
       return <PlaylistPage id={route.id} player={player} />
     case 'search':
-      return <SearchPage query={route.query} />
+      return <SearchPage query={route.query} library={library} player={player} />
   }
 }

@@ -11,6 +11,7 @@ mod housekeeping;
 mod now_playing;
 mod playlists;
 mod schedule;
+mod search;
 mod session;
 mod sleep;
 mod song_files;
@@ -642,6 +643,7 @@ pub fn run() {
             browse::song_view,
             browse::browse_play,
             now_playing::song_artwork,
+            search::search_library,
             seek,
             set_volume,
             save_volume,

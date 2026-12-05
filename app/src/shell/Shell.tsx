@@ -1,14 +1,12 @@
 // The pieces around every view: the top bar (history, search, theme), the
 // tabs, the two sidebars that open and close, and the player bar.
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
-import { isEditable } from '../keys'
 import type { Player } from '../player'
 import { songName } from '../player'
 import type { Route } from '../routes'
 import { Link } from '../router'
 import { useRouter } from '../routes'
 import { PlaylistsPanel } from '../playlists/Panels'
+import { SearchBox } from '../search/SearchBox'
 import type { ThemeChoice } from '../theme'
 import { THEME_LABEL } from '../theme'
 import { Icon } from './Icon'
@@ -63,52 +61,6 @@ export function TopBar({ left, theme }: { left: Toggle; theme: { theme: ThemeCho
         </button>
       </div>
     </header>
-  )
-}
-
-function SearchBox() {
-  const { navigate } = useRouter()
-  const [query, setQuery] = useState('')
-  const input = useRef<HTMLInputElement>(null)
-
-  // "/" (or Cmd/Ctrl+F) jumps to search from anywhere.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const find = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f'
-      const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(e.target)
-      if (find || slash) {
-        e.preventDefault()
-        input.current?.focus()
-        input.current?.select()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    const q = query.trim()
-    if (q) navigate({ view: 'search', query: q })
-  }
-
-  return (
-    <form role="search" className="search" onSubmit={submit}>
-      <Icon name="search" size={16} />
-      <input
-        ref={input}
-        type="search"
-        aria-label="Search"
-        placeholder="Search Songs, Artists, Albums, Styles…  /"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') e.currentTarget.blur()
-        }}
-        autoComplete="off"
-        spellCheck={false}
-      />
-    </form>
   )
 }
 

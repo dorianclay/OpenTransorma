@@ -205,19 +205,109 @@ fn a_misspelt_query_with_no_results_offers_a_suggestion() {
 
     let missed = search(&f.library, "jornee", 10).unwrap();
     assert!(missed.songs.is_empty());
-    assert_eq!(missed.suggestion.as_deref(), Some("journee"));
+    assert_eq!(missed.suggestion.as_deref(), Some("Journée"));
     // Still typing.
-    assert_eq!(f.suggestion("jorn").as_deref(), Some("journee"));
+    assert_eq!(f.suggestion("jorn").as_deref(), Some("Journée"));
     // The first two letters swapped, or an extra first letter.
-    assert_eq!(f.suggestion("ojurnee").as_deref(), Some("journee"));
-    assert_eq!(f.suggestion("hjournee").as_deref(), Some("journee"));
-    // A swap; and only the misspelt word changes.
+    assert_eq!(f.suggestion("ojurnee").as_deref(), Some("Journée"));
+    assert_eq!(f.suggestion("hjournee").as_deref(), Some("Journée"));
+    // A swap; and only the misspelt word changes: the others stay as typed.
     assert_eq!(
-        f.suggestion("beyocne halo").as_deref(),
-        Some("beyonce halo")
+        f.suggestion("beyocne HALO").as_deref(),
+        Some("Beyoncé HALO")
     );
     // The suggestion itself finds something.
     assert!(!f.find("beyonce halo").is_empty());
+}
+
+#[test]
+fn a_suggestion_is_spelt_the_way_the_library_spells_it_most() {
+    let f = fixture();
+    f.add(&[("TITLE", "Journée"), ("ARTIST", "Sigur Rós")]);
+    f.add(&[("TITLE", "Une journée"), ("ALBUM", "La Journée")]);
+    f.add(&[("TITLE", "JOURNEE"), ("ARTIST", "Somebody")]);
+    // Inside a longer value, after punctuation, and in Artists.
+    f.add(&[
+        ("TITLE", "Hopelandic (Live)"),
+        ("ARTIST", "Sigur Rós, AC/DC"),
+    ]);
+
+    // "Journée" three times, "journée" and "JOURNEE" once each.
+    assert_eq!(f.suggestion("jornee").as_deref(), Some("Journée"));
+    assert_eq!(f.suggestion("sigur rso").as_deref(), Some("sigur Rós"));
+    assert_eq!(f.suggestion("hopelndic").as_deref(), Some("Hopelandic"));
+    assert_eq!(f.suggestion("sigur ac dcc").as_deref(), Some("sigur ac DC"));
+}
+
+#[test]
+fn artists_and_albums_match_every_word_by_prefix() {
+    let f = fixture();
+    f.add(&[
+        ("TITLE", "Halo"),
+        ("ARTIST", "Beyoncé"),
+        ("ALBUM", "I Am... Sasha Fierce"),
+    ]);
+    f.add(&[
+        ("TITLE", "Drunk in Love"),
+        ("ARTIST", "Beyoncé & Jay-Z"),
+        ("ALBUMARTIST", "Beyoncé"),
+        ("ALBUM", "Beyoncé"),
+    ]);
+    f.add(&[
+        ("TITLE", "One More Time"),
+        ("ARTIST", "Daft Punk"),
+        ("ALBUM", "Discovery"),
+    ]);
+    f.add(&[
+        ("TITLE", "Punk Song"),
+        ("ARTIST", "Somebody"),
+        ("ALBUM", "Daft Punk Covers"),
+    ]);
+    let artists = |q: &str| -> Vec<String> {
+        artists(&f.library, q, 10)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|a| a.name)
+            .collect()
+    };
+    let album_names = |q: &str| -> Vec<String> {
+        albums(&f.library, q, 10)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|a| format!("{} / {}", a.title, a.album_artist))
+            .collect()
+    };
+
+    assert_eq!(artists("beyon"), ["Beyoncé"]);
+    assert_eq!(artists("BEYONCE"), ["Beyoncé"]);
+    assert_eq!(artists("jay"), ["Jay-Z"]);
+    assert_eq!(artists("punk daft"), ["Daft Punk"]);
+    assert_eq!(artists("punk"), ["Daft Punk"]);
+    assert!(artists("halo").is_empty(), "a Song title isn't an Artist");
+    assert!(artists("").is_empty());
+
+    // A title starting with the query first, then a title matching every word, then
+    // an Album found through its Album Artist.
+    assert_eq!(
+        album_names("daft punk"),
+        ["Daft Punk Covers / Somebody", "Discovery / Daft Punk"]
+    );
+    assert_eq!(
+        album_names("punk"),
+        ["Daft Punk Covers / Somebody", "Discovery / Daft Punk"]
+    );
+    assert_eq!(album_names("sasha"), ["I Am... Sasha Fierce / Beyoncé"]);
+    assert_eq!(
+        album_names("beyonce"),
+        ["Beyoncé / Beyoncé", "I Am... Sasha Fierce / Beyoncé"]
+    );
+
+    let one = albums(&f.library, "punk", 1).unwrap();
+    assert_eq!(one.items.len(), 1);
+    assert!(one.more);
+    assert!(!albums(&f.library, "punk", 2).unwrap().more);
 }
 
 #[test]
@@ -421,8 +511,9 @@ fn time<T>(what: &str, f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// Types each query one letter at a time, searching after every keystroke (best of 3,
-/// to see past other processes), and returns the slowest keystroke.
+/// Types each query one letter at a time, searching after every keystroke as the Search
+/// UI does (Songs, Artists and Albums; best of 3, to see past other processes), and
+/// returns the slowest keystroke.
 fn slowest_keystroke(library: &Library) -> (Duration, String) {
     const QUERIES: [&str; 10] = [
         "journee",
@@ -444,6 +535,8 @@ fn slowest_keystroke(library: &Library) -> (Duration, String) {
                 .map(|_| {
                     let start = Instant::now();
                     search(library, typed, 200).unwrap();
+                    artists(library, typed, 24).unwrap();
+                    albums(library, typed, 24).unwrap();
                     start.elapsed()
                 })
                 .min()
@@ -549,7 +642,7 @@ fn searches_100k_songs_within_a_keystroke() {
 
     assert!(!search(&f.library, "2lot", 10).unwrap().songs.is_empty());
     let missed = search(&f.library, "jornee", 10).unwrap();
-    assert_eq!(missed.suggestion.as_deref(), Some("journee"));
+    assert_eq!(missed.suggestion.as_deref(), Some("Journée"));
     for (took, typed) in worst {
         assert!(took < Duration::from_millis(50), "{typed:?} took {took:?}");
     }

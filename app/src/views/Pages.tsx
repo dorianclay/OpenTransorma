@@ -1,6 +1,6 @@
-// Top-level views that are placeholders until their features land (Search, the
-// Housekeeping Crate); they already have their place in navigation and their page
-// headers. Browse views and entity pages are in ../browse.
+// The Housekeeping Crate's page, a placeholder until its UI lands (#44); it already
+// has its place in navigation and its page header. Browse views and entity pages are
+// in ../browse, Search in ../search.
 import type { ReactNode } from 'react'
 
 function Page({ title, children }: { title: string; children?: ReactNode }) {
@@ -20,14 +20,6 @@ export function CratePage() {
   return (
     <Page title="Housekeeping Crate">
       <NotYet>Everything in your Library that needs attention will gather here.</NotYet>
-    </Page>
-  )
-}
-
-export function SearchPage({ query }: { query: string }) {
-  return (
-    <Page title={`Results for “${query}”`}>
-      <NotYet>Search isn't built yet.</NotYet>
     </Page>
   )
 }
