@@ -1,6 +1,6 @@
 # Search
 
-Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md). The engine choice (SQLite FTS5, a "did you mean" fallback for typos, Tantivy as the upgrade path) is in [ADR 0001](../adr/0001-rust-core-tauri-react.md); background research is on the `research/fuzzy-search` branch. Built in `crates/opentransorma-core/src/search/`. The Search UI is separate work.
+Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md). The engine choice (SQLite FTS5, a "did you mean" fallback for typos, Tantivy as the upgrade path) is in [ADR 0001](../adr/0001-rust-core-tauri-react.md); background research is on the `research/fuzzy-search` branch. Built in `crates/opentransorma-core/src/search/`; the Search UI is in `app/src/search/`, over the `search_library` command (`app/src-tauri/src/search.rs`).
 
 ## What is searched
 
@@ -30,7 +30,29 @@ When a search finds nothing, the app looks for a respelt query in the index's ow
 - **How close:** edit distance (insertion, deletion, substitution, or swapping two neighbouring letters) between the word and the **start** of an indexed word. A word still being typed (`jorn`) matches `journee`, and so does a finished one (`jornee`). Words of up to 5 letters may be 1 edit away; longer ones may be 2.
 - **Choosing:** fewest edits, then the word in the most Songs, then the shortest word.
 - **Which indexed words are compared:** only those starting with the typed word's first or second letter. This keeps the lookup to a small slice of the vocabulary. A swapped or extra first letter is corrected; a wrong or missing first letter isn't.
-- **Offered only if it finds something.** The suggestion is folded text (e.g. `beyonce halo`), and the UI shows it as "Did you mean …?".
+- **Offered only if it finds something.**
+- **Spelt the Library's way.** The index holds folded text, so each respelt word is shown the way the Library spells it: the most common spelling of that word among the titles, Albums, Artists, Genres and Styles of up to 50 Songs containing it (ties: the smallest, so "Journée" beats "journée"). Words that needed no respelling stay as typed. So `jornee` suggests "Journée" and `beyocne HALO` suggests "Beyoncé HALO". A word the Library only has inside a longer one (rare) is shown folded.
+
+## Artists and Albums
+
+The grouped results also list Artists and Albums whose names match (`search::artists`, `search::albums`), so a Song's title never makes its Artist or Album match.
+
+- **Matching:** every query word must start a word of the Artist's name, or of the Album's title or Album Artist, compared as `search_text`.
+- **Ranking, Artists:** names starting with the whole query first, then shorter names, then by name.
+- **Ranking, Albums:** titles starting with the whole query first, then titles matching every word on their own, then Albums found through their Album Artist; within each, shorter titles, then by title.
+- **Where they come from:** Artists from the derived `artist` table, read in full on every keystroke (it has one row per Artist, a fraction of the Songs). There can be as many Albums as Songs, too many to read per keystroke, so Albums are the Albums of Songs whose Album or Artists columns match in `song_search`, then checked as above. Like Song ranking, at most the first **2,000** such Songs (in index order) are looked at, which only affects one- or two-letter queries in a large Library. A compilation's Album Artist ("Various Artists") is in no Song's Artists, so compilations are found by title only.
+
+## Search UI
+
+Following the [Navigation decision](https://github.com/dorianclay/OpenTransorma/issues/7): a search box at the top that drops down grouped results as you type, and a full results page on Enter.
+
+- **Focus:** `/` (outside a text field) or Cmd/Ctrl+F focuses the box.
+- **Drop-down:** up to 4 Artists, 4 Albums and 6 Songs, in that order, then "Show all results". Up/Down move through them (focus stays in the box), Enter opens the one picked, or the results page if none is, and Escape closes the list (a second Escape leaves the box).
+- **Choosing:** an Artist or Album opens its page. A Song plays: the Queue is replaced by the drop-down's Songs, from that one, started from the search.
+- **Results page:** up to 30 Artists, 30 Albums and 500 Songs, saying when more match ("add words to narrow the search"). Playing a Song replaces the Queue with the Songs listed, from that one, started from the search. Song rows have the usual menu (Add to Playlist). The page searches again (at most once a second) as Songs change, e.g. during a scan.
+- **Every status is shown:** Missing, unresolved and unimportable Songs are listed and marked "(Missing)" etc. and greyed, as the Files view does; Cloud-only Songs are marked "(cloud-only)". The Queue skips Songs it can't play.
+- **Nothing found:** "Nothing matches …" and, when there is one, "Did you mean …?", which searches for the suggestion (in the drop-down it replaces the query; on the results page it opens the suggestion's results).
+- **Keeping up with typing:** the box searches once typing pauses for 60 ms, under the gap between most keystrokes, so results follow each key while a burst of keys costs one search. While an answer is on its way the previous results stay up, so nothing flickers. Only the answer to the newest query is shown, whatever order answers arrive in. Searches run on the Library thread like every Library command; a drop-down search still waiting there when a newer one arrives is skipped rather than run.
 
 ## Keeping the index up to date
 
@@ -45,11 +67,11 @@ The index is derived (see [Library Database](library-database.md#what-is-stored-
 
 ## Speed
 
-Measured by the ignored test `search::tests::searches_100k_songs_within_a_keystroke` (release build, synthetic Library of 100,000 Songs with a 64,000-word vocabulary). It types queries a letter at a time, including misspelt ones, and asserts every keystroke takes under 50 ms. Run it with `cargo test -p opentransorma-core --release -- --ignored --nocapture searches_100k`.
+Measured by the ignored test `search::tests::searches_100k_songs_within_a_keystroke` (release build, synthetic Library of 100,000 Songs with a 64,000-word vocabulary). It types queries a letter at a time, including misspelt ones, and runs what the Search UI runs on each keystroke (Songs, Artists and Albums), and asserts every keystroke takes under 50 ms. Run it with `cargo test -p opentransorma-core --release -- --ignored --nocapture searches_100k`.
 
-Measured on an Apple-silicon Mac while it was heavily loaded by other work (load average 20–40), so these numbers are pessimistic:
+Measured on an Apple-silicon Mac while it was heavily loaded by other work (load average 20–40), so these numbers are pessimistic. Each keystroke here is a Song search plus Artists and Albums, as the Search UI runs it:
 
-- **Slowest keystroke:** about 8 ms after a first scan. About 25 ms after every Song was re-indexed once (the deleted documents left behind slow the vocabulary lookups until FTS5 merges them away). About 7 ms after a rebuild.
+- **Slowest keystroke:** about 18 ms after a first scan or a rebuild (`ka r`; Songs about 8 ms, Albums about 13 ms, Artists about 2 ms). About 40 ms after every Song was re-indexed once (the deleted documents left behind slow FTS5 lookups until it merges them away). Songs alone measured about 8 ms, 25 ms and 7 ms before the Search UI.
 - **Building:** the index adds roughly 60–110 µs per Song to tag recording. A full rebuild takes about 1.7 s.
 
 ## Not in v1

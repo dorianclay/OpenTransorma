@@ -12,6 +12,7 @@
 //! weights title > Artists > Album > Genres = Styles. When nothing matches, a "did you
 //! mean" suggestion is looked for in the index's own vocabulary ([`suggest`]).
 
+mod groups;
 mod index;
 mod suggest;
 
@@ -23,6 +24,7 @@ use crate::fold::fold;
 use crate::library::{Library, LibraryError};
 use crate::queue::SongId;
 
+pub use groups::{AlbumMatch, ArtistMatch, Matches, albums, artists};
 pub(crate) use index::{index_songs, rebuild};
 
 /// What a search found.
@@ -33,8 +35,8 @@ pub struct SearchResults {
     pub songs: Vec<SongId>,
     /// More Songs match than were asked for.
     pub more: bool,
-    /// When nothing matched: a respelt query that would find something, as folded text
-    /// (e.g. `journee` for `jornee`).
+    /// When nothing matched: a respelt query that would find something, with each
+    /// respelt word as the Library spells it (e.g. `Journée` for `jornee`).
     pub suggestion: Option<String>,
 }
 
