@@ -443,6 +443,7 @@ fn open_flow(
         unpublished,
         _local_lock: local_lock,
     };
+    library.fold_plays_logged();
 
     // 5. Look for divergence; the user resolves it before anything is published.
     let generation = library.generation()?;
