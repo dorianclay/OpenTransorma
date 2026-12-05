@@ -6,6 +6,7 @@
 pub mod app_data;
 pub mod library;
 pub mod playback;
+pub mod queue;
 pub mod scan;
 
 /// The core crate's version.

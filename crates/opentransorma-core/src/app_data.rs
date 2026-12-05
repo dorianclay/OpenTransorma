@@ -145,7 +145,9 @@ pub(crate) fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>, AppDataError> {
+pub(crate) fn read_json<T: for<'de> Deserialize<'de>>(
+    path: &Path,
+) -> Result<Option<T>, AppDataError> {
     match std::fs::read(path) {
         Ok(bytes) => {
             serde_json::from_slice(&bytes)
@@ -165,7 +167,7 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>, App
 
 /// Writes a temp file, syncs it, then renames it over `path`, so a crash leaves either
 /// the old file or the new one, never a torn one.
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), AppDataError> {
+pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), AppDataError> {
     let io_err = |source| AppDataError::Io {
         path: path.to_owned(),
         source,
