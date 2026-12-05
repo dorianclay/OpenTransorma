@@ -13,7 +13,8 @@ repository.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 cpal = "0.18.2"
 ebur128 = "0.1.11"
-lofty = "0.25.5"
+# Pinned: the DJ Data round-trip suite (tests/dj_data_round_trip.rs) must pass before any upgrade.
+lofty = "=0.25.5"
 log = "0.4.35"
 percent-encoding = "2.3.2"
 rtrb = "0.4.1"

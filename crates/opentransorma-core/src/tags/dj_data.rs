@@ -6,8 +6,8 @@
 //!
 //! The binary kinds on that list (ID3 `GEOB` frames whose description starts with
 //! `Serato` and same-name GEOBs from other tools such as Mixed In Key, and `RVA2`
-//! `SeratoGain`) never reach the tag cache because no binary frame does. The text
-//! kinds are matched here.
+//! `SeratoGain`) never reach the tag cache because no binary frame does; the write
+//! guard's fingerprint (`fingerprint.rs`) matches them here too.
 
 /// The freeform MP4 atom namespace Serato writes base64 *text* under
 /// (`----:com.serato.dj:*`).
@@ -16,6 +16,23 @@ const SERATO_MP4_MEAN: &str = "com.serato.dj";
 /// The key prefix of Serato's Vorbis Comments (`SERATO_*`, any case). Serato uses the
 /// same names elsewhere (e.g. ID3 `TXXX` descriptions), so it applies to any text key.
 const SERATO_KEY_PREFIX: &str = "serato_";
+
+/// The description prefix of Serato's ID3 `GEOB` frames (`Serato Markers2`…). Other
+/// tools (e.g. Mixed In Key) write GEOBs under the same names, so any MIME type counts.
+const SERATO_GEOB_PREFIX: &str = "Serato";
+
+/// The identification of Serato's `RVA2` frame.
+const SERATO_RVA2: &str = "SeratoGain";
+
+/// An ID3 `GEOB` description that marks DJ Data.
+pub(crate) fn is_dj_geob_description(description: &str) -> bool {
+    description.starts_with(SERATO_GEOB_PREFIX)
+}
+
+/// An ID3 `RVA2` identification that marks DJ Data.
+pub(crate) fn is_dj_rva2(identification: &str) -> bool {
+    identification == SERATO_RVA2
+}
 
 /// A freeform MP4 atom's `mean` that marks DJ Data.
 pub(crate) fn is_dj_mp4_mean(mean: &str) -> bool {
@@ -42,5 +59,10 @@ mod tests {
         assert!(!is_dj_text_key("SERATO"));
         assert!(!is_dj_text_key("COMMENT: Serato playlist"));
         assert!(!is_dj_text_key("é"));
+        assert!(is_dj_geob_description("Serato Markers2"));
+        assert!(is_dj_geob_description("Serato Overview"));
+        assert!(!is_dj_geob_description("Mixed In Key Energy"));
+        assert!(is_dj_rva2("SeratoGain"));
+        assert!(!is_dj_rva2("track"));
     }
 }

@@ -49,6 +49,44 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md). The tag libr
 5. **Cloud-only files:** an edit downloads, rewrites and re-uploads the file. Before any edit that touches cloud-only files, confirm with "312 files (1.9 GB) will be downloaded and re-uploaded".
 6. **After a successful write,** update the tag cache and the derived Facets, Albums, Recordings and search index for those Songs straight away, without waiting for a rescan.
 
+### Write guard details
+
+Decisions made while building the guard (#41), where the steps above are silent. The code is `crates/opentransorma-core/src/tags/write/`.
+
+- **The DJ Data fingerprint** is read by the core's own small parser, not by lofty, so a lofty bug can't hide itself (lofty merges fully identical ID3 frames as it reads). It is the ordered list of DJ Data items: ID3 `GEOB` frames whose description starts with `Serato` (any MIME type, so Mixed In Key's same-name GEOBs count), `RVA2` `SeratoGain`, `TXXX` frames named `SERATO_*`, MP4 `----:com.serato.dj:*` atoms and `SERATO_*`/`serato_*` Vorbis keys (case kept). An ID3 item's bytes are its frame body with unsynchronisation removed. A compressed or encrypted `GEOB`/`RVA2`/`TXXX` counts as DJ Data and is compared by its raw bytes. **Order counts**: Serato reads the first of two same-name GEOBs.
+- **The guard also checks**, besides the fingerprint and the audio key: the ID3 version is unchanged; every field the edit didn't touch reads back the same; every field it touched reads back as written. Any difference rolls back.
+- **Where Tags are written:** MP3 and AAC → ID3v2; WAV and AIFF → the ID3 chunk (a WAV keeps its chunk's case, `id3 ` or `ID3 `); RIFF INFO and AIFF text chunks are left alone. FLAC → Vorbis Comments; Ogg Vorbis, Opus, Speex → their Vorbis Comments; m4a → `ilst`. Other formats (APE, WavPack, Musepack…) can't be edited in v1.
+- **New tags:** a file with no ID3v2 tag gets an **ID3v2.3** tag (MP3, WAV and AIFF). An ID3v2.2 tag, which lofty can't write, is rewritten as ID3v2.3. If the file had another tag the reader was showing (ID3v1, APE, RIFF INFO, AIFF text chunks; a FLAC's ID3v2 tag), the new tag starts with its fields, so nothing disappears from view; the old tag is left in the file.
+- **Multi-values** are written natively: `\0`-separated ID3 frames (also in v2.3, as Mp3tag does), repeated Vorbis Comments, several MP4 `data` atoms. Joining with a Separator (see *Multi-value fields*) is decided by the editor, which then sends one value.
+- **Field names** are the normalised names the reader reports (`TITLE`, `ALBUMARTIST`, `CATALOGNUMBER`). An existing field keeps its item (frame ID or `TXXX` description, MP4 atom, Vorbis key spelling and position). A new field goes into the item lofty maps it to, if that reads back under the same name; otherwise a custom item (`TXXX:NAME`, `----:com.apple.iTunes:NAME`, Vorbis `NAME`).
+- **Refused edits:** DJ Data keys, `iTunSMPB`, `iTunNORM`, `iTunPGAP`, encoder fields, lyrics, `REPLAYGAIN_*`, pictures stored as text, lower-case or invalid field names. An ID3 track or disc *total* without a number. A date that isn't `YYYY[-MM[-DD]]` in an ID3 date frame.
+- **Cover art:** only pictures of type *front cover* are replaced or removed. MP4 pictures have no type; the first `covr` image is the front cover.
+- **Conflicts:** the editor passes the values it showed for each edited field. If the file now holds different ones, nothing is written and both are returned, for the "which wins" question.
+- **The swap:** the copy is a hidden file (`.opentransorma-save-*.tmp`) in the same folder, made with the OS file copy, so permissions and extended attributes (Finder tags; Windows attributes and alternate streams) carry over. The modification time becomes the time of the write; nothing else about the file's times is kept. The swap is a rename, and is skipped (nothing replaced) if the original's size or modification time changed during the save. A symbolic link is followed: the file it points at is written and the link stays a link.
+- **Cloud-only files:** making the copy reads the whole file, which downloads it. Counting and confirming before a bulk edit is the editor's job (#42); on a thread that forbids downloads the write fails as cloud-only and touches nothing.
+- **lofty is pinned** (`=0.25.5`). An upgrade is a PR of its own; the DJ Data round-trip suite (`crates/opentransorma-core/tests/dj_data_round_trip.rs`) runs in CI on all three OSes and must pass.
+
+**Known limits** (the guard refuses these files, so they go to the Housekeeping Crate instead of losing data):
+
+- lofty drops ID3v2.4-only frames (`TSOP`, `TSOA`, `TSOT`, `RVA2`, `TMOO`…) when it writes ID3v2.3, but iTunes and Mp3tag put sort frames in v2.3 tags. Editing such a file is refused until lofty keeps them (or TagLib becomes the writer).
+- lofty merges two *fully identical* ID3 frames into one, so a file with an exact duplicate GEOB can't be edited.
+
+### Round-trip suite
+
+Synthetic fixtures only (generated tones; Serato item names with made-up payloads): MP3 ID3v2.4 and v2.3 (Serato GEOBs, a Mixed In Key same-name GEOB, `RVA2 SeratoGain`, `TXXX:SERATO_*`, a cover, an unsynchronised tag, no padding, no tag), WAV (`id3 ` and `ID3 ` chunks, an odd-sized junk chunk), AIFF (v2.3 and v2.4), m4a AAC and ALAC (`----:com.serato.dj` text atoms wrapped at 72 characters and a binary one), FLAC (`SERATO_*`), Ogg Vorbis and Opus (`serato_*`). Each goes through a no-op save, a title edit, multi-value fields, a removal, a custom field, track numbers, cover replacement and removal, and all at once; DJ Data and audio must be byte-identical afterwards, and a second identical save must not change the file. Real Serato-analysed files are not in the public repo.
+
+**Manual check (one-off, per format).** Analyse a track in Serato DJ, set cues, loops and a beatgrid, edit its title with OpenTransorma, then reload it in Serato and confirm cues, loops, beatgrid and overview are still there. Record the result here.
+
+| Format | Serato version | Date | Result |
+|---|---|---|---|
+| mp3 (ID3v2.3) | | | not yet checked |
+| mp3 (ID3v2.4) | | | not yet checked |
+| m4a | | | not yet checked |
+| flac | | | not yet checked |
+| ogg | | | not yet checked |
+| wav | | | not yet checked |
+| aiff | | | not yet checked |
+
 ## Not in v1
 
 - Renaming or moving files and folders from their Tags (e.g. `Artist/Album/01 Title.mp3`). It belongs with the post-v1 file-moving work.
