@@ -175,6 +175,7 @@ type Events = {
   'songs-changed': null
   'queue-event': QueueEvent
   'player-event': PlayerEvent
+  'playlists-changed': null
 }
 
 /**

@@ -3,12 +3,19 @@
 // TanStack Virtual, and rows are fetched a page at a time as they come into view
 // (`need`). Table semantics (role="table" with aria-rowcount and aria-rowindex)
 // tell assistive tech how big the whole list is.
-import { useEffect, useRef } from 'react'
-import type { KeyboardEvent } from 'react'
+//
+// Rows can be selected (Cmd/Ctrl-click, Shift-click), dragged (as Songs, e.g. onto a
+// Playlist, and within the list if `reorder` is given), and have a menu (right-click,
+// the menu key or Shift+F10).
+import { useEffect, useRef, useState } from 'react'
+import type { DragEvent, KeyboardEvent, MouseEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { SongRow } from '../api'
 import { parentFolder } from '../folder'
 import { formatDuration } from '../format'
+import type { Sort, SortColumn } from '../playlists/api'
+import { ROWS, SONGS, carries, read, write } from '../playlists/dnd'
+import type { RowsPayload } from '../playlists/dnd'
 import { Link } from '../router'
 
 export const ROW_HEIGHT = 40
@@ -24,7 +31,24 @@ type Props = {
   onPlay: (index: number, song: SongRow) => void
   /** The folder the list belongs to, so the File column shows paths inside it. */
   folder?: string
+  /** Opens a menu for these rows (the selection, or the row alone) at a point. */
+  onRowMenu?: (indexes: number[], at: { x: number; y: number }) => void
+  /** Delete or Backspace on these rows. */
+  onDeleteRows?: (indexes: number[]) => void
+  /** Rows can be dragged within the list: `onDrop` gets the rows and where they go (before that index). */
+  reorder?: { list: string; onDrop: (before: number, indexes: number[]) => void }
+  /** Column headers sort the view. */
+  sort?: Sort | null
+  onSort?: (column: SortColumn) => void
 }
+
+const COLUMNS: [SortColumn, string][] = [
+  ['title', 'Title'],
+  ['artist', 'Artist'],
+  ['album', 'Album'],
+  ['time', 'Time'],
+  ['file', 'File'],
+]
 
 const STATUS_LABEL: Record<SongRow['status'], string> = {
   present: '',
@@ -42,8 +66,30 @@ function inside(relPath: string, folder: string | undefined): string {
   return folder && relPath.startsWith(`${folder}/`) ? relPath.slice(folder.length + 1) : relPath
 }
 
-export function SongTable({ count, rowAt, need, label, currentId, onPlay, folder }: Props) {
+export function SongTable({
+  count,
+  rowAt,
+  need,
+  label,
+  currentId,
+  onPlay,
+  folder,
+  onRowMenu,
+  onDeleteRows,
+  reorder,
+  sort,
+  onSort,
+}: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [selected, setSelected] = useState<number[]>([])
+  const anchor = useRef<number | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null)
+  // A list that grew or shrank starts again with nothing selected.
+  const [selectedIn, setSelectedIn] = useState(count)
+  if (selectedIn !== count) {
+    setSelectedIn(count)
+    setSelected([])
+  }
   // The app doesn't use the React Compiler, so this hint about it doesn't apply.
   // oxlint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer({
@@ -65,12 +111,78 @@ export function SongTable({ count, rowAt, need, label, currentId, onPlay, folder
     if (song) onPlay(index, song)
   }
 
+  /** The rows an action on `index` applies to: the selection if it includes it. */
+  function rowsFor(index: number): number[] {
+    return selected.includes(index) ? [...selected].sort((a, b) => a - b) : [index]
+  }
+
+  function onRowClick(e: MouseEvent<HTMLDivElement>, index: number) {
+    if (e.metaKey || e.ctrlKey) {
+      setSelected((s) => (s.includes(index) ? s.filter((i) => i !== index) : [...s, index]))
+      anchor.current = index
+      return
+    }
+    if (e.shiftKey && anchor.current !== null) {
+      const [from, to] = [Math.min(anchor.current, index), Math.max(anchor.current, index)]
+      setSelected(Array.from({ length: to - from + 1 }, (_, i) => from + i))
+      return
+    }
+    setSelected([index])
+    anchor.current = index
+    play(index)
+  }
+
+  function openMenu(index: number, at: { x: number; y: number }) {
+    if (!onRowMenu) return
+    if (!selected.includes(index)) {
+      setSelected([index])
+      anchor.current = index
+    }
+    onRowMenu(rowsFor(index), at)
+  }
+
+  function onDragStart(e: DragEvent<HTMLDivElement>, index: number) {
+    const indexes = rowsFor(index)
+    const ids = indexes.flatMap((i) => rowAt(i)?.id ?? [])
+    write(e.dataTransfer, SONGS, ids)
+    if (reorder) write(e.dataTransfer, ROWS, { list: reorder.list, indexes } satisfies RowsPayload)
+    e.dataTransfer.effectAllowed = 'copyMove'
+  }
+
+  function onDragOver(e: DragEvent<HTMLElement>, before: number) {
+    if (!reorder || !carries(e.dataTransfer, ROWS)) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'move'
+    setDropAt(before)
+  }
+
+  function onDrop(e: DragEvent<HTMLElement>, before: number) {
+    setDropAt(null)
+    const payload = read<RowsPayload>(e.dataTransfer, ROWS)
+    if (!reorder || !payload || payload.list !== reorder.list) return
+    e.preventDefault()
+    e.stopPropagation()
+    reorder.onDrop(before, payload.indexes)
+  }
+
   // Up/Down move between rows, scrolling the next one into view first.
   function onRowKey(e: KeyboardEvent<HTMLDivElement>, index: number) {
     if (e.target !== e.currentTarget) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       play(index)
+      return
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && onDeleteRows) {
+      e.preventDefault()
+      onDeleteRows(rowsFor(index))
+      return
+    }
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      e.preventDefault()
+      const box = e.currentTarget.getBoundingClientRect()
+      openMenu(index, { x: box.left + 24, y: box.bottom })
       return
     }
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
@@ -87,16 +199,36 @@ export function SongTable({ count, rowAt, need, label, currentId, onPlay, folder
     <div className="song-table" role="table" aria-label={label} aria-rowcount={count + 1}>
       <div role="rowgroup" className="song-table-head">
         <div role="row" aria-rowindex={1} className="song-row">
-          <span role="columnheader">Title</span>
-          <span role="columnheader">Artist</span>
-          <span role="columnheader">Album</span>
-          <span role="columnheader" className="num">
-            Time
-          </span>
-          <span role="columnheader">File</span>
+          {COLUMNS.map(([column, name]) => {
+            const active = sort?.column === column
+            return (
+              <span
+                key={column}
+                role="columnheader"
+                className={column === 'time' ? 'num' : undefined}
+                aria-sort={active ? (sort.descending ? 'descending' : 'ascending') : undefined}
+              >
+                {onSort ? (
+                  <button type="button" className="sort-button" onClick={() => onSort(column)}>
+                    {name}
+                    {active && <span aria-hidden="true">{sort.descending ? ' ↓' : ' ↑'}</span>}
+                  </button>
+                ) : (
+                  name
+                )}
+              </span>
+            )
+          })}
         </div>
       </div>
-      <div ref={scrollRef} role="rowgroup" className="song-table-body scroll">
+      <div
+        ref={scrollRef}
+        role="rowgroup"
+        className="song-table-body scroll"
+        onDragOver={(e) => onDragOver(e, count)}
+        onDragLeave={() => setDropAt(null)}
+        onDrop={(e) => onDrop(e, count)}
+      >
         <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
           {items.map((item) => {
             const song = rowAt(item.index)
@@ -114,17 +246,29 @@ export function SongTable({ count, rowAt, need, label, currentId, onPlay, folder
             const dir = parentFolder(song.relPath)
             return (
               <div
-                key={song.id}
+                key={item.key}
                 role="row"
                 aria-rowindex={item.index + 2}
                 aria-current={song.id === currentId ? 'true' : undefined}
+                aria-selected={selected.includes(item.index) ? 'true' : undefined}
                 data-index={item.index}
                 data-status={song.status}
+                data-drop={dropAt === item.index ? 'before' : undefined}
                 tabIndex={0}
                 className="song-row"
                 style={style}
-                onClick={() => play(item.index)}
+                draggable
+                onClick={(e) => onRowClick(e, item.index)}
                 onKeyDown={(e) => onRowKey(e, item.index)}
+                onContextMenu={(e) => {
+                  if (!onRowMenu) return
+                  e.preventDefault()
+                  openMenu(item.index, { x: e.clientX, y: e.clientY })
+                }}
+                onDragStart={(e) => onDragStart(e, item.index)}
+                onDragOver={(e) => onDragOver(e, item.index)}
+                onDrop={(e) => onDrop(e, item.index)}
+                onDragEnd={() => setDropAt(null)}
                 title={song.relPath}
               >
                 <span role="cell" className="ell">

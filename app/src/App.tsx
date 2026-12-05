@@ -3,6 +3,8 @@ import * as api from './api'
 import { useLibrary } from './library'
 import type { Library } from './library'
 import { usePersistentState } from './persist'
+import { PlaylistPage } from './playlists/PlaylistPage'
+import { PlaylistsPage } from './playlists/Panels'
 import { usePlayer } from './player'
 import type { Player } from './player'
 import type { Route } from './routes'
@@ -20,7 +22,6 @@ import {
   CratePage,
   FacetPage,
   HomePage,
-  PlaylistPage,
   SearchPage,
   SongPage,
 } from './views/Pages'
@@ -62,7 +63,7 @@ function Shell() {
             </p>
           )}
           {/* Keyed by route so each page starts scrolled to the top. */}
-          <div className={route.view === 'files' ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
+          <div className={route.view === 'files' || route.view === 'playlist' ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
             <View route={route} player={player} library={library} coreVersion={coreVersion} />
           </div>
         </main>
@@ -93,8 +94,9 @@ function View({
     case 'albums':
     case 'genres':
     case 'styles':
-    case 'playlists':
       return <BrowsePage view={route.view} />
+    case 'playlists':
+      return <PlaylistsPage />
     case 'files':
       return <FilesPage folder={route.folder} library={library} player={player} />
     case 'crate':
@@ -110,7 +112,7 @@ function View({
     case 'song':
       return <SongPage id={route.id} />
     case 'playlist':
-      return <PlaylistPage id={route.id} />
+      return <PlaylistPage id={route.id} player={player} />
     case 'search':
       return <SearchPage query={route.query} />
   }

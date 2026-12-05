@@ -6,6 +6,7 @@
 //!   back to it, and its own events are forwarded to the UI as `queue-event`.
 //! - Quitting saves the Queue, then publishes the Library and releases its lease.
 
+mod playlists;
 mod schedule;
 mod session;
 mod song_files;
@@ -618,7 +619,29 @@ pub fn run() {
             set_volume,
             output_devices,
             set_output_device,
-            player_status
+            player_status,
+            playlists::playlist_tree,
+            playlists::playlist_view,
+            playlists::playlist_create,
+            playlists::playlist_create_folder,
+            playlists::playlist_rename,
+            playlists::playlist_rename_folder,
+            playlists::playlist_move,
+            playlists::playlist_move_folder,
+            playlists::playlist_add,
+            playlists::playlist_remove_entries,
+            playlists::playlist_move_entries,
+            playlists::playlist_apply_order,
+            playlists::playlist_restore_order,
+            playlists::playlist_delete,
+            playlists::playlist_delete_folder,
+            playlists::playlist_undo_delete,
+            playlists::playlist_play,
+            playlists::playlist_play_folder,
+            playlists::playlist_from_queue,
+            playlists::playlist_export,
+            playlists::playlist_export_folder,
+            playlists::playlist_export_folder_combined
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenTransorma");
