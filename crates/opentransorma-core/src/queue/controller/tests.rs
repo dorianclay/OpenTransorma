@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use super::*;
-use crate::playback::{OutputDevice, PlayerError, PlayerStatus};
+use crate::playback::{GainMode, OutputDevice, PlayerError, PlayerStatus};
 use crate::queue::test_support::*;
 
 /// Records what it's asked to do; plays nothing.
@@ -14,6 +14,9 @@ struct FakePlayer {
     /// The Song lined up with `set_next`, and every `set_next` call.
     next: Mutex<Option<PathBuf>>,
     set_nexts: Mutex<Vec<Option<PathBuf>>>,
+    /// The gain mode last set, and the mode each Song was played or lined up at.
+    mode: Mutex<GainMode>,
+    modes: Mutex<Vec<(PathBuf, GainMode)>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -33,6 +36,8 @@ impl Default for FakePlayer {
             refuse: Mutex::default(),
             next: Mutex::default(),
             set_nexts: Mutex::default(),
+            mode: Mutex::default(),
+            modes: Mutex::default(),
         }
     }
 }
@@ -65,6 +70,10 @@ impl FakePlayer {
         self.next.lock().unwrap().clone()
     }
 
+    fn modes(&self) -> Vec<(PathBuf, GainMode)> {
+        std::mem::take(&mut self.modes.lock().unwrap())
+    }
+
     fn set_nexts(&self) -> Vec<Option<PathBuf>> {
         std::mem::take(&mut self.set_nexts.lock().unwrap())
     }
@@ -88,6 +97,8 @@ impl FakePlayer {
 impl Player for FakePlayer {
     fn play(&self, path: &Path) -> Result<(), PlayerError> {
         self.calls.lock().unwrap().push(Call::Play(path.to_owned()));
+        let mode = *self.mode.lock().unwrap();
+        self.modes.lock().unwrap().push((path.to_owned(), mode));
         if self.refuse.lock().unwrap().iter().any(|p| p == path) {
             return Err(PlayerError::Unsupported("damaged".into()));
         }
@@ -98,6 +109,10 @@ impl Player for FakePlayer {
     fn set_next(&self, path: Option<&Path>) -> Result<(), PlayerError> {
         let path = path.map(Path::to_owned);
         self.set_nexts.lock().unwrap().push(path.clone());
+        if let Some(p) = &path {
+            let mode = *self.mode.lock().unwrap();
+            self.modes.lock().unwrap().push((p.clone(), mode));
+        }
         if self.state.lock().unwrap().0 != PlayState::Stopped {
             *self.next.lock().unwrap() = path;
         }
@@ -130,6 +145,9 @@ impl Player for FakePlayer {
         Ok(())
     }
     fn set_volume(&self, _: f32) {}
+    fn set_gain_mode(&self, mode: GainMode) {
+        *self.mode.lock().unwrap() = mode;
+    }
     fn status(&self) -> PlayerStatus {
         let s = self.state.lock().unwrap();
         PlayerStatus {
@@ -261,6 +279,38 @@ fn play_starts_the_chosen_song_and_offers_undo() {
     let events = f.events();
     assert_eq!(events[0], QueueEvent::Replaced);
     assert!(matches!(events[1], QueueEvent::NowPlaying { .. }));
+}
+
+#[test]
+fn songs_play_at_album_gain_only_from_an_album_in_album_order() {
+    let mut f = Fixture::new();
+    let folder = QueueSource::Folder { path: "x".into() };
+    f.controller.play(songs(2), 0, folder);
+    assert_eq!(
+        f.player.modes(),
+        [(path(1), GainMode::Track), (path(2), GainMode::Track)]
+    );
+
+    // From an Album: this Song and the one lined up after it play at album gain,
+    // but a Song added with Add to Queue doesn't.
+    f.controller.play(songs(2), 0, album());
+    f.controller.add_to_queue(vec![song(9, "x")]);
+    f.advance();
+    assert_eq!(
+        f.player.modes(),
+        [
+            (path(1), GainMode::Album),
+            (path(2), GainMode::Album),
+            (path(9), GainMode::Track),
+        ]
+    );
+
+    // Shuffled, an Album isn't in album order.
+    f.controller.play(songs(3), 0, album());
+    f.player.modes();
+    f.controller.set_shuffle(true);
+    f.controller.next();
+    assert!(f.player.modes().iter().all(|(_, m)| *m == GainMode::Track));
 }
 
 #[test]

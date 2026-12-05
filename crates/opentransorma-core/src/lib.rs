@@ -9,6 +9,7 @@ pub mod facets;
 pub mod fold;
 pub mod library;
 pub mod loudness;
+pub mod now_playing;
 pub mod playback;
 pub mod playlists;
 pub mod plays;

@@ -11,7 +11,9 @@ import type { Route } from './routes'
 import { RouterProvider } from './router'
 import { routePath, useRouter } from './routes'
 import { LibraryNotice, LibraryPrompt } from './shell/LibraryStatus'
-import { NowPlayingSidebar, PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
+import { NowPlayingSidebar } from './shell/NowPlaying'
+import { QueueToast } from './shell/QueueToast'
+import { PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
 import { useTheme } from './theme'
 import { UpdatePrompt } from './updates/UpdatePrompt'
 import { FilesPage } from './views/FilesPage'
@@ -70,6 +72,7 @@ function Shell() {
         <NowPlayingSidebar player={player} open={rightOpen} />
       </div>
       <PlayerBar player={player} right={{ open: rightOpen, toggle: () => setRightOpen((o) => !o) }} />
+      <QueueToast player={player} />
       <LibraryPrompt status={library.status} onLease={library.answerLease} onDivergence={library.answerDivergence} />
       <UpdatePrompt playing={player.status.state === 'playing'} />
     </div>
