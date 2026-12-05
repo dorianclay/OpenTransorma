@@ -35,6 +35,7 @@ use matching::{Candidate, Verdict};
 
 pub use cloud::{DownloadsForbidden, forbid_downloads_on_this_thread, is_download_refused};
 pub use playlists::{IMPORTED_FOLDER, ImportedPlaylist, PlaylistImportReport, UnresolvedEntry};
+pub(crate) use playlists::{Reimported, keep_mine, read_playlist_file, reimport};
 pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
 pub use refresh::{Refresh, refresh};
 pub use rules::FileKind;
@@ -274,6 +275,8 @@ fn record(
             report.missing += usize::from(changed > 0 && status == "missing");
         }
     }
+    // Songs first seen after the first scan are New in the Housekeeping Crate.
+    crate::housekeeping::note_first_scan(&tx, now)?;
     tx.commit()?;
     Ok(report)
 }
