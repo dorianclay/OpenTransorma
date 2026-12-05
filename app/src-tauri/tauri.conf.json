@@ -37,6 +37,19 @@
       "icons/icon.ico"
     ],
     "category": "Music",
-    "shortDescription": "Organize and listen to your local music library."
+    "shortDescription": "Organize and listen to your local music library.",
+    "createUpdaterArtifacts": true,
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "12.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVBMzk0Q0RBRTQ3MzlFMjAKUldRZ25uUGsya3c1V3F0TzVFanBpODVqRnBkUlVLVlhiNm0vU2tSYnVpUW13SWFFUGNOUHVFQ2wK",
+      "endpoints": [
+        "https://github.com/dorianclay/OpenTransorma/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

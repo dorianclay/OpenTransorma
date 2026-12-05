@@ -9,6 +9,7 @@
 mod schedule;
 mod session;
 mod song_files;
+mod updates;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -585,6 +586,7 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            updates::register(app.handle())?;
             setup(app.handle())
         })
         .invoke_handler(tauri::generate_handler![
