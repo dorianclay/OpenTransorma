@@ -1,11 +1,12 @@
 // Files: the Library's Root Folder as folders, and every Song in the folder shown
 // (subfolders included), straight from the Library Database. Playing a Song
 // replaces the Queue with this list, in the order shown.
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import type { SongRow } from '../api'
 import { breadcrumbs, subfolder, useFolderSongs } from '../folder'
 import type { Library } from '../library'
 import type { Player } from '../player'
+import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
 import { Link } from '../router'
 import { useRouter } from '../routes'
 import { Icon } from '../shell/Icon'
@@ -19,6 +20,7 @@ export function FilesPage({ folder = '', library, player }: { folder?: string; l
   const songs = useFolderSongs(folder, libraryKey)
   const { playFolder } = player
   const onPlay = useCallback((index: number, song: SongRow) => playFolder(folder, index, song), [playFolder, folder])
+  const [adding, setAdding] = useState<{ songs: string[]; at: { x: number; y: number } } | null>(null)
 
   async function chooseRootFolder() {
     if (await library.chooseRootFolder()) navigate({ view: 'files' })
@@ -85,12 +87,14 @@ export function FilesPage({ folder = '', library, player }: { folder?: string; l
           folder={folder}
           currentId={player.nowPlaying?.id ?? null}
           onPlay={onPlay}
+          onRowMenu={(indexes, at) => setAdding({ songs: indexes.flatMap((i) => songs.rowAt(i)?.id ?? []), at })}
         />
       ) : songs.loading ? (
         <p className="empty muted">Loading…</p>
       ) : (
         <p className="empty muted">No audio files in this folder.</p>
       )}
+      {adding && <AddToPlaylistMenu songs={adding.songs} at={adding.at} onClose={() => setAdding(null)} />}
     </section>
   )
 }

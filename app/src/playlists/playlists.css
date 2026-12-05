@@ -1,0 +1,277 @@
+/* Playlists: the sidebar tree, the Playlist page, menus, dialogs and the toast. */
+
+/* ---------- Tree ---------- */
+
+.pl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.pl-actions .button {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.pl-root {
+  min-height: 40px;
+  border-radius: 8px;
+}
+
+.pl-root[data-drop='into'] {
+  outline: 2px dashed var(--accent);
+}
+
+.pl-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pl-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding-right: 2px;
+  border-radius: 8px;
+}
+
+.pl-row:hover {
+  background: var(--chip);
+}
+
+.pl-row[data-drop='into'] {
+  background: var(--chip);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.pl-row[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.pl-name {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.pl-name[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.pl-folder {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pl-caret {
+  width: 10px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.pl-count {
+  flex: none;
+}
+
+.pl-more {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+
+.pl-row:hover .pl-more,
+.pl-row:focus-within .pl-more {
+  opacity: 1;
+}
+
+/* ---------- Playlist page ---------- */
+
+.pl-head {
+  margin-bottom: 12px;
+}
+
+.pl-head .hero-kind {
+  color: var(--muted);
+}
+
+.pl-head .page-title {
+  margin-bottom: 4px;
+}
+
+.pl-buttons,
+.pl-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pl-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.pl-primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+
+/* Song lists: sortable headers, selection and drop places. */
+.sort-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sort-button:hover {
+  color: var(--fg);
+}
+
+.song-table-body .song-row[aria-selected='true'] {
+  background: var(--chip);
+}
+
+.song-table-body .song-row[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+/* ---------- Menus ---------- */
+
+.pl-menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 200px;
+  max-width: 260px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.2);
+}
+
+.pl-menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.pl-menu-item:hover:not(:disabled),
+.pl-menu-item:focus-visible {
+  background: var(--chip);
+  outline: none;
+}
+
+.pl-menu-heading {
+  padding: 4px 10px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pl-menu-filter {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+}
+
+.pl-menu-note {
+  padding: 6px 10px;
+}
+
+/* ---------- Dialogs ---------- */
+
+.pl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 320px;
+}
+
+.pl-field input,
+.pl-field select {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+.pl-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pl-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pl-indent {
+  padding-left: 24px;
+}
+
+/* ---------- Toast ---------- */
+
+.pl-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 8px 8px 16px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+.pl-toast .button {
+  padding: 3px 12px;
+  border-color: transparent;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.pl-toast-close {
+  color: inherit;
+}
