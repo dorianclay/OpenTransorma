@@ -206,3 +206,19 @@ img.hero-art {
   margin: 0;
   padding-left: 18px;
 }
+
+/* ---------- Home with nothing to browse ---------- */
+
+.add-library {
+  max-width: 460px;
+  padding: 32px 0;
+}
+
+.add-library h2 {
+  font-size: 18px;
+  margin: 0 0 6px;
+}
+
+.add-library .button {
+  margin-top: 14px;
+}
