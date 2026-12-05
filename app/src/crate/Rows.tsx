@@ -6,7 +6,6 @@ import type { MouseEvent, ReactNode } from 'react'
 import { open as chooseFile } from '@tauri-apps/plugin-dialog'
 import type { SongRow } from '../api'
 import { parentFolder } from '../folder'
-import { formatDuration } from '../format'
 import { Menu, MenuItem } from '../playlists/Overlays'
 import { openDialog, showToast } from '../playlists/store'
 import { songName } from '../player'
@@ -21,6 +20,7 @@ import type { Item } from './api'
 import { ask } from './ask'
 import { FindDialog, NoteDialog } from './Dialogs'
 import { VARIANT_FIELD, fieldName, plural } from './kinds'
+import { RecordingSuggestion } from './RecordingLinks'
 
 export type Fix = {
   /**
@@ -398,25 +398,8 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
           </ul>
         </>
       )
-    case 'recordingSuggestion': {
-      const [a, b] = [songs.get(d.song), songs.get(d.other)]
-      return (
-        <>
-          <span className="small muted">These look like the same Recording:</span>
-          <ul className="crate-choices">
-            {[
-              [d.song, a],
-              [d.other, b],
-            ].map(([id, s]) => (
-              <li key={id as string}>
-                <SongLabel song={s as SongRow | undefined} id={id as string} />
-                <span className="small muted">{formatDuration((s as SongRow | undefined)?.durationMs ?? null)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )
-    }
+    case 'recordingSuggestion':
+      return <RecordingSuggestion d={d} songs={songs} />
     case 'playlistChanged':
       return (
         <>

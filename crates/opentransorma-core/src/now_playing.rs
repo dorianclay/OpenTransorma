@@ -8,7 +8,7 @@ use lofty::config::ParseOptions;
 use lofty::file::TaggedFileExt;
 use lofty::picture::PictureType;
 use lofty::probe::Probe;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::library::Library;
@@ -45,6 +45,21 @@ pub struct TagField {
     pub values: Vec<String>,
 }
 
+/// The Album a Song belongs to; `None` for Singles & Loose Tracks (or an unknown Song).
+pub fn song_album(conn: &Connection, id: SongId) -> rusqlite::Result<Option<AlbumRef>> {
+    conn.prepare_cached(
+        "SELECT a.title, a.album_artist FROM song s JOIN album a ON a.key = s.album_key
+         WHERE s.id = ?1",
+    )?
+    .query_row([id.0.as_bytes()], |r| {
+        Ok(AlbumRef {
+            title: r.get(0)?,
+            album_artist: r.get(1)?,
+        })
+    })
+    .optional()
+}
+
 /// One Song's details, or `None` if it isn't in the Library.
 pub fn song_details(library: &Library, id: SongId) -> rusqlite::Result<Option<SongDetails>> {
     let Some(song) = songs::song(library, id)? else {
@@ -66,19 +81,7 @@ pub fn song_details(library: &Library, id: SongId) -> rusqlite::Result<Option<So
     let genres = facet("genre", "genre")?;
     let styles = facet("style", "style")?;
 
-    let album = conn
-        .query_row(
-            "SELECT a.title, a.album_artist FROM song s JOIN album a ON a.key = s.album_key
-             WHERE s.id = ?1",
-            [key],
-            |r| {
-                Ok(AlbumRef {
-                    title: r.get(0)?,
-                    album_artist: r.get(1)?,
-                })
-            },
-        )
-        .optional()?;
+    let album = song_album(conn, id)?;
 
     let mut tags: Vec<TagField> = Vec::new();
     let mut stmt =
