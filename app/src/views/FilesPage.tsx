@@ -6,7 +6,7 @@ import type { SongRow } from '../api'
 import { breadcrumbs, subfolder, useFolderSongs } from '../folder'
 import type { Library } from '../library'
 import type { Player } from '../player'
-import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
+import { SongRowMenu } from '../browse/SongList'
 import { Link } from '../router'
 import { useRouter } from '../routes'
 import { Icon } from '../shell/Icon'
@@ -94,7 +94,7 @@ export function FilesPage({ folder = '', library, player }: { folder?: string; l
       ) : (
         <p className="empty muted">No audio files in this folder.</p>
       )}
-      {adding && <AddToPlaylistMenu songs={adding.songs} at={adding.at} onClose={() => setAdding(null)} />}
+      {adding && <SongRowMenu menu={adding} onClose={() => setAdding(null)} />}
     </section>
   )
 }

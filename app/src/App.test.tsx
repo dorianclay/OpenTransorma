@@ -250,7 +250,7 @@ describe('Files', () => {
     expect(screen.getByRole('cell', { name: 'Live/c.ogg' })).toBeInTheDocument()
     // A Song whose Tags aren't read yet shows its file name.
     expect(screen.getAllByRole('cell', { name: /^b\.mp3/ })).toHaveLength(2)
-    expect(screen.getByText('(cloud-only)')).toBeInTheDocument()
+    expect(screen.getByText('Cloud-only')).toHaveClass('badge')
     expect(screen.getAllByRole('cell', { name: '1:00' })).toHaveLength(3)
   })
 

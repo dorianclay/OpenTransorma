@@ -126,28 +126,13 @@ pub fn list_songs(
     limit: usize,
 ) -> rusqlite::Result<Vec<SongRow>> {
     let mut stmt = library.conn().prepare_cached(&format!(
-        "SELECT id, rel_path, title, album, duration_ms, status, is_cloud_only, tags_state,
-                (SELECT value FROM tag WHERE tag.song_id = song.id AND field = 'ARTIST'
-                 ORDER BY ord LIMIT 1)
-         FROM song WHERE {IN_FOLDER}
+        "SELECT {ROW_COLUMNS} FROM song WHERE {IN_FOLDER}
          ORDER BY rel_path, id
          LIMIT ?2 OFFSET ?3"
     ))?;
     let n = |v: usize| i64::try_from(v).unwrap_or(i64::MAX);
-    stmt.query_map(params![prefix(folder), n(limit), n(offset)], |r| {
-        Ok(SongRow {
-            id: song_id(r.get(0)?)?,
-            rel_path: r.get(1)?,
-            title: r.get(2)?,
-            album: r.get(3)?,
-            duration_ms: r.get(4)?,
-            status: r.get(5)?,
-            cloud_only: r.get(6)?,
-            tags_state: r.get(7)?,
-            artist: r.get(8)?,
-        })
-    })?
-    .collect()
+    stmt.query_map(params![prefix(folder), n(limit), n(offset)], row)?
+        .collect()
 }
 
 /// Every Song of `folder` in the order [`list_songs`] lists them, with its first
@@ -171,24 +156,9 @@ pub fn song(library: &Library, id: SongId) -> rusqlite::Result<Option<SongRow>> 
     library
         .conn()
         .query_row(
-            "SELECT id, rel_path, title, album, duration_ms, status, is_cloud_only, tags_state,
-                    (SELECT value FROM tag WHERE tag.song_id = song.id AND field = 'ARTIST'
-                     ORDER BY ord LIMIT 1)
-             FROM song WHERE id = ?1",
+            &format!("SELECT {ROW_COLUMNS} FROM song WHERE id = ?1"),
             [id.0.as_bytes()],
-            |r| {
-                Ok(SongRow {
-                    id: song_id(r.get(0)?)?,
-                    rel_path: r.get(1)?,
-                    title: r.get(2)?,
-                    album: r.get(3)?,
-                    duration_ms: r.get(4)?,
-                    status: r.get(5)?,
-                    cloud_only: r.get(6)?,
-                    tags_state: r.get(7)?,
-                    artist: r.get(8)?,
-                })
-            },
+            row,
         )
         .optional()
 }
@@ -224,7 +194,28 @@ pub fn song_at(library: &Library, rel_path: &str) -> rusqlite::Result<Option<Son
         .optional()
 }
 
-fn song_id(bytes: Vec<u8>) -> rusqlite::Result<SongId> {
+/// The columns [`row`] reads, from the `song` table (named `song`).
+pub(crate) const ROW_COLUMNS: &str = "song.id, song.rel_path, song.title, song.album,
+    song.duration_ms, song.status, song.is_cloud_only, song.tags_state,
+    (SELECT value FROM tag WHERE tag.song_id = song.id AND field = 'ARTIST'
+     ORDER BY ord LIMIT 1)";
+
+/// A [`SongRow`] from a query that selects [`ROW_COLUMNS`] first.
+pub(crate) fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SongRow> {
+    Ok(SongRow {
+        id: song_id(r.get(0)?)?,
+        rel_path: r.get(1)?,
+        title: r.get(2)?,
+        album: r.get(3)?,
+        duration_ms: r.get(4)?,
+        status: r.get(5)?,
+        cloud_only: r.get(6)?,
+        tags_state: r.get(7)?,
+        artist: r.get(8)?,
+    })
+}
+
+pub(crate) fn song_id(bytes: Vec<u8>) -> rusqlite::Result<SongId> {
     Uuid::from_slice(&bytes).map(SongId).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Blob, e.into())
     })
