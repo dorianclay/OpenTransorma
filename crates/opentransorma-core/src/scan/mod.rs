@@ -36,10 +36,20 @@ use matching::{Candidate, Verdict};
 pub use cloud::{DownloadsForbidden, forbid_downloads_on_this_thread, is_download_refused};
 pub use playlists::{IMPORTED_FOLDER, ImportedPlaylist, PlaylistImportReport, UnresolvedEntry};
 pub(crate) use playlists::{Reimported, keep_mine, read_playlist_file, reimport};
+pub(crate) use read_tags::record_written;
 pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
 pub use refresh::{Refresh, refresh};
 pub use rules::FileKind;
 pub use walk::{FileId, FoundFile, Walk, WalkProblem, walk};
+
+/// The audio or playlist file at `rel_path` as the walk would record it now, by `lstat`
+/// alone (nothing is read, so nothing is downloaded); `None` if there is none.
+pub(crate) fn look_at(root: &Path, rel_path: &str) -> std::io::Result<Option<FoundFile>> {
+    Ok(match walk::stat(root, rel_path)? {
+        walk::Stat::File(file) => Some(file),
+        _ => None,
+    })
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {

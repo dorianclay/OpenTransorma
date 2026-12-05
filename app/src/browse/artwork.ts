@@ -64,3 +64,9 @@ export function initials(name: string): string {
     .map((w) => [...w][0].toUpperCase())
     .join('')
 }
+
+/** Forgets these Songs' artwork (their cover was just changed), so it is read again. */
+export function forgetArtwork(ids: string[]) {
+  // Not revoked: a page may still be showing it.
+  for (const id of ids) cache.delete(id)
+}

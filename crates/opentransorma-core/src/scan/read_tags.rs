@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use super::{ScanError, forbid_downloads_on_this_thread, matching};
@@ -407,10 +407,6 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
         ))?;
         let mut deferred = tx.prepare_cached("UPDATE song SET is_cloud_only = 1 WHERE id = ?1")?;
         let mut clear_tags = tx.prepare_cached("DELETE FROM tag WHERE song_id = ?1")?;
-        let mut insert_tag = tx.prepare_cached(
-            "INSERT INTO tag (song_id, field, ord, value, native_multi)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-        )?;
         // Songs whose tag cache changed, to re-derive their Facets and Albums.
         let mut changed_songs = Vec::new();
 
@@ -467,14 +463,7 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
                 keyed.push(job.song_id.clone());
             }
             // Tags win: the cache is replaced, never merged.
-            clear_tags.execute([&job.song_id])?;
-            let mut ords = std::collections::HashMap::<&str, i64>::new();
-            for v in &tags.values {
-                let ord = ords.entry(&v.field).or_default();
-                let native_multi = tags.get(&v.field).nth(1).is_some();
-                insert_tag.execute(params![job.song_id, v.field, *ord, v.value, native_multi])?;
-                *ord += 1;
-            }
+            store_tag_rows(&tx, &job.song_id, tags)?;
             changed_songs.push(job.song_id.clone());
         }
         // Songs keyed only now may be Missing Songs' files under a new name. A Song
@@ -487,6 +476,89 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
     }
     tx.commit()?;
     Ok(())
+}
+
+/// Replaces a Song's tag cache with `tags`.
+fn store_tag_rows(conn: &Connection, song_id: &[u8], tags: &FileTags) -> rusqlite::Result<()> {
+    conn.prepare_cached("DELETE FROM tag WHERE song_id = ?1")?
+        .execute([song_id])?;
+    let mut insert_tag = conn.prepare_cached(
+        "INSERT INTO tag (song_id, field, ord, value, native_multi)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    let mut ords = std::collections::HashMap::<&str, i64>::new();
+    for v in &tags.values {
+        let ord = ords.entry(&v.field).or_default();
+        let native_multi = tags.get(&v.field).nth(1).is_some();
+        insert_tag.execute(params![song_id, v.field, *ord, v.value, native_multi])?;
+        *ord += 1;
+    }
+    Ok(())
+}
+
+/// Records the Tags the tag editor just wrote to a Song's file, inside the caller's
+/// transaction, as reading the file would: the file's new size and modified time (so
+/// the watcher and the next scan find nothing to re-read), its audio properties, the
+/// `song` columns and the tag cache. Then its Facets, Album and search document
+/// ([`crate::facets::derive_songs`]) and its Recording
+/// ([`crate::recordings::regroup_songs`]) are derived again.
+pub(crate) fn record_written(
+    conn: &Connection,
+    root: &Path,
+    song_id: &[u8],
+    rel_path: &str,
+    tags: &FileTags,
+    key: AudioKey,
+) -> rusqlite::Result<()> {
+    match super::walk::stat(root, rel_path) {
+        Ok(super::walk::Stat::File(file)) => {
+            conn.prepare_cached("UPDATE song SET size = ?2, mtime = ?3 WHERE id = ?1")?
+                .execute(params![
+                    song_id,
+                    i64::try_from(file.size).unwrap_or(i64::MAX),
+                    file.mtime_ms
+                ])?;
+        }
+        // Then the watcher or the next scan finds it changed and reads it again.
+        Ok(_) => log::info!("{rel_path} isn't a file after its Tags were written"),
+        Err(e) => log::info!("couldn't look at {rel_path} after writing its Tags: {e}"),
+    }
+    let p = &tags.properties;
+    let f = tags.song_fields();
+    conn.prepare_cached(
+        "UPDATE song SET
+             tags_state = 'read', is_cloud_only = 0,
+             codec = ?2, sample_rate = ?3, bit_depth = ?4, channels = ?5,
+             duration_ms = ?6, id3_version = ?7,
+             title = ?8, album = ?9, album_artist = ?10, year = ?11,
+             track_no = ?12, disc_no = ?13, is_compilation = ?14, isrc = ?15,
+             audio_key = ?16, audio_key_version = ?17
+         WHERE id = ?1",
+    )?
+    .execute(params![
+        song_id,
+        p.codec,
+        p.sample_rate,
+        p.bit_depth,
+        p.channels,
+        p.duration_ms
+            .map(|ms| i64::try_from(ms).unwrap_or(i64::MAX)),
+        p.id3_version,
+        f.title,
+        f.album,
+        f.album_artist,
+        f.year,
+        f.track_no,
+        f.disc_no,
+        f.is_compilation,
+        f.isrc,
+        key.as_bytes().as_slice(),
+        AUDIO_KEY_VERSION,
+    ])?;
+    store_tag_rows(conn, song_id, tags)?;
+    let ids = [song_id.to_vec()];
+    crate::facets::derive_songs(conn, &ids)?;
+    crate::recordings::regroup_songs(conn, &ids)
 }
 
 #[cfg(test)]

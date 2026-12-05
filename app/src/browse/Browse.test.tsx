@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
@@ -258,6 +258,27 @@ describe('Album page', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'First' })).toBeInTheDocument()
     expect(invoke).toHaveBeenCalledWith('song_view', { id: 'a1' })
+  })
+
+  it('follows its Songs to the new Album after an edit renames it', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
+    expect(await screen.findByRole('cell', { name: 'First' })).toBeInTheDocument()
+
+    // The edit renamed the Album: "Ace" is gone, its Songs are on "Ace II".
+    const before = invoke.getMockImplementation()!
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'album_view') return args!.title === 'Ace II' ? { ...ACE, title: 'Ace II' } : null
+      if (cmd === 'song_view') return { ...SONG, details: { ...SONG.details, album: { title: 'Ace II', albumArtist: 'Alpha' } } }
+      return before(cmd, args)
+    })
+    emit('songs-changed', null)
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('album_view', { artist: 'Alpha', title: 'Ace II' }), {
+      timeout: 3000,
+    })
+    expect(await screen.findByRole('cell', { name: 'First' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Ace II' })).toBeInTheDocument()
   })
 })
 

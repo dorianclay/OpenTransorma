@@ -1,12 +1,13 @@
 // A Song table on a Browse page: click plays from that Song through the page's
-// source. The row menu (shared with Files) opens a Song's page or adds Songs to a
-// Playlist.
+// source. The row menu (shared with Files and Search) opens a Song's page, adds Songs
+// to a Playlist or edits their Tags.
 import { useState } from 'react'
 import type { SongRow } from '../api'
 import type { Player } from '../player'
 import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
 import { Menu, MenuItem } from '../playlists/Overlays'
 import { useRouter } from '../routes'
+import { editTags } from '../tags/open'
 import { ROW_HEIGHT, SongTable } from '../views/SongTable'
 
 /** The table header's height, so a list sized to its rows shows them all. */
@@ -32,6 +33,14 @@ export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () =>
         </MenuItem>
       )}
       <MenuItem onSelect={() => setAdding(true)}>Add to Playlist…</MenuItem>
+      <MenuItem
+        onSelect={() => {
+          onClose()
+          editTags(menu.songs)
+        }}
+      >
+        Edit tags…
+      </MenuItem>
     </Menu>
   )
 }

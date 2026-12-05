@@ -15,6 +15,7 @@ mod search;
 mod session;
 mod sleep;
 mod song_files;
+mod tag_editor;
 mod updates;
 
 use std::path::PathBuf;
@@ -689,7 +690,15 @@ pub fn run() {
             housekeeping::crate_never_split,
             housekeeping::crate_variant_songs,
             housekeeping::crate_gap_checklist,
-            housekeeping::crate_set_gap_checklist
+            housekeeping::crate_set_gap_checklist,
+            tag_editor::tags_editor_view,
+            tag_editor::tags_save,
+            tag_editor::tags_last_edit,
+            tag_editor::tags_undo,
+            tag_editor::tags_never_split,
+            tag_editor::tags_set_song_separators,
+            tag_editor::crate_retry_write,
+            tag_editor::crate_pick_spelling
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenTransorma");

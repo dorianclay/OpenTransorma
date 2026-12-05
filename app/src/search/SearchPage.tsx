@@ -7,7 +7,7 @@ import type { SongRow } from '../api'
 import type { Library } from '../library'
 import type { Player } from '../player'
 import { songName } from '../player'
-import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
+import { SongRowMenu } from '../browse/SongList'
 import { Link } from '../router'
 import { ROW_HEIGHT, SongTable } from '../views/SongTable'
 import type { Limits } from './api'
@@ -131,7 +131,7 @@ export function SearchPage({ query, library, player }: { query: string; library:
           )}
         </>
       )}
-      {adding && <AddToPlaylistMenu songs={adding.songs} at={adding.at} onClose={() => setAdding(null)} />}
+      {adding && <SongRowMenu menu={adding} onClose={() => setAdding(null)} />}
     </section>
   )
 }
