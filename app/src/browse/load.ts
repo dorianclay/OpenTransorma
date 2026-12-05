@@ -1,28 +1,12 @@
 // Loading Browse data from the Library: a whole page's data (`useLoad`), or a long
 // list a page at a time as rows scroll into view (`usePaged`). Both read again when
-// Songs change (the `songs-changed` event), at most once a second.
+// Songs change (the `songs-changed` event): at once, then at most once a second.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import * as api from '../api'
+import { useSongsChanged } from '../songsChanged'
+
+export { useSongsChanged }
 
 export const PAGE_SIZE = 200
-const REFRESH_MS = 1000
-
-/** Calls `reload` when Songs change, at most once every REFRESH_MS. */
-export function useSongsChanged(reload: () => void) {
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const stop = api.on('songs-changed', () => {
-      timer ??= setTimeout(() => {
-        timer = null
-        reload()
-      }, REFRESH_MS)
-    })
-    return () => {
-      stop()
-      if (timer) clearTimeout(timer)
-    }
-  }, [reload])
-}
 
 export type Loaded<T> = { data: T | null; loading: boolean; error: string | null }
 

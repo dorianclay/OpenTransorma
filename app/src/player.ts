@@ -3,6 +3,7 @@
 // it from the `queue-event` and `player-event` events.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
+import { useSongsChanged } from './songsChanged'
 import type { PlayerStatus, QueueView, Repeat, SongRow } from './api'
 
 const STOPPED: PlayerStatus = {
@@ -97,6 +98,8 @@ export function usePlayer(): Player {
     ]
     return () => stops.forEach((stop) => stop())
   }, [refresh])
+  // The current Song's row (its title, Artist…) as the Library has it now.
+  useSongsChanged(refresh)
 
   // Apply each change of volume at once, and save it on this device once it settles.
   useEffect(() => {

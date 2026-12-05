@@ -18,7 +18,7 @@ use opentransorma_core::library::Library;
 use opentransorma_core::queue::SongId;
 use opentransorma_core::tag_editor::completions::{self, Completion};
 use opentransorma_core::tag_editor::{
-    self, EditRequest, EditorError, EditorView, SavePlan, SaveSummary, UndoEdit,
+    self, EditRequest, EditorError, EditorView, SavePlan, SaveSummary, SongResult, UndoEdit,
 };
 use opentransorma_core::tags::write::{self, CoverEdit};
 use serde::{Deserialize, Serialize};
@@ -77,6 +77,17 @@ struct SaveProgress {
     total: usize,
 }
 
+/// The `songs-changed` payload after a save: the Songs written, and those whose front
+/// cover changed, so every view showing them reads them again at once and drops their
+/// cached artwork. (Other `songs-changed` events carry nothing: anything may have
+/// changed.)
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SongsChanged {
+    songs: Vec<SongId>,
+    covers: Vec<SongId>,
+}
+
 /// Writes every file of `plan` in turn, recording each on the Library thread. What it
 /// saved becomes the edit Undo puts back, or with `continues` joins it.
 fn run(
@@ -88,9 +99,17 @@ fn run(
     let total = plan.jobs.len();
     let mut summary = SaveSummary::default();
     let mut undo = None::<UndoEdit>;
+    let mut changed = SongsChanged::default();
     let result = (|| {
         for (i, job) in plan.jobs.into_iter().enumerate() {
+            let (song, cover) = (job.song, job.edits_cover());
             let outcome = job.write(plan.allow_downloads);
+            if matches!(outcome.result, SongResult::Saved) {
+                changed.songs.push(song);
+                if cover {
+                    changed.covers.push(song);
+                }
+            }
             let recorded = on_library(library, move |l| {
                 let id = l.id();
                 tag_editor::record(l, &job, outcome).map(|r| (id, r))
@@ -107,7 +126,7 @@ fn run(
         Ok::<_, String>(())
     })();
     if summary.saved > 0 || !summary.failed.is_empty() {
-        let _ = app.emit("songs-changed", ());
+        let _ = app.emit("songs-changed", &changed);
         let _ = app.emit("crate-changed", ());
     }
     let mut last = LAST_EDIT.lock().unwrap_or_else(|e| e.into_inner());
@@ -300,6 +319,22 @@ mod tests {
 
     fn png() -> Vec<u8> {
         std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/32x32.png")).unwrap()
+    }
+
+    #[test]
+    fn a_save_names_the_songs_and_covers_it_changed() {
+        let (a, b) = (SongId(uuid::Uuid::nil()), SongId(uuid::Uuid::max()));
+        let changed = SongsChanged {
+            songs: vec![a, b],
+            covers: vec![b],
+        };
+        assert_eq!(
+            serde_json::to_value(&changed).unwrap(),
+            serde_json::json!({
+                "songs": [a.0.to_string(), b.0.to_string()],
+                "covers": [b.0.to_string()],
+            })
+        );
     }
 
     #[test]

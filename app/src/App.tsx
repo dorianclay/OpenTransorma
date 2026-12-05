@@ -8,6 +8,7 @@ import { PlaylistPage } from './playlists/PlaylistPage'
 import { PlaylistsPage } from './playlists/Panels'
 import { SearchPage } from './search/SearchPage'
 import { usePlayer } from './player'
+import { useCoverChanges } from './browse/artwork'
 import type { Player } from './player'
 import type { Route } from './routes'
 import { RouterProvider } from './router'
@@ -35,6 +36,7 @@ function Shell() {
   const { route } = useRouter()
   const theme = useTheme()
   const player = usePlayer()
+  useCoverChanges()
   const library = useLibrary()
   const [coreVersion, setCoreVersion] = useState<string | null>(null)
   const [leftOpen, setLeftOpen] = usePersistentState('opentransorma.sidebar.left', true, isBoolean)
