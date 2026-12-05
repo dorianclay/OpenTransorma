@@ -3,6 +3,8 @@
 //! The Tauri app in `app/src-tauri` is a thin shell over this crate. Nothing here may
 //! depend on Tauri (see docs/adr/0001-rust-core-tauri-react.md).
 
+pub mod app_data;
+pub mod library;
 pub mod playback;
 pub mod scan;
 
