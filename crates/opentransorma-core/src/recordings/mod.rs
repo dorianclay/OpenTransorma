@@ -20,7 +20,9 @@
 //!
 //! **Suggestions:** Songs in different Recordings whose folded Title and set of folded
 //! Artists are the same, and whose durations are within [`DURATION_TOLERANCE_MS`], are
-//! offered in the Housekeeping Crate ([`suggestions`]). Accepting one is [`link`];
+//! offered in the Housekeeping Crate ([`suggestions`]). Trailing remaster and
+//! "Album Version" labels don't count when comparing Titles (see `title.rs` for the
+//! rule), so "Song (Remastered 2011)" is offered with "Song". Accepting one is [`link`];
 //! rejecting it is [`unlink`], which also stops it being offered again. A remix or an
 //! edit is a different Recording: its Title differs ("(Extended Mix)", "(Radio Edit)"),
 //! or, if it was tagged with the same Title, its duration does.
@@ -30,6 +32,7 @@
 //! [`regroup_all`].
 
 mod group;
+mod title;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -38,10 +41,10 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::app_data::now_ms;
-use crate::fold::fold;
 use crate::library::{Library, LibraryError};
 use crate::queue::SongId;
 use group::Groups;
+use title::suggestion_title_key;
 
 /// How far apart two Songs' durations may be for them to be suggested as one Recording.
 /// Remasters and compilation copies differ by a second or two; edits by much more.
@@ -210,7 +213,7 @@ fn suggestions_in(conn: &Connection) -> rusqlite::Result<Vec<LinkSuggestion>> {
         }
     }
 
-    // Songs by folded Title and Artists.
+    // Songs by Title key (folded, without remaster labels) and folded Artists.
     struct Candidate {
         id: Vec<u8>,
         recording: i64,
@@ -231,7 +234,7 @@ fn suggestions_in(conn: &Connection) -> rusqlite::Result<Vec<LinkSuggestion>> {
                 continue;
             };
             let title: String = r.get(1)?;
-            let title_key = fold(&title);
+            let title_key = suggestion_title_key(&title);
             if title_key.is_empty() {
                 continue;
             }
