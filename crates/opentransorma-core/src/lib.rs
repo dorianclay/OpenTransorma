@@ -14,6 +14,7 @@ pub mod plays;
 pub mod queue;
 pub mod recordings;
 pub mod scan;
+pub mod search;
 pub mod tags;
 
 /// The core crate's version.

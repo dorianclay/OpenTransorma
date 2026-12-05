@@ -24,7 +24,8 @@
 //!
 //! Derivation runs for each batch of Songs whose Tags were just read
 //! ([`derive_songs`], called by the tag readers) and for the whole Library when
-//! Separators, Split Exceptions or Facet fields change ([`rederive_all`]).
+//! Separators, Split Exceptions or Facet fields change ([`rederive_all`]). Both bring
+//! the search index ([`crate::search`]) up to date for the same Songs.
 //!
 //! Split Exceptions apply to every multi-value field, whichever field they were added
 //! from: a name kept whole as an Artist is kept whole as an Album Artist too.
@@ -370,7 +371,8 @@ pub(crate) fn derive_songs(conn: &Connection, song_ids: &[Vec<u8>]) -> rusqlite:
         touched.albums.extend(old_key);
         touched.albums.extend(new_key);
     }
-    refresh_entities(conn, Some(&touched))
+    refresh_entities(conn, Some(&touched))?;
+    crate::search::index_songs(conn, song_ids)
 }
 
 /// Deletes Songs and refreshes the Artists, Genres, Styles and Albums they were part of,
@@ -484,7 +486,8 @@ pub(crate) fn rederive_all_in(conn: &Connection) -> rusqlite::Result<()> {
             set_album_key(conn, &id, new_key.as_deref())?;
         }
     }
-    refresh_entities(conn, None)
+    refresh_entities(conn, None)?;
+    crate::search::rebuild(conn)
 }
 
 /// `(field, value, native_multi)` from `tag`.
