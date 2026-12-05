@@ -10,6 +10,7 @@ import { forgetArtwork, useArtwork } from '../browse/artwork'
 import { Prompt } from '../playlists/Overlays'
 import { showToast } from '../playlists/store'
 import * as tags from './api'
+import { CompletingInput } from './Completions'
 import type { CoverInput, EditorField, EditorView, Keep, SaveSummary, SongReport } from './api'
 import { ALBUM_FIELDS, LABELS, NO_EDITS, changesFor, fieldName, shownValues, withValue, withoutValue } from './edits'
 import type { Edits, FieldEdit } from './edits'
@@ -323,7 +324,7 @@ function Fields({
           <div className="te-grid">
             {extended.map((f) => row(f, renamed.get(f.field) ?? f.field))}
             {added.map((name) =>
-              row({ field: name, common: false, multi: false, values: [], raw: [], allValues: [] }),
+              row({ field: name, common: false, multi: false, values: [], raw: [], allValues: [], completes: false }),
             )}
           </div>
           <AddField onAdd={(name, value) => setField(name, { kind: 'set', values: [value] })} />
@@ -376,16 +377,17 @@ function FieldRow({
     )
   } else {
     const shown = shownValues(info, edit)
+    const setText = (text: string) =>
+      // Emptying a ‹keep› field leaves it alone again.
+      onChange(info.values === null && !text ? null : { kind: 'set', values: text ? [text] : [] })
     control = (
-      <input
+      <CompletingInput
         id={id}
+        field={info.completes ? info.field : null}
         value={shown?.join('; ') ?? ''}
         placeholder={shown === null ? '‹keep›' : ''}
-        onChange={(e) => {
-          const text = e.target.value
-          // Emptying a ‹keep› field leaves it alone again.
-          onChange(info.values === null && !text ? null : { kind: 'set', values: text ? [text] : [] })
-        }}
+        onChange={setText}
+        onAccept={setText}
       />
     )
   }
@@ -431,8 +433,8 @@ function ChipsField({
     else if (delta.add.includes(value)) onChange({ ...delta, add: delta.add.filter((v) => v !== value) })
     else onChange({ ...delta, remove: [...delta.remove, value] })
   }
-  function add() {
-    const value = text.trim()
+  function add(taken?: string) {
+    const value = (taken ?? text).trim()
     setText('')
     if (!value) return
     if (!mixed) onChange({ kind: 'set', values: withValue(chips, value) })
@@ -461,15 +463,18 @@ function ChipsField({
           </button>
         </span>
       ))}
-      <input
+      <CompletingInput
         id={id}
+        field={info.completes ? info.field : null}
         className="te-chip-input"
         value={text}
         aria-label={mixed ? `Add a value to every Song's ${label}` : `Add a value to ${label}`}
         placeholder={mixed ? 'Add to all…' : 'Add…'}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
+        onAccept={add}
+        exclude={chips}
         onKeyDown={onKeyDown}
-        onBlur={add}
+        onBlur={() => add()}
       />
     </div>
   )

@@ -695,6 +695,7 @@ pub fn run() {
             housekeeping::crate_gap_checklist,
             housekeeping::crate_set_gap_checklist,
             tag_editor::tags_editor_view,
+            tag_editor::tags_completions,
             tag_editor::tags_save,
             tag_editor::tags_last_edit,
             tag_editor::tags_undo,

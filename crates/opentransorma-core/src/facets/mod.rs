@@ -763,7 +763,7 @@ fn overrides(conn: &Connection, song_id: &[u8]) -> rusqlite::Result<Overrides> {
     Ok(overrides)
 }
 
-fn facet_field_in(conn: &Connection, facet: Facet) -> rusqlite::Result<String> {
+pub(crate) fn facet_field_in(conn: &Connection, facet: Facet) -> rusqlite::Result<String> {
     let field: Option<String> = conn
         .query_row(
             "SELECT value FROM library_setting WHERE key = ?1",
