@@ -411,6 +411,8 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
             "INSERT INTO tag (song_id, field, ord, value, native_multi)
              VALUES (?1, ?2, ?3, ?4, ?5)",
         )?;
+        // Songs whose tag cache changed, to re-derive their Facets and Albums.
+        let mut changed_songs = Vec::new();
 
         let mut keyed = Vec::new();
         for (job, outcome) in results {
@@ -423,6 +425,7 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
                 Outcome::Unimportable { tags: None, .. } => {
                     if unimportable.execute(same_file)? > 0 {
                         clear_tags.execute([&job.song_id])?;
+                        changed_songs.push(job.song_id.clone());
                     }
                     continue;
                 }
@@ -472,9 +475,14 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
                 insert_tag.execute(params![job.song_id, v.field, *ord, v.value, native_multi])?;
                 *ord += 1;
             }
+            changed_songs.push(job.song_id.clone());
         }
-        // Songs keyed only now may be Missing Songs' files under a new name.
-        matching::relink_by_audio_key(&tx, &keyed)?;
+        // Songs keyed only now may be Missing Songs' files under a new name. A Song
+        // folded into the Missing one is gone; the one it was folded into now has its
+        // Tags, so its Facets and Album are derived too.
+        let relinked = matching::relink_by_audio_key(&tx, &keyed)?;
+        changed_songs.extend(relinked);
+        crate::facets::derive_songs(&tx, &changed_songs)?;
     }
     tx.commit()?;
     Ok(())

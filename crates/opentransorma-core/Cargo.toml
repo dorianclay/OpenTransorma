@@ -21,6 +21,7 @@ serde_json = "1.0.154"
 symphonia = { version = "0.6.1", features = ["all"] }
 symphonia-adapter-libopus = "0.3.0"
 thiserror = "2.0.21"
+unicode-normalization = "0.1.26"
 uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 

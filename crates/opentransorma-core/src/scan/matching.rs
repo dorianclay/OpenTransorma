@@ -165,9 +165,9 @@ fn settle(verdicts: &mut [Verdict], candidates: usize) -> Vec<bool> {
 pub(super) fn relink_by_audio_key(
     tx: &Transaction<'_>,
     song_ids: &[Vec<u8>],
-) -> rusqlite::Result<usize> {
+) -> rusqlite::Result<Vec<Vec<u8>>> {
     if song_ids.is_empty() {
-        return Ok(0);
+        return Ok(Vec::new());
     }
     let mut fresh = tx.prepare_cached(
         "SELECT audio_key, first_seen_at, root_folder_id FROM song p
@@ -185,7 +185,7 @@ pub(super) fn relink_by_audio_key(
            AND audio_key = ?1 AND audio_key_version = ?2 AND last_seen_at <= ?4
          LIMIT 2",
     )?;
-    let mut folded = 0;
+    let mut folded = Vec::new();
     for new in song_ids {
         let row: Option<(Vec<u8>, i64, i64)> = fresh
             .query_row(params![new, AUDIO_KEY_VERSION], |r| {
@@ -208,7 +208,7 @@ pub(super) fn relink_by_audio_key(
             continue;
         };
         fold(tx, new, old)?;
-        folded += 1;
+        folded.push(old.clone());
     }
     Ok(folded)
 }
