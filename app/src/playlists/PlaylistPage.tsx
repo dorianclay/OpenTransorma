@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as api from '../api'
 import type { SongRow } from '../api'
+import { QueueMenuItems } from '../browse/SongList'
 import type { Player } from '../player'
 import { useRouter } from '../routes'
 import { editTags } from '../tags/open'
@@ -205,6 +206,10 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
           />
         ) : (
           <Menu at={menu.at} label="Songs" onClose={() => setMenu(null)}>
+            <QueueMenuItems
+              songs={menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? [])}
+              onClose={() => setMenu(null)}
+            />
             <MenuItem onSelect={() => setMenu({ ...menu, adding: true })}>Add to Playlist…</MenuItem>
             <MenuItem
               onSelect={() => {
