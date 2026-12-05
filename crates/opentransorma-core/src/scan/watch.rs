@@ -278,6 +278,12 @@ mod tests {
             let left = deadline.saturating_duration_since(Instant::now());
             match rx.recv_timeout(left).expect("no event within 10 s") {
                 Change::Paths(paths) if paths.contains(&file) => break,
+                // inotify (Linux) watches a new folder only once it has seen it created,
+                // so a file written into it at once may go unreported; the new folder is
+                // reported, and a refresh scans fully for a folder with no Songs yet.
+                Change::Paths(paths) if paths.contains(&file.parent().unwrap().to_owned()) => {
+                    break;
+                }
                 Change::Rescan => break,
                 Change::Paths(_) => {}
             }
