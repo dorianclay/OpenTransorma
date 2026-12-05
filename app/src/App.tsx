@@ -1,134 +1,112 @@
 import { useEffect, useState } from 'react'
-import { open } from '@tauri-apps/plugin-dialog'
 import * as api from './api'
-import type { PlayerStatus, SongEntry } from './api'
+import { useFolderListing } from './folder'
+import type { FolderListing } from './folder'
+import { usePersistentState } from './persist'
+import { usePlayer } from './player'
+import type { Player } from './player'
+import type { Route } from './routes'
+import { RouterProvider } from './router'
+import { routePath, useRouter } from './routes'
+import { NowPlayingSidebar, PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
+import { useTheme } from './theme'
+import { FilesPage } from './views/FilesPage'
+import {
+  AlbumPage,
+  ArtistPage,
+  BrowsePage,
+  CratePage,
+  FacetPage,
+  HomePage,
+  PlaylistPage,
+  SearchPage,
+  SongPage,
+} from './views/Pages'
 
-const STOPPED: PlayerStatus = {
-  state: 'stopped',
-  path: null,
-  positionMs: 0,
-  durationMs: null,
-  volume: 1,
-  outputDevice: null,
-}
+const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
 
 export default function App() {
+  return (
+    <RouterProvider>
+      <Shell />
+    </RouterProvider>
+  )
+}
+
+function Shell() {
+  const { route } = useRouter()
+  const theme = useTheme()
+  const player = usePlayer()
+  const listing = useFolderListing()
   const [coreVersion, setCoreVersion] = useState<string | null>(null)
-  const [folder, setFolder] = useState<string | null>(null)
-  const [songs, setSongs] = useState<SongEntry[]>([])
-  const [scanning, setScanning] = useState(false)
-  const [status, setStatus] = useState<PlayerStatus>(STOPPED)
-  const [error, setError] = useState<string | null>(null)
+  const [leftOpen, setLeftOpen] = usePersistentState('opentransorma.sidebar.left', true, isBoolean)
+  const [rightOpen, setRightOpen] = usePersistentState('opentransorma.sidebar.right', true, isBoolean)
 
   useEffect(() => {
     api.coreVersion().then(setCoreVersion, () => setCoreVersion(null))
   }, [])
 
-  // Notice when a song finishes on its own.
-  useEffect(() => {
-    if (status.state !== 'playing') return
-    const timer = setInterval(() => {
-      api.playerStatus().then(setStatus, () => {})
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [status.state])
-
-  async function chooseFolder() {
-    const picked = await open({ directory: true, multiple: false })
-    if (typeof picked !== 'string') return
-    setFolder(picked)
-    setError(null)
-    setScanning(true)
-    try {
-      setSongs(await api.listSongs(picked))
-    } catch (e) {
-      setSongs([])
-      setError(String(e))
-    } finally {
-      setScanning(false)
-    }
-  }
-
-  async function playSong(song: SongEntry) {
-    setError(null)
-    try {
-      setStatus(await api.play(song.path))
-    } catch (e) {
-      setError(`Couldn't play ${song.title}: ${e}`)
-    }
-  }
-
-  async function togglePause() {
-    setStatus(await (status.state === 'paused' ? api.resume() : api.pause()))
-  }
-
-  const nowPlaying = songs.find((s) => s.path === status.path)
-
   return (
-    <main className="app">
-      <header className="toolbar">
-        <h1>OpenTransorma</h1>
-        <button type="button" onClick={chooseFolder}>
-          Choose folder…
-        </button>
-        <span className="muted folder">{folder ?? 'No folder chosen'}</span>
-      </header>
-
-      <section className="transport" aria-label="Now playing">
-        <span className="now-playing">
-          {nowPlaying
-            ? `${nowPlaying.title}${nowPlaying.artist ? ` · ${nowPlaying.artist}` : ''}`
-            : 'Nothing playing'}
-        </span>
-        <button type="button" onClick={togglePause} disabled={status.state === 'stopped'}>
-          {status.state === 'paused' ? 'Resume' : 'Pause'}
-        </button>
-      </section>
-
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-
-      <section className="songs">
-        {scanning ? (
-          <p className="muted">Scanning…</p>
-        ) : songs.length > 0 ? (
-          <table>
-            <thead>
-              <tr>
-                <th>Title</th>
-                <th>Artist</th>
-              </tr>
-            </thead>
-            <tbody>
-              {songs.map((song) => (
-                <tr
-                  key={song.path}
-                  className={song.path === status.path ? 'current' : undefined}
-                  onClick={() => playSong(song)}
-                  title={song.path}
-                >
-                  <td>
-                    {song.title}
-                    {song.cloudOnly && <span className="muted"> (cloud-only)</span>}
-                  </td>
-                  <td>{song.artist ?? ''}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : folder ? (
-          <p className="muted">No audio files in this folder.</p>
-        ) : (
-          <p className="muted">Choose a folder to list its songs.</p>
-        )}
-      </section>
-
-      <footer className="muted">
-        {coreVersion ? `core ${coreVersion}` : 'core not connected'}
-      </footer>
-    </main>
+    <div className="shell">
+      <TopBar left={{ open: leftOpen, toggle: () => setLeftOpen((o) => !o) }} theme={theme} />
+      <div className="middle">
+        <PlaylistsSidebar open={leftOpen} />
+        <main className="main">
+          <Tabs />
+          {player.error && (
+            <p role="alert" className="error">
+              {player.error}
+            </p>
+          )}
+          {/* Keyed by route so each page starts scrolled to the top. */}
+          <div className={route.view === 'files' ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
+            <View route={route} player={player} listing={listing} coreVersion={coreVersion} />
+          </div>
+        </main>
+        <NowPlayingSidebar player={player} open={rightOpen} />
+      </div>
+      <PlayerBar player={player} right={{ open: rightOpen, toggle: () => setRightOpen((o) => !o) }} />
+    </div>
   )
+}
+
+function View({
+  route,
+  player,
+  listing,
+  coreVersion,
+}: {
+  route: Route
+  player: Player
+  listing: FolderListing
+  coreVersion: string | null
+}) {
+  switch (route.view) {
+    case 'home':
+      return <HomePage coreVersion={coreVersion} />
+    case 'artists':
+    case 'albums':
+    case 'genres':
+    case 'styles':
+    case 'playlists':
+      return <BrowsePage view={route.view} />
+    case 'files':
+      return <FilesPage folder={route.folder} listing={listing} player={player} />
+    case 'crate':
+      return <CratePage />
+    case 'artist':
+      return <ArtistPage name={route.name} />
+    case 'album':
+      return <AlbumPage artist={route.artist} title={route.title} />
+    case 'genre':
+      return <FacetPage kind="Genre" name={route.name} />
+    case 'style':
+      return <FacetPage kind="Style" name={route.name} />
+    case 'song':
+      return <SongPage id={route.id} />
+    case 'playlist':
+      return <PlaylistPage id={route.id} />
+    case 'search':
+      return <SearchPage query={route.query} />
+  }
 }
