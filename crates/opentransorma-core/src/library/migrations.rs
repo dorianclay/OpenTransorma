@@ -10,6 +10,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migration_plays.sql"),
     RECORDINGS_MIGRATION,
     SEARCH_MIGRATION,
+    HOUSEKEEPING_MIGRATION,
 ];
 
 /// Adds what Recording grouping needs. A Library migrated across it already has Tags,
@@ -19,6 +20,10 @@ const RECORDINGS_MIGRATION: &str = include_str!("migration_recordings.sql");
 /// The migration that adds the search index. A Library migrated across it gets its
 /// index built right away. Found by content, so it needs no renumbering.
 const SEARCH_MIGRATION: &str = include_str!("migration_search.sql");
+
+/// What the Housekeeping Crate needs: when the first scan ran, for "New". Found by
+/// content, like [`SEARCH_MIGRATION`].
+const HOUSEKEEPING_MIGRATION: &str = include_str!("migration_housekeeping.sql");
 
 /// The version `migration_facets.sql` brings the schema to. A Library migrated across
 /// it already has Tags, so its Facets and Albums are derived right away.
@@ -183,6 +188,38 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    #[test]
+    fn a_scanned_library_keeps_its_first_scan_time_when_migrated() {
+        let before = MIGRATIONS
+            .iter()
+            .position(|m| *m == HOUSEKEEPING_MIGRATION)
+            .unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..before] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as u32)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO root_folder (id, label) VALUES (1, 'Music');
+             INSERT INTO song (id, root_folder_id, rel_path, first_seen_at, last_seen_at)
+                 VALUES (x'00000000000000000000000000000001', 1, 'a.mp3', 500, 500),
+                        (x'00000000000000000000000000000002', 1, 'b.mp3', 900, 900);",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let first: String = conn
+            .query_row(
+                "SELECT value FROM library_setting WHERE key = 'crate.first_scan_at'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(first, "500");
     }
 
     #[test]

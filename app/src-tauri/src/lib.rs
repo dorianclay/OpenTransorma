@@ -6,6 +6,7 @@
 //!   back to it, and its own events are forwarded to the UI as `queue-event`.
 //! - Quitting saves the Queue, then publishes the Library and releases its lease.
 
+mod housekeeping;
 mod now_playing;
 mod playlists;
 mod schedule;
@@ -658,7 +659,25 @@ pub fn run() {
             playlists::playlist_from_queue,
             playlists::playlist_export,
             playlists::playlist_export_folder,
-            playlists::playlist_export_folder_combined
+            playlists::playlist_export_folder_combined,
+            housekeeping::crate_overview,
+            housekeeping::crate_items,
+            housekeeping::crate_dismiss,
+            housekeeping::crate_undismiss,
+            housekeeping::crate_mark_reviewed,
+            housekeeping::crate_relink,
+            housekeeping::crate_swap_in,
+            housekeeping::crate_remove,
+            housekeeping::crate_pick_match,
+            housekeeping::crate_accept_link,
+            housekeeping::crate_reject_link,
+            housekeeping::crate_reimport_playlist,
+            housekeeping::crate_keep_my_playlist,
+            housekeeping::crate_split_on,
+            housekeeping::crate_never_split,
+            housekeeping::crate_variant_songs,
+            housekeeping::crate_gap_checklist,
+            housekeeping::crate_set_gap_checklist
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenTransorma");

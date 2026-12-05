@@ -19,6 +19,7 @@
 //! flagged as changed without being read.
 
 mod parse;
+mod reimport;
 mod resolve;
 
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ use uuid::Uuid;
 
 use super::{FileKind, ScanError, Walk, WalkProblem, forbid_downloads_on_this_thread};
 use crate::library::Library;
+pub(crate) use reimport::{Reimported, keep_mine, read_playlist_file, reimport};
 use resolve::{Context, SongIndex};
 
 /// The top-level Playlist folder imported playlists land in.
