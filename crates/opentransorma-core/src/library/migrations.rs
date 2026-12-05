@@ -7,7 +7,12 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v1.sql"),
     include_str!("migration_facets.sql"),
     include_str!("migration_playlist_import.sql"),
+    include_str!("migration_plays.sql"),
 ];
+
+/// The version `migration_facets.sql` brings the schema to. A Library migrated across
+/// it already has Tags, so its Facets and Albums are derived right away.
+const FACETS_VERSION: u32 = 2;
 
 /// The schema version this build of the app writes.
 pub const LATEST_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -38,6 +43,9 @@ pub fn migrate(conn: &mut Connection) -> Result<(), MigrationError> {
         let to = from as u32 + 1;
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
+        if to == FACETS_VERSION && found > 0 {
+            crate::facets::rederive_all_in(&tx)?;
+        }
         tx.pragma_update(None, "user_version", to)?;
         // `meta` mirrors the version so it is visible without PRAGMAs; it may be empty
         // until the Library's identity is written.
@@ -50,6 +58,38 @@ pub fn migrate(conn: &mut Connection) -> Result<(), MigrationError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_library_with_tags_gets_its_facets_when_migrated() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO root_folder (id, label) VALUES (1, 'Music');
+             INSERT INTO song (id, root_folder_id, rel_path, first_seen_at, last_seen_at,
+                               tags_state, album)
+                 VALUES (x'00000000000000000000000000000001', 1, 'a.mp3', 0, 0, 'read',
+                         'Album of the Year');
+             INSERT INTO tag (song_id, field, ord, value)
+                 VALUES (x'00000000000000000000000000000001', 'ARTIST', 0, 'A, B');",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let artists: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM song_facet WHERE facet = 'artist'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(artists, 2);
+        let album_key: Option<String> = conn
+            .query_row("SELECT album_key FROM song", [], |r| r.get(0))
+            .unwrap();
+        assert!(album_key.is_some());
+    }
 
     fn table_names(conn: &Connection) -> Vec<String> {
         let mut stmt = conn
@@ -95,6 +135,7 @@ mod tests {
             "unresolved_match",
             "playlist_import",
             "playlist_import_unresolved",
+            "play_event_file",
         ] {
             assert!(
                 tables.iter().any(|t| t == expected),

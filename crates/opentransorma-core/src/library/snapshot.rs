@@ -178,6 +178,8 @@ impl Library {
             copy_snapshot(path, &incoming)?;
             self.replace_working_copy(&incoming)?;
         }
+        // Plays from the side not kept are still in the event files.
+        self.fold_plays_logged();
         self.publish_unchecked(Some(newest + 1))
     }
 

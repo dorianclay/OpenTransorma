@@ -2565,6 +2565,7 @@ dependencies = [
 name = "opentransorma-core"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "cpal",
  "ebur128",
  "libc",

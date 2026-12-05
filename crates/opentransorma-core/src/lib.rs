@@ -10,6 +10,7 @@ pub mod fold;
 pub mod library;
 pub mod loudness;
 pub mod playback;
+pub mod plays;
 pub mod queue;
 pub mod scan;
 pub mod tags;
