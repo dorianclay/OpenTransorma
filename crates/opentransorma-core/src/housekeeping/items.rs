@@ -509,7 +509,7 @@ fn tag_gaps(conn: &Connection, checklist: &[String]) -> rusqlite::Result<Vec<Fou
 /// untagged file: the whole file name, or its name without the extension when that
 /// starts with a track number ("01 Track", "3. Intro"). A Title that is merely the same
 /// as a file named after it ("Hello" in `Hello.mp3`) is a real Title.
-pub(super) fn title_is_only_the_file_name(title: Option<&str>, rel_path: &str) -> bool {
+pub(crate) fn title_is_only_the_file_name(title: Option<&str>, rel_path: &str) -> bool {
     let Some(title) = title.map(str::trim).filter(|t| !t.is_empty()) else {
         return true;
     };

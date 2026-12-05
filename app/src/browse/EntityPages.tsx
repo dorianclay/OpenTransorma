@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { formatDuration } from '../format'
 import type { Player } from '../player'
 import { Link } from '../router'
+import { useLookUp } from '../lookup/lookUp'
 import { useRouter } from '../routes'
 import { editAlbum } from '../tags/open'
 import * as browse from './api'
@@ -108,6 +109,7 @@ export function AlbumPage({ artist, title, player }: { artist: string; title: st
   const load = useCallback(() => browse.albumView(artist, title), [artist, title])
   const { data: album, loading, error } = useLoad(load)
   const { navigate } = useRouter()
+  const lookUp = useLookUp()
   // After an edit renames the Album or its Album Artist, follow its Songs to the new
   // Album instead of showing an empty page.
   const shown = useRef<string | null>(null)
@@ -154,6 +156,15 @@ export function AlbumPage({ artist, title, player }: { artist: string; title: st
         <PlayButtons source={source} what={album.title} disabled={songs.length === 0} />
         <button type="button" className="button" disabled={songs.length === 0} onClick={() => editAlbum(songs.map((s) => s.id))}>
           Edit album
+        </button>
+        <button
+          type="button"
+          className="button"
+          disabled={songs.length === 0}
+          title="Look up this Album's missing Tags and cover online"
+          onClick={() => lookUp(songs.map((s) => s.id))}
+        >
+          Look up online…
         </button>
       </Hero>
       <SongList

@@ -20,6 +20,7 @@ export type Route =
   | { view: 'song'; id: string }
   | { view: 'playlist'; id: string }
   | { view: 'search'; query: string }
+  | { view: 'settings' }
 
 export const HOME: Route = { view: 'home' }
 

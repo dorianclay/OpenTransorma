@@ -7,6 +7,7 @@ import { usePersistentState } from './persist'
 import { PlaylistPage } from './playlists/PlaylistPage'
 import { PlaylistsPage } from './playlists/Panels'
 import { SearchPage } from './search/SearchPage'
+import { SettingsPage } from './settings/SettingsPage'
 import { usePlayer } from './player'
 import { useCoverChanges } from './browse/artwork'
 import type { Player } from './player'
@@ -113,5 +114,7 @@ function View({
       return <PlaylistPage id={route.id} player={player} />
     case 'search':
       return <SearchPage query={route.query} library={library} player={player} />
+    case 'settings':
+      return <SettingsPage />
   }
 }
