@@ -21,6 +21,7 @@ import { ask } from './ask'
 import { FindDialog, NoteDialog } from './Dialogs'
 import { VARIANT_FIELD, fieldName, plural } from './kinds'
 import { RecordingSuggestion } from './RecordingLinks'
+import { UnimportableReason } from './UnimportableReason'
 
 export type Fix = {
   /**
@@ -192,6 +193,14 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
           </>
         )
       break
+    case 'unimportable':
+      actions = (
+        <>
+          <ShowInFiles relPath={songs.get(d.song)?.relPath} />
+          {dismiss}
+        </>
+      )
+      break
     case 'missing':
       actions = <MissingFixes item={item} song={d.song} copies={d.copies} songs={songs} fix={fix} dismiss={dismiss} />
       break
@@ -357,9 +366,13 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
         <>
           <SongLabel song={songs.get(d.song)} id={d.song} />
           {item.kind === 'loose_track' && <span className="small muted">Loose track: add an Album?</span>}
-          {item.kind === 'unimportable' && (
-            <span className="small muted">Can't be played or read: protected (DRM), unsupported or damaged.</span>
-          )}
+        </>
+      )
+    case 'unimportable':
+      return (
+        <>
+          <SongLabel song={songs.get(d.song)} id={d.song} />
+          <UnimportableReason cause={d.cause} detail={d.detail} />
         </>
       )
     case 'missing':

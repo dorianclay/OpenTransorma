@@ -203,7 +203,7 @@ pub fn record_download(
         },
         Outcome::Read(..) => DownloadResult::Read,
         Outcome::Unimportable { reason, .. } => DownloadResult::Unimportable {
-            reason: reason.clone(),
+            reason: reason.detail.clone(),
         },
     };
     read_tags::record(library, &[(job.job.clone(), outcome.0)])?;

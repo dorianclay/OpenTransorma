@@ -270,7 +270,7 @@ fn fold_into(conn: &Connection, from: &[u8], into: &[u8]) -> rusqlite::Result<()
     const COLUMNS: &str = "rel_path, status, size, mtime, audio_key, audio_key_version,
         is_cloud_only, tags_state, last_seen_at, codec, sample_rate, bit_depth, channels,
         duration_ms, id3_version, loudness_lufs, true_peak, title, album, album_artist,
-        year, track_no, disc_no, is_compilation, isrc";
+        year, track_no, disc_no, is_compilation, isrc, unimportable_cause, unimportable_detail";
     conn.execute(
         &format!(
             "UPDATE song SET ({COLUMNS}) = (SELECT {COLUMNS} FROM song WHERE id = ?1) WHERE id = ?2"

@@ -216,8 +216,43 @@ fn undecodable_files_become_unimportable() {
         Some("unimportable")
     );
     assert_eq!(f.song("fine.ogg", "status").as_deref(), Some("present"));
+    assert_eq!(
+        f.song("broken.mp3", "unimportable_cause").as_deref(),
+        Some("not_audio")
+    );
+    assert_eq!(
+        f.song("broken.mp3", "unimportable_detail").as_deref(),
+        Some("not a recognised audio file")
+    );
+    assert_eq!(
+        f.song("fine.ogg", "unimportable_cause IS NULL").as_deref(),
+        Some("1")
+    );
     // Not retried until the file changes.
     assert_eq!(read_tags(&f.library, |_| {}).unwrap().total, 0);
+}
+
+#[test]
+fn an_mp3_lofty_refuses_but_the_player_plays_is_imported_with_its_tags() {
+    let mut f = fixture();
+    crate::tags::lenient_fixture(&f.music, "album/01.mp3");
+    f.scan();
+
+    let progress = read_tags(&f.library, |_| {}).unwrap();
+
+    assert_eq!(progress.read, 1);
+    assert_eq!(progress.unimportable, 0);
+    let path = "album/01.mp3";
+    assert_eq!(f.song(path, "status").as_deref(), Some("present"));
+    assert_eq!(f.song(path, "title").as_deref(), Some("A Title"));
+    assert_eq!(f.song(path, "codec").as_deref(), Some("MP3"));
+    assert!(f.song(path, "duration_ms").is_some());
+    assert_eq!(f.song(path, "audio_key IS NOT NULL").as_deref(), Some("1"));
+    assert_eq!(
+        f.song(path, "unimportable_cause IS NULL").as_deref(),
+        Some("1")
+    );
+    assert_eq!(tag(&f.tags(path), "ARTIST"), ["An Artist"]);
 }
 
 /// Tags read fine but the audio doesn't decode (e.g. an unsupported codec).
@@ -230,7 +265,10 @@ impl FileReader for TagsButNoAudio {
 
     fn read(&self, path: &Path) -> Outcome {
         Outcome::Unimportable {
-            reason: "unsupported codec".into(),
+            reason: crate::tags::Unimportable::new(
+                crate::tags::UnimportableCause::Unsupported,
+                "unsupported codec",
+            ),
             tags: Some(Box::new(crate::tags::read_file(path).unwrap())),
         }
     }
@@ -247,6 +285,14 @@ fn unimportable_songs_keep_the_tags_that_could_be_read() {
     assert_eq!(progress.unimportable, 1);
     assert_eq!(f.song("a.flac", "status").as_deref(), Some("unimportable"));
     assert_eq!(f.song("a.flac", "title").as_deref(), Some("Flac Title"));
+    assert_eq!(
+        f.song("a.flac", "unimportable_cause").as_deref(),
+        Some("unsupported")
+    );
+    assert_eq!(
+        f.song("a.flac", "unimportable_detail").as_deref(),
+        Some("unsupported codec")
+    );
     assert_eq!(tag(&f.tags("a.flac"), "TITLE"), ["Flac Title"]);
 }
 

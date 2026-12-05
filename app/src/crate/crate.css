@@ -237,6 +237,18 @@
   font-size: 12px;
 }
 
+.crate-details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.crate-details code {
+  display: block;
+  margin-top: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .crate-spelling {
   font-weight: 500;
 }
