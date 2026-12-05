@@ -1,6 +1,6 @@
 // A Song table on a Browse page: click plays from that Song through the page's
-// source. The row menu (shared with Files and Search) opens a Song's page, adds Songs
-// to a Playlist or edits their Tags.
+// source. The row menu (shared with Files and Search) queues Songs, opens a Song's
+// page, adds Songs to a Playlist or edits their Tags.
 import { useState } from 'react'
 import type { SongRow } from '../api'
 import type { Player } from '../player'
@@ -9,19 +9,51 @@ import { Menu, MenuItem } from '../playlists/Overlays'
 import { useRouter } from '../routes'
 import { editTags } from '../tags/open'
 import { ROW_HEIGHT, SongTable } from '../views/SongTable'
+import { queueSongs } from './util'
 
 /** The table header's height, so a list sized to its rows shows them all. */
 const HEAD_HEIGHT = 38
 
 export type RowMenuAt = { songs: string[]; at: { x: number; y: number } }
 
-/** The menu of one or more Song rows: Show Song (one row), Add to Playlist…. */
+/**
+ * Play next and Add to end of Queue for one row or the selection, in the order the
+ * list shows them. Every Song list's row menu starts with these.
+ */
+export function QueueMenuItems({ songs, onClose }: { songs: string[]; onClose: () => void }) {
+  return (
+    <>
+      <MenuItem
+        onSelect={() => {
+          onClose()
+          void queueSongs(songs, 'next')
+        }}
+      >
+        Play next
+      </MenuItem>
+      <MenuItem
+        onSelect={() => {
+          onClose()
+          void queueSongs(songs, 'end')
+        }}
+      >
+        Add to end of Queue
+      </MenuItem>
+    </>
+  )
+}
+
+/**
+ * The menu of one or more Song rows: Play next, Add to end of Queue, Show song details
+ * (one row), Add to Playlist…, Edit tags….
+ */
 export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () => void }) {
   const { navigate } = useRouter()
   const [adding, setAdding] = useState(false)
   if (adding) return <AddToPlaylistMenu songs={menu.songs} at={menu.at} onClose={onClose} />
   return (
     <Menu at={menu.at} label="Songs" onClose={onClose}>
+      <QueueMenuItems songs={menu.songs} onClose={onClose} />
       {menu.songs.length === 1 && (
         <MenuItem
           onSelect={() => {
@@ -29,7 +61,7 @@ export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () =>
             navigate({ view: 'song', id: menu.songs[0] })
           }}
         >
-          Show Song
+          Show song details
         </MenuItem>
       )}
       <MenuItem onSelect={() => setAdding(true)}>Add to Playlist…</MenuItem>

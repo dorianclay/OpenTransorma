@@ -8,7 +8,7 @@ How the Library is browsed: the Home, Artists, Albums, Genres and Styles tabs, a
 - **Fast on a 100k-Song Library.** The grids and a Genre's or Style's Songs are read 200 at a time and drawn only while in view, like the Files tab. Measured on a generated 100k-Song Library (10k Albums, 8k Artists; release build, macOS): every grid page, page header and Home under 50 ms; playing a 20k-Song Genre about 135 ms. The benchmark is the ignored test `browses_100k_songs_quickly`.
 - **Up to date.** Views read again when Songs change (the `songs-changed` event), at most once a second.
 - **Addressed by name.** Pages are opened by jump-links, which name an Artist, Genre or Style, or an Album by Album Artist and title; names are compared folded, like the Facet keys. A link made from a whole Artist Tag (`A, B`, as the Song table shows it) opens its first Artist when no Artist has the whole name.
-- **Play and Shuffle play** start the Queue from the page (an Album, Artist, Genre or Style source), so album gain applies on an Album page. Clicking a Song plays the page in the order shown, from that Song. The row menu offers **Show Song** and **Add to Playlist…**.
+- **Play and Shuffle play** start the Queue from the page (an Album, Artist, Genre or Style source), so album gain applies on an Album page. **Add to Queue** beside them appends the page's Songs, in the same order, to the end of the Queue without replacing it, and says how many it added. Clicking a Song plays the page in the order shown, from that Song. The row menu offers **Play next**, **Add to end of Queue**, **Show song details** (one row), **Add to Playlist…** and **Edit tags…**, for one row or the selection in the order shown.
 
 ## Cloud-only Songs that haven't been read
 

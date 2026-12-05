@@ -1,13 +1,13 @@
 // The pieces Browse views share: tiles (an Album with its artwork, or an Artist,
 // Genre or Style), shelves of tiles, the full-width header every entity page opens
-// with, and its Play / Shuffle play buttons.
+// with, and its Play / Shuffle play / Add to Queue buttons.
 import type { ReactNode } from 'react'
 import { Link } from '../router'
 import { Icon } from '../shell/Icon'
 import type { PlaySource, Tile } from './api'
 import { initials, useArtwork } from './artwork'
 import './browse.css'
-import { playFrom, songCount, tileRoute } from './util'
+import { playFrom, queuePage, songCount, tileRoute } from './util'
 import type { TileKind } from './util'
 
 /** Artwork, or initials on the warm placeholder when there is none. */
@@ -99,6 +99,7 @@ export function Hero({
   )
 }
 
+/** Play and Shuffle play replace the Queue with the page; Add to Queue appends it. */
 export function PlayButtons({ source, what, disabled }: { source: PlaySource; what: string; disabled?: boolean }) {
   return (
     <>
@@ -109,6 +110,9 @@ export function PlayButtons({ source, what, disabled }: { source: PlaySource; wh
       <button type="button" className="button hero-shuffle" disabled={disabled} onClick={() => playFrom(source, what, 0, true)}>
         <Icon name="shuffle" size={16} />
         Shuffle play
+      </button>
+      <button type="button" className="button hero-queue" disabled={disabled} onClick={() => queuePage(source, what)}>
+        Add to Queue
       </button>
     </>
   )
