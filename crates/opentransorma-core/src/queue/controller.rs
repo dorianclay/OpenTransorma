@@ -469,7 +469,7 @@ impl QueueController {
                 .cloned()
                 .expect("the loop needs entries");
             match self.files.availability(entry.song) {
-                Availability::Local(path) => match self.player.play(&path) {
+                Availability::Local(path) => match self.play_entry(&path) {
                     Ok(()) => {
                         if Some(entry.id) == first && position_ms > 0 {
                             self.player.pause();
@@ -523,6 +523,14 @@ impl QueueController {
             }
         }
         self.end_of_queue();
+    }
+
+    /// Plays the current entry's file at the gain mode the Queue calls for.
+    fn play_entry(&self, path: &Path) -> Result<(), crate::playback::PlayerError> {
+        if let Some(i) = self.queue.current_index() {
+            self.player.set_gain_mode(self.queue.gain_mode_at(i));
+        }
+        self.player.play(path)
     }
 
     /// Moves past a Song that couldn't play.
@@ -598,6 +606,12 @@ impl QueueController {
         };
         if want == self.next {
             return;
+        }
+        // The engine works out the next Song's gain when it is lined up.
+        if want.is_some()
+            && let Some(i) = self.queue.next_index(Advance::Ended)
+        {
+            self.player.set_gain_mode(self.queue.gain_mode_at(i));
         }
         match self
             .player

@@ -6,6 +6,7 @@
 //!   back to it, and its own events are forwarded to the UI as `queue-event`.
 //! - Quitting saves the Queue, then publishes the Library and releases its lease.
 
+mod now_playing;
 mod schedule;
 mod session;
 mod song_files;
@@ -614,6 +615,8 @@ pub fn run() {
             queue_jump_to,
             queue_remove,
             queue_move,
+            now_playing::song_details,
+            now_playing::song_artwork,
             seek,
             set_volume,
             output_devices,

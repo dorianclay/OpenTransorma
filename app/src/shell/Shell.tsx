@@ -11,6 +11,7 @@ import { useRouter } from '../routes'
 import type { ThemeChoice } from '../theme'
 import { THEME_LABEL } from '../theme'
 import { Icon } from './Icon'
+import { RepeatButton, SeekBar, ShuffleButton, VolumeControl } from './PlayerControls'
 
 export const LEFT_SIDEBAR_ID = 'sidebar-playlists'
 export const RIGHT_SIDEBAR_ID = 'sidebar-now-playing'
@@ -158,40 +159,6 @@ export function PlaylistsSidebar({ open }: { open: boolean }) {
   )
 }
 
-export function NowPlayingSidebar({ player, open }: { player: Player; open: boolean }) {
-  const song = player.nowPlaying
-  const queued = player.queue.entries.length
-  return (
-    <aside id={RIGHT_SIDEBAR_ID} className="sidebar sidebar-right" aria-label="Now playing and Queue" hidden={!open}>
-      <section className="now-playing-details" aria-label="Now playing">
-        <h2 className="sidebar-heading">Now playing</h2>
-        {song ? (
-          <>
-            <div className="artwork" aria-hidden="true" />
-            <div className="np-title">{songName(song)}</div>
-            {song.artist && (
-              <div>
-                <Link to={{ view: 'artist', name: song.artist }}>{song.artist}</Link>
-              </div>
-            )}
-            <div className="muted small np-path" title={song.relPath}>
-              {song.relPath}
-            </div>
-          </>
-        ) : (
-          <p className="muted small">Nothing playing.</p>
-        )}
-      </section>
-      <section aria-label="Queue">
-        <h2 className="sidebar-heading">Queue</h2>
-        <p className="muted small">
-          {queued === 0 ? 'The Queue is empty.' : `${queued} ${queued === 1 ? 'Song' : 'Songs'} in the Queue.`}
-        </p>
-      </section>
-    </aside>
-  )
-}
-
 export function PlayerBar({ player, right }: { player: Player; right: Toggle }) {
   const { queue, nowPlaying } = player
   const playing = queue.status === 'playing' || queue.status === 'downloading'
@@ -217,32 +184,38 @@ export function PlayerBar({ player, right }: { player: Player; right: Toggle }) 
           <span className="muted">Nothing playing</span>
         )}
       </div>
-      <div className="player-controls">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Previous"
-          title="Previous"
-          disabled={empty}
-          onClick={player.previous}
-        >
-          <Icon name="previous" />
-        </button>
-        <button
-          type="button"
-          className="play-button"
-          aria-label={playing ? 'Pause' : queue.status === 'paused' ? 'Resume' : 'Play'}
-          title={playing ? 'Pause' : queue.status === 'paused' ? 'Resume' : 'Play'}
-          disabled={empty}
-          onClick={player.togglePause}
-        >
-          <Icon name={playing ? 'pause' : 'play'} size={20} />
-        </button>
-        <button type="button" className="icon-button" aria-label="Next" title="Next" disabled={empty} onClick={player.next}>
-          <Icon name="next" />
-        </button>
+      <div className="player-center">
+        <div className="player-controls">
+          <ShuffleButton player={player} />
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Previous"
+            title="Previous"
+            disabled={empty}
+            onClick={player.previous}
+          >
+            <Icon name="previous" />
+          </button>
+          <button
+            type="button"
+            className="play-button"
+            aria-label={playing ? 'Pause' : queue.status === 'paused' ? 'Resume' : 'Play'}
+            title={playing ? 'Pause' : queue.status === 'paused' ? 'Resume' : 'Play'}
+            disabled={empty}
+            onClick={player.togglePause}
+          >
+            <Icon name={playing ? 'pause' : 'play'} size={20} />
+          </button>
+          <button type="button" className="icon-button" aria-label="Next" title="Next" disabled={empty} onClick={player.next}>
+            <Icon name="next" />
+          </button>
+          <RepeatButton player={player} />
+        </div>
+        <SeekBar player={player} />
       </div>
       <div className="player-end">
+        <VolumeControl player={player} />
         <button
           type="button"
           className="pill"
