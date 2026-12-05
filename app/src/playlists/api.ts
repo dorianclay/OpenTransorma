@@ -64,6 +64,9 @@ export const playPlaylist = (id: string, sort: Sort | null, start: number, shuff
 export const playFolder = (id: string, shuffle: boolean) => invoke<QueueView>('playlist_play_folder', { id, shuffle })
 export const playlistFromQueue = (name: string, folder: string | null = null) =>
   invoke<string>('playlist_from_queue', { name, folder })
+/** The cover Songs of these Playlists, for their cards' collages (app/src-tauri/src/playlist_covers.rs). */
+export type PlaylistCovers = { id: string; covers: string[] }
+export const playlistCovers = (ids: string[]) => invoke<PlaylistCovers[]>('playlist_covers', { ids })
 export const exportPlaylist = (id: string, path: string) => invoke<void>('playlist_export', { id, path })
 export const exportFolder = (id: string, dir: string) => invoke<string>('playlist_export_folder', { id, dir })
 export const exportFolderCombined = (id: string, path: string, keepDuplicates: boolean) =>

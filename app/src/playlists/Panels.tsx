@@ -1,9 +1,11 @@
-// Where Playlists appear in the shell: the left sidebar, the Playlists tab, and
+// Where Playlists appear in the shell: the left sidebar, the Playlists tab (cards,
+// in PlaylistCards.tsx), and
 // Save Queue as Playlist in the right sidebar.
 import { useRouter } from '../routes'
 import * as playlists from './api'
 import { askName } from './ask'
 import { PlaylistOverlays } from './Overlays'
+import { PlaylistCards } from './PlaylistCards'
 import { PlaylistTree } from './PlaylistTree'
 import { rememberPlaylist, showToast, useReadOnly } from './store'
 
@@ -17,14 +19,11 @@ export function PlaylistsPanel() {
   )
 }
 
-/** The Playlists tab. */
+/** The Playlists tab: cards for the top level, or for the folder the route names. */
 export function PlaylistsPage() {
-  return (
-    <section className="page-body">
-      <h1 className="page-title">Playlists</h1>
-      <PlaylistTree />
-    </section>
-  )
+  const { route } = useRouter()
+  const folder = route.view === 'playlists' ? (route.folder ?? null) : null
+  return <PlaylistCards folder={folder} />
 }
 
 /** **Save Queue as Playlist**: every entry the Queue shows, in order, as a new Playlist. */

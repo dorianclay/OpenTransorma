@@ -88,6 +88,32 @@ export function flatten(nodes: PlaylistNode[], path: string[] = []): FlatPlaylis
   )
 }
 
+type Folder = Extract<PlaylistNode, { type: 'folder' }>
+
+/** The folders down to `id`, outermost first, or null when it isn't in the tree. */
+export function folderPath(nodes: PlaylistNode[], id: string): Folder[] | null {
+  for (const node of nodes) {
+    if (node.type !== 'folder') continue
+    if (node.id === id) return [node]
+    const inside = folderPath(node.children, id)
+    if (inside) return [node, ...inside]
+  }
+  return null
+}
+
+/** How many Playlists a folder holds, subfolders included, and their Songs. */
+export function folderTotals(folder: Folder): { playlists: number; songs: number } {
+  let total = { playlists: 0, songs: 0 }
+  for (const child of folder.children) {
+    if (child.type === 'playlist') total = { playlists: total.playlists + 1, songs: total.songs + child.songs }
+    else {
+      const inner = folderTotals(child)
+      total = { playlists: total.playlists + inner.playlists, songs: total.songs + inner.songs }
+    }
+  }
+  return total
+}
+
 /** The Playlist tree, read again whenever it may have changed. */
 export function usePlaylistTree() {
   const [nodes, setNodes] = useState<PlaylistNode[]>([])
