@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import * as api from './api'
-import { useFolderListing } from './folder'
-import type { FolderListing } from './folder'
+import { useLibrary } from './library'
+import type { Library } from './library'
 import { usePersistentState } from './persist'
 import { usePlayer } from './player'
 import type { Player } from './player'
 import type { Route } from './routes'
 import { RouterProvider } from './router'
 import { routePath, useRouter } from './routes'
+import { LibraryNotice, LibraryPrompt } from './shell/LibraryStatus'
 import { NowPlayingSidebar, PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
 import { useTheme } from './theme'
 import { FilesPage } from './views/FilesPage'
@@ -37,7 +38,7 @@ function Shell() {
   const { route } = useRouter()
   const theme = useTheme()
   const player = usePlayer()
-  const listing = useFolderListing()
+  const library = useLibrary()
   const [coreVersion, setCoreVersion] = useState<string | null>(null)
   const [leftOpen, setLeftOpen] = usePersistentState('opentransorma.sidebar.left', true, isBoolean)
   const [rightOpen, setRightOpen] = usePersistentState('opentransorma.sidebar.right', true, isBoolean)
@@ -53,6 +54,7 @@ function Shell() {
         <PlaylistsSidebar open={leftOpen} />
         <main className="main">
           <Tabs />
+          <LibraryNotice status={library.status} />
           {player.error && (
             <p role="alert" className="error">
               {player.error}
@@ -60,12 +62,13 @@ function Shell() {
           )}
           {/* Keyed by route so each page starts scrolled to the top. */}
           <div className={route.view === 'files' ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
-            <View route={route} player={player} listing={listing} coreVersion={coreVersion} />
+            <View route={route} player={player} library={library} coreVersion={coreVersion} />
           </div>
         </main>
         <NowPlayingSidebar player={player} open={rightOpen} />
       </div>
       <PlayerBar player={player} right={{ open: rightOpen, toggle: () => setRightOpen((o) => !o) }} />
+      <LibraryPrompt status={library.status} onLease={library.answerLease} onDivergence={library.answerDivergence} />
     </div>
   )
 }
@@ -73,12 +76,12 @@ function Shell() {
 function View({
   route,
   player,
-  listing,
+  library,
   coreVersion,
 }: {
   route: Route
   player: Player
-  listing: FolderListing
+  library: Library
   coreVersion: string | null
 }) {
   switch (route.view) {
@@ -91,7 +94,7 @@ function View({
     case 'playlists':
       return <BrowsePage view={route.view} />
     case 'files':
-      return <FilesPage folder={route.folder} listing={listing} player={player} />
+      return <FilesPage folder={route.folder} library={library} player={player} />
     case 'crate':
       return <CratePage />
     case 'artist':

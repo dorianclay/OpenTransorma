@@ -13,7 +13,6 @@ mod matching;
 mod playlists;
 mod read_tags;
 pub mod rules;
-mod tracer;
 mod walk;
 #[cfg(windows)]
 mod windows;
@@ -34,7 +33,6 @@ pub use cloud::{DownloadsForbidden, forbid_downloads_on_this_thread, is_download
 pub use playlists::{IMPORTED_FOLDER, ImportedPlaylist, PlaylistImportReport, UnresolvedEntry};
 pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
 pub use rules::FileKind;
-pub use tracer::{SongEntry, list_songs};
 pub use walk::{FileId, FoundFile, Walk, WalkProblem, walk};
 
 #[derive(Debug, thiserror::Error)]
