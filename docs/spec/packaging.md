@@ -33,6 +33,8 @@ Spec for v1. Stack: [ADR 0001](../adr/0001-rust-core-tauri-react.md). Prices and
 
 Packages are unsigned in v1. Each GitHub Release publishes SHA-256 checksums.
 
+Publishing the Snapshot before the computer sleeps uses systemd-logind's `PrepareForSleep` signal and a delay inhibitor, over the system D-Bus. On a system without logind (or without a system bus) the app logs a warning and relies on its 10-minute publish timer and publishing on quit.
+
 ## Updates
 
 - **Mechanism:** the Tauri updater plugin, reading `latest.json` from **GitHub Releases**. Covers macOS, Windows and AppImage. `.deb` and `.rpm` update through the system's package manager instead.
@@ -47,6 +49,7 @@ Packages are unsigned in v1. Each GitHub Release publishes SHA-256 checksums.
 - **Manual checklist before each release:**
   - **Real-Windows OneDrive test:** cloud-only files are detected and never downloaded by scanning. CI runners have no OneDrive; see [Scanning](scanning.md).
   - The macOS first-launch steps still work on the newest macOS.
+  - **Real-Windows sleep test:** with unpublished changes, putting Windows to sleep publishes the Snapshot first. Windows allows a suspend callback only about 2 seconds, so a slow Root Folder may lose the race; that is acceptable (the timer and quit still publish) but worth knowing.
   - The update from the previous release installs cleanly on each OS.
 
 ## Versions

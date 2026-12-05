@@ -703,6 +703,7 @@ fn a_playlist_exports_as_utf8_m3u8_relative_to_where_it_is_saved() {
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         "#EXTM3U\n\
+         # Exported by OpenTransorma\n\
          #EXTINF:306,Artist 1 - Jóga\n../Björk/Jóga.flac\n\
          #EXTINF:-1,2\n../2.mp3\n"
     );

@@ -35,7 +35,8 @@ pub use entries::{
     move_entries, playlist, remove_entries, restore_order,
 };
 pub use export::{
-    export_folder_combined, export_folder_files, export_playlist, m3u8, relative_path,
+    EXPORT_MARKER, export_folder_combined, export_folder_files, export_playlist, m3u8,
+    relative_path,
 };
 
 /// A Playlist's id (`playlist.id`).

@@ -5,6 +5,10 @@
 //! folders (which players on every OS accept, and which the importer reads back). A path
 //! that can't be made relative (another drive) is written absolute. Missing Songs keep
 //! their place, at the path they were last seen at. Nothing is ever synced afterwards.
+//!
+//! The second line is [`EXPORT_MARKER`], a comment other players ignore. A scan skips
+//! playlist files that carry it, so an export saved inside the Root Folder doesn't come
+//! back as an imported copy of the Playlist it came from.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -14,10 +18,13 @@ use super::{FolderId, Kind, PlaylistError, PlaylistId, playlist_parent, playlist
 use crate::library::Library;
 use crate::library::songs::{SongRow, absolute_path};
 
+/// The comment line that marks a playlist file this app exported.
+pub const EXPORT_MARKER: &str = "# Exported by OpenTransorma";
+
 /// The `.m3u8` text for `songs` (Songs of a Library whose Root Folder is `root`), for a
 /// file saved in `base_dir`.
 pub fn m3u8(songs: &[SongRow], root: &Path, base_dir: &Path) -> String {
-    let mut out = String::from("#EXTM3U\n");
+    let mut out = format!("#EXTM3U\n{EXPORT_MARKER}\n");
     for song in songs {
         let seconds = song.duration_ms.map_or(-1, |ms| (ms.max(0) + 500) / 1000);
         let title = song

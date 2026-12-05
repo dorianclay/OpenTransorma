@@ -18,6 +18,13 @@ pub(crate) fn decode(bytes: &[u8]) -> String {
     }
 }
 
+/// Whether a playlist file's text says this app exported it: a line that is exactly
+/// [`EXPORT_MARKER`](crate::playlists::EXPORT_MARKER).
+pub(crate) fn is_exported(text: &str) -> bool {
+    text.split(['\n', '\r'])
+        .any(|line| line.trim() == crate::playlists::EXPORT_MARKER)
+}
+
 /// The entries of a playlist file, in order, as written (surrounding whitespace
 /// trimmed).
 pub(crate) fn entries(text: &str) -> Vec<String> {
