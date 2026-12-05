@@ -206,6 +206,10 @@ type Events = {
   'queue-event': QueueEvent
   'player-event': PlayerEvent
   'playlists-changed': null
+  /** Online lookup's stored suggestions changed (app/src-tauri/src/lookup.rs). */
+  'lookup-suggestions-changed': null
+  /** Online lookup's worker changed what it is doing: read `lookup_status` again. */
+  'lookup-status': unknown
 }
 
 /**

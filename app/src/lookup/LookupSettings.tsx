@@ -5,22 +5,7 @@ import type { FormEvent } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import type { LookupSettings as Settings, LookupStatus } from './api'
 import { lookupSettings, lookupStatus, setDiscogsToken, setLookupEnabled } from './api'
-import { WHAT_IS_SENT } from './lookUp'
-
-function activityText(status: LookupStatus): string {
-  const progress = status.progress
-  const due = progress && progress.due > 0 ? ` ${progress.due} Songs still to check.` : ''
-  switch (status.activity) {
-    case 'off':
-      return 'Off.'
-    case 'idle':
-      return progress ? `Up to date: ${progress.checked} Songs checked.${due}` : 'Waiting for a Library.'
-    case 'working':
-      return `Looking up…${due}`
-    case 'waiting':
-      return `Offline or a service is busy: trying again later.${due}`
-  }
-}
+import { WHAT_IS_SENT, activityText } from './lookUp'
 
 export function LookupSettingsSection() {
   const [settings, setSettings] = useState<Settings | null>(null)

@@ -3,6 +3,7 @@
 import { useCallback } from 'react'
 import { useRouter } from '../routes'
 import { lookUpSongs } from './api'
+import type { LookupStatus } from './api'
 
 /** What is sent, and to whom: shown next to the switch. */
 export const WHAT_IS_SENT =
@@ -29,4 +30,20 @@ export function useLookUp(): (songs: string[]) => void {
     },
     [navigate],
   )
+}
+
+/** What lookup is doing, in a sentence (Settings, and the Crate's Suggested tags). */
+export function activityText(status: LookupStatus): string {
+  const progress = status.progress
+  const due = progress && progress.due > 0 ? ` ${progress.due} Songs still to check.` : ''
+  switch (status.activity) {
+    case 'off':
+      return 'Off.'
+    case 'idle':
+      return progress ? `Up to date: ${progress.checked} Songs checked.${due}` : 'Waiting for a Library.'
+    case 'working':
+      return `Looking up…${due}`
+    case 'waiting':
+      return `Offline or a service is busy: trying again later.${due}`
+  }
 }
