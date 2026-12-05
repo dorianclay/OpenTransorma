@@ -369,7 +369,10 @@ fn prepare_snapshot(
         return Err(LibraryError::SnapshotCheckFailed(check));
     }
     conn.close().map_err(|(_, e)| e)?;
-    File::open(tmp)
+    // Opened for writing: Windows refuses to flush a file opened read-only.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(tmp)
         .and_then(|f| f.sync_all())
         .map_err(|source| LibraryError::Io {
             path: tmp.to_owned(),
