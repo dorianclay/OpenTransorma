@@ -12,10 +12,12 @@
 //! - **Deleting** ([`delete`] module) returns a [`Deleted`] that [`undo_delete`] puts
 //!   back, for the Undo toast.
 //! - **Export** ([`export`] module) writes UTF-8 `.m3u8` files.
+//! - **Covers** ([`covers`] module): the cover Songs for the Playlists tab's cards.
 //!
 //! Every change refuses a read-only Library ([`LibraryError::ReadOnly`]); reading and
 //! exporting work either way.
 
+pub mod covers;
 mod delete;
 mod entries;
 mod export;

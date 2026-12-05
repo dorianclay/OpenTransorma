@@ -10,17 +10,12 @@ import { useRouter } from '../routes'
 import { Icon } from '../shell/Icon'
 import * as playlists from './api'
 import type { PlaylistNode } from './api'
-import { addSongsTo, askName, newPlaylist } from './ask'
+import { addSongsTo, newPlaylist } from './ask'
 import { ITEM, SONGS, carries, read, write } from './dnd'
 import type { ItemPayload } from './dnd'
-import { DeleteFolderDialog, ExportFolderDialog, MoveDialog } from './Dialogs'
-import { exportPlaylistTo } from './export'
-import { Menu, MenuItem } from './Overlays'
-import { deletedToast, openDialog, showToast, usePlaylistTree, useReadOnly } from './store'
+import { newFolder, run, usePlaylistMenu } from './menu'
+import { usePlaylistTree, useReadOnly } from './store'
 
-type Folder = Extract<PlaylistNode, { type: 'folder' }>
-type Playlist = Extract<PlaylistNode, { type: 'playlist' }>
-type MenuState = { node: PlaylistNode; at: { x: number; y: number } } | null
 
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
 
@@ -32,7 +27,6 @@ export function PlaylistTree() {
   const readOnly = useReadOnly()
   const { route, navigate } = useRouter()
   const [expanded, setExpanded] = usePersistentState<string[]>('opentransorma.playlists.expanded', [], isStrings)
-  const [menu, setMenu] = useState<MenuState>(null)
   const [drop, setDrop] = useState<Drop | null>(null)
   const active = route.view === 'playlist' ? route.id : null
 
@@ -40,39 +34,11 @@ export function PlaylistTree() {
   const expand = (id: string | null) => {
     if (id) setExpanded((e) => (e.includes(id) ? e : [...e, id]))
   }
-
-  async function run(what: string, call: () => Promise<unknown>) {
-    try {
-      await call()
-    } catch (e) {
-      showToast(`Couldn't ${what}: ${e}`)
-    }
-  }
-
-  function newFolder(parent: string | null) {
-    askName('New folder', 'Create', async (name) => {
-      await playlists.createFolder(parent, name)
-      expand(parent)
-    })
-  }
+  const menu = usePlaylistMenu(nodes, expand)
 
   function newPlaylistIn(folder: string | null) {
     expand(folder)
     newPlaylist([], folder, (id) => navigate({ view: 'playlist', id }))
-  }
-
-  async function deletePlaylist(p: Playlist) {
-    await run(`delete ${p.name}`, async () => deletedToast(p.name, await playlists.deletePlaylist(p.id)))
-  }
-
-  async function deleteFolder(f: Folder) {
-    if (f.children.length === 0) {
-      await run(`delete ${f.name}`, async () =>
-        deletedToast(f.name, await playlists.deleteFolder(f.id, 'moveContentsOut')),
-      )
-      return
-    }
-    openDialog((close) => <DeleteFolderDialog folder={f} close={close} />)
   }
 
   /** Siblings of `id` of one kind, as the tree shows them. */
@@ -154,7 +120,7 @@ export function PlaylistTree() {
       onDrop: (e: DragEvent<HTMLElement>) => onDrop(e, node),
       onContextMenu: (e: MouseEvent) => {
         e.preventDefault()
-        setMenu({ node, at: { x: e.clientX, y: e.clientY } })
+        menu.open(node, { x: e.clientX, y: e.clientY })
       },
     }
     const more = (
@@ -165,7 +131,7 @@ export function PlaylistTree() {
         aria-haspopup="menu"
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect()
-          setMenu({ node, at: { x: box.left, y: box.bottom } })
+          menu.open(node, { x: box.left, y: box.bottom })
         }}
       >
         …
@@ -214,47 +180,6 @@ export function PlaylistTree() {
     )
   }
 
-  function renderMenu() {
-    if (!menu) return null
-    const { node, at } = menu
-    const close = () => setMenu(null)
-    const item = (label: string, action: () => void, disabled = false) => (
-      <MenuItem
-        disabled={disabled}
-        onSelect={() => {
-          close()
-          action()
-        }}
-      >
-        {label}
-      </MenuItem>
-    )
-    if (node.type === 'playlist') {
-      return (
-        <Menu at={at} label={node.name} onClose={close}>
-          {item('Play', () => run(`play ${node.name}`, () => playlists.playPlaylist(node.id, null, 0, false)))}
-          {item('Shuffle play', () => run(`play ${node.name}`, () => playlists.playPlaylist(node.id, null, 0, true)))}
-          {item('Rename…', () => askName('Rename Playlist', 'Rename', (n) => playlists.renamePlaylist(node.id, n), node.name), readOnly)}
-          {item('Move to…', () => openDialog((c) => <MoveDialog item={node} tree={nodes} close={c} />), readOnly)}
-          {item('Export…', () => exportPlaylistTo(node))}
-          {item('Delete', () => deletePlaylist(node), readOnly)}
-        </Menu>
-      )
-    }
-    return (
-      <Menu at={at} label={node.name} onClose={close}>
-        {item('Play', () => run(`play ${node.name}`, () => playlists.playFolder(node.id, false)))}
-        {item('Shuffle play', () => run(`play ${node.name}`, () => playlists.playFolder(node.id, true)))}
-        {item('New Playlist…', () => newPlaylistIn(node.id), readOnly)}
-        {item('New folder…', () => newFolder(node.id), readOnly)}
-        {item('Rename…', () => askName('Rename folder', 'Rename', (n) => playlists.renameFolder(node.id, n), node.name), readOnly)}
-        {item('Move to…', () => openDialog((c) => <MoveDialog item={node} tree={nodes} close={c} />), readOnly)}
-        {item('Export…', () => openDialog((c) => <ExportFolderDialog folder={node} close={c} />))}
-        {item('Delete…', () => deleteFolder(node), readOnly)}
-      </Menu>
-    )
-  }
-
   return (
     <div className="pl-tree">
       <div className="pl-actions">
@@ -288,7 +213,7 @@ export function PlaylistTree() {
           </ul>
         )}
       </div>
-      {renderMenu()}
+      {menu.element}
     </div>
   )
 }

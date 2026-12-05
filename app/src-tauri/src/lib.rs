@@ -9,6 +9,7 @@
 mod browse;
 mod housekeeping;
 mod now_playing;
+mod playlist_covers;
 mod playlists;
 mod schedule;
 mod search;
@@ -673,6 +674,7 @@ pub fn run() {
             playlists::playlist_export,
             playlists::playlist_export_folder,
             playlists::playlist_export_folder_combined,
+            playlist_covers::playlist_covers,
             housekeeping::crate_overview,
             housekeeping::crate_items,
             housekeeping::crate_dismiss,
