@@ -11,6 +11,8 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use opentransorma_core::facets;
 use opentransorma_core::library::Library;
 use opentransorma_core::queue::SongId;
@@ -18,7 +20,7 @@ use opentransorma_core::tag_editor::completions::{self, Completion};
 use opentransorma_core::tag_editor::{
     self, EditRequest, EditorError, EditorView, SavePlan, SaveSummary, UndoEdit,
 };
-use opentransorma_core::tags::write::CoverEdit;
+use opentransorma_core::tags::write::{self, CoverEdit};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
@@ -40,12 +42,32 @@ fn on_library<R: Send + 'static>(
         .map_err(err)
 }
 
-/// A new front cover: an image file the user picked, or none.
+/// A new front cover: an image file the user picked, an image pasted into the editor
+/// (its bytes, base64), or none.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum CoverInput {
     Replace { path: PathBuf },
+    Pasted { data: String },
     Remove,
+}
+
+impl CoverInput {
+    /// The cover edit to save, checked once (format and size) before any file is
+    /// written, whichever way the image came.
+    fn into_edit(self) -> Result<CoverEdit, String> {
+        let bytes = match self {
+            CoverInput::Remove => return Ok(CoverEdit::Remove),
+            CoverInput::Replace { path } => {
+                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            CoverInput::Pasted { data } => BASE64
+                .decode(data.as_bytes())
+                .map_err(|e| format!("the pasted image couldn't be read: {e}"))?,
+        };
+        write::check_cover(&bytes).map_err(err)?;
+        Ok(CoverEdit::Replace(bytes))
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -147,13 +169,7 @@ pub async fn tags_save(
     let library = state.library.clone();
     blocking(move || {
         let mut request = request;
-        request.cover = match cover {
-            Some(CoverInput::Replace { path }) => Some(CoverEdit::Replace(
-                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?,
-            )),
-            Some(CoverInput::Remove) => Some(CoverEdit::Remove),
-            None => None,
-        };
+        request.cover = cover.map(CoverInput::into_edit).transpose()?;
         let plan = on_library(&library, move |l| tag_editor::plan_edit(l, request))?;
         run(&library, &app, plan, continues.unwrap_or(false))
     })
@@ -276,4 +292,50 @@ pub async fn tags_set_song_separators(
     let _ = app.emit("songs-changed", ());
     let _ = app.emit("crate-changed", ());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png() -> Vec<u8> {
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/32x32.png")).unwrap()
+    }
+
+    #[test]
+    fn a_pasted_image_is_checked_like_a_chosen_file() {
+        let pasted = CoverInput::Pasted {
+            data: BASE64.encode(png()),
+        };
+        assert_eq!(pasted.into_edit().unwrap(), CoverEdit::Replace(png()));
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cover.png");
+        std::fs::write(&file, png()).unwrap();
+        assert_eq!(
+            CoverInput::Replace { path: file }.into_edit().unwrap(),
+            CoverEdit::Replace(png())
+        );
+
+        let text = CoverInput::Pasted {
+            data: BASE64.encode("not a picture"),
+        };
+        assert!(text.into_edit().unwrap_err().contains("isn't a picture"));
+        let chosen_text = dir.path().join("notes.png");
+        std::fs::write(&chosen_text, "not a picture").unwrap();
+        assert!(
+            CoverInput::Replace { path: chosen_text }
+                .into_edit()
+                .unwrap_err()
+                .contains("isn't a picture")
+        );
+        let mut huge = png();
+        huge.resize(write::MAX_COVER_BYTES + 1, 0);
+        let too_big = CoverInput::Pasted {
+            data: BASE64.encode(huge),
+        };
+        assert!(too_big.into_edit().unwrap_err().contains("too large"));
+        let garbled = CoverInput::Pasted { data: "%%%".into() };
+        assert!(garbled.into_edit().is_err());
+    }
 }
