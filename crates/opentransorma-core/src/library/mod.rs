@@ -15,6 +15,7 @@ mod session;
 pub mod snapshot;
 pub mod songs;
 
+use std::cell::RefCell;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -159,6 +160,8 @@ pub struct Library {
     /// also writes the `unpublished` marker in app-data so a killed app knows on the next
     /// open.
     unpublished: Arc<AtomicBool>,
+    /// The tag editor's completions, listed once and kept until the Library changes.
+    pub(crate) completions: Box<RefCell<crate::tag_editor::completions::Cache>>,
     _local_lock: LocalLock,
 }
 
@@ -242,6 +245,7 @@ impl Library {
             session: Some(Session::new(device.device_id, app.device_name())),
             divergence: None,
             unpublished,
+            completions: Default::default(),
             _local_lock: local_lock,
         })
     }

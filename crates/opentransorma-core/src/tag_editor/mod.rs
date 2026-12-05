@@ -32,6 +32,7 @@
 //! skipped, and the write runs on a thread that forbids downloads, so a file that turned
 //! cloud-only meanwhile is skipped too.
 
+pub mod completions;
 mod patch;
 mod save;
 #[cfg(test)]
@@ -159,6 +160,9 @@ pub struct EditorField {
     /// Every value any Song has (chips, first spelling of each), for **remove value from
     /// all**.
     pub all_values: Vec<String>,
+    /// The Library has values to suggest while it is typed in
+    /// ([`completions::completions`]).
+    pub completes: bool,
 }
 
 /// A Facet field's Separators, the Library's and the Song's own.
@@ -495,6 +499,8 @@ pub fn editor_view(library: &Library, songs: &[SongId]) -> Result<EditorView, Ed
             values: same(&chips),
             raw: same(&raws),
             all_values,
+            completes: rules.facet_fields.contains_key(&name)
+                || completions::completes_besides_facets(&name),
             field: name,
         });
     }

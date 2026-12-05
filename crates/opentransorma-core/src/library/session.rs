@@ -256,6 +256,7 @@ impl Library {
         self.unpublished = track_changes(&mut conn, &self.dir, false)?;
         migrate(&mut conn)?;
         self.conn = conn;
+        crate::tag_editor::completions::forget(self);
         Ok(())
     }
 }
@@ -441,6 +442,7 @@ fn open_flow(
         session: Some(Session::new(device.device_id, app.device_name())),
         divergence: None,
         unpublished,
+        completions: Default::default(),
         _local_lock: local_lock,
     };
     library.fold_plays_logged();
@@ -523,6 +525,7 @@ fn read_only_library(
         session: None,
         divergence: None,
         unpublished: Arc::new(AtomicBool::new(false)),
+        completions: Default::default(),
         _local_lock: local_lock,
     }
 }

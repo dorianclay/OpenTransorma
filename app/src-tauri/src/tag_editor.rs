@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use opentransorma_core::facets;
 use opentransorma_core::library::Library;
 use opentransorma_core::queue::SongId;
+use opentransorma_core::tag_editor::completions::{self, Completion};
 use opentransorma_core::tag_editor::{
     self, EditRequest, EditorError, EditorView, SavePlan, SaveSummary, UndoEdit,
 };
@@ -21,6 +22,7 @@ use opentransorma_core::tags::write::CoverEdit;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
+use crate::search::Latest;
 use crate::session::LibraryHandle;
 use crate::{Shared, blocking, err};
 
@@ -95,6 +97,34 @@ fn run(
         _ => {}
     }
     result.map(|()| summary)
+}
+
+/// Which `latestOnly` completions request is the newest.
+static COMPLETIONS: Latest = Latest::new();
+
+/// Values the Library has for `field` matching `typed`, for the editor's suggestions
+/// (`tag_editor::completions`). Asked with nothing typed, it only gets the field's
+/// values ready. Like `search_library`, a `latest_only` request that a newer one
+/// overtook while it waited for the Library thread is skipped and answers `None`.
+#[tauri::command]
+pub async fn tags_completions(
+    field: String,
+    typed: String,
+    limit: usize,
+    latest_only: bool,
+    state: Shared<'_>,
+) -> Result<Option<Vec<Completion>>, String> {
+    let ticket = latest_only.then(|| COMPLETIONS.arrive());
+    let library = state.library.clone();
+    blocking(move || {
+        on_library(&library, move |l| {
+            if ticket.is_some_and(|t| !COMPLETIONS.is_newest(t)) {
+                return Ok(None);
+            }
+            Ok(Some(completions::completions(l, &field, &typed, limit)?))
+        })
+    })
+    .await
 }
 
 /// What the editor shows for these Songs.
