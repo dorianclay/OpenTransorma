@@ -1,7 +1,10 @@
 /* Settings (SettingsPage.tsx). */
 
+/* The page area is filled like every page's; the content is a centered column, so it
+   still reads well fullscreen. */
 .settings {
-  max-width: 640px;
+  max-width: 720px;
+  margin: 0 auto;
 }
 
 .settings-section {
