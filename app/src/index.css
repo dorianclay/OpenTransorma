@@ -163,14 +163,21 @@ p {
 
 /* ---------- Shell layout ---------- */
 
+/*
+ * The one column is minmax(0, 1fr), not the implicit `auto`: an auto column grows to
+ * the widest thing any page can't shrink below (a shelf of fixed-size tiles), which
+ * pushed the whole window, sidebars and player bar included, wider than the screen.
+ */
 .shell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
 }
 
 .middle {
   display: flex;
+  min-width: 0;
   min-height: 0;
 }
 

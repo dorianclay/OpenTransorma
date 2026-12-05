@@ -22,9 +22,13 @@ Shelves of tiles, each hidden when empty (except Recently played, which says wha
 - **Recently played:** the 12 Albums played most recently (from the newest 5,000 Plays).
 - **Genres:** the 12 Genres with the most Songs.
 
+Each shelf is one row that scrolls sideways inside the page; Home is never wider than the window.
+
 ## Grids
 
 Artists, Genres and Styles are sorted by name; Albums by title, then Album Artist. A tile shows the name and a Song count (Albums: Album Artist and year). Album tiles show the embedded artwork of the Album's first local Song (by disc and track); other tiles, and Albums without artwork, show initials. Artist, Genre and Style tiles are round, Album tiles square.
+
+A grid has as many columns as fit tiles at least 160 px wide, and the tiles grow so each row fills the view's width; a tile is never wider than 250 px (in a view narrower than two minimum tiles, the tiles get smaller rather than wider). Rows are as tall as their tiles, so the drawn-in-view rows stay right as the window is resized (`app/src/browse/grid.tsx`).
 
 ## Entity pages
 
