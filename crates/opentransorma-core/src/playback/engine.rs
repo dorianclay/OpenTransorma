@@ -1,0 +1,1070 @@
+//! The engine thread: owns the decoder and the output, and answers [`Player`] calls.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::convert::Converter;
+use super::decode::{Decoder, Format};
+use super::dsp::DspChain;
+use super::output::{Backend, Controls, CpalBackend, Failure, Renderer, Stream, StreamState};
+use super::{OutputDevice, PlayState, Player, PlayerError, PlayerEvent, PlayerStatus};
+
+/// Audio buffered between the decoder and the device. Volume, pause and seek don't wait
+/// for it to drain, so it can be generous; it rides out slow disks and network drives.
+const BUFFER_SECONDS: usize = 1;
+/// Packets decoded per turn of the engine loop before it checks for commands again.
+const PACKETS_PER_TURN: usize = 8;
+/// How often the engine looks at the output while it isn't decoding.
+const TICK: Duration = Duration::from_millis(10);
+/// After this long paused, the device itself is stopped, so the OS can idle.
+const IDLE_AFTER: Duration = Duration::from_secs(2);
+
+type Reply<T> = mpsc::Sender<T>;
+
+enum Command {
+    Play(PathBuf, Reply<Result<(), PlayerError>>),
+    Pause(Reply<()>),
+    Resume(Reply<Result<(), PlayerError>>),
+    Stop(Reply<()>),
+    Seek(Duration, Reply<Result<(), PlayerError>>),
+    SetVolume(f32, Reply<()>),
+    Devices(Reply<Result<Vec<OutputDevice>, PlayerError>>),
+    SetDevice(Option<String>, Reply<Result<(), PlayerError>>),
+    /// Whether the ring buffer is as full as it will get (tests only).
+    #[cfg(test)]
+    Buffered(Reply<bool>),
+}
+
+/// The audio engine: Symphonia decoding, rubato resampling and cpal output, on a
+/// thread of its own.
+pub struct AudioEngine {
+    commands: mpsc::Sender<Command>,
+    shared: Arc<Shared>,
+}
+
+impl AudioEngine {
+    /// Starts the engine thread. No audio device is opened until something plays.
+    pub fn new() -> Self {
+        Self::with_backend(Box::new(CpalBackend))
+    }
+
+    pub(crate) fn with_backend(backend: Box<dyn Backend>) -> Self {
+        let (commands, rx) = mpsc::channel();
+        let shared = Arc::new(Shared::default());
+        let mut engine = Engine::new(backend, Arc::clone(&shared));
+        thread::Builder::new()
+            .name("playback".into())
+            .spawn(move || engine.run(rx))
+            .expect("failed to spawn the playback thread");
+        Self { commands, shared }
+    }
+
+    fn request<T>(&self, command: impl FnOnce(Reply<T>) -> Command) -> Result<T, PlayerError> {
+        let (reply, result) = mpsc::channel();
+        self.commands
+            .send(command(reply))
+            .map_err(|_| PlayerError::EngineGone)?;
+        result.recv().map_err(|_| PlayerError::EngineGone)
+    }
+}
+
+impl Default for AudioEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Player for AudioEngine {
+    fn play(&self, path: &Path) -> Result<(), PlayerError> {
+        self.request(|r| Command::Play(path.to_owned(), r))?
+    }
+
+    fn pause(&self) {
+        let _ = self.request(Command::Pause);
+    }
+
+    fn resume(&self) -> Result<(), PlayerError> {
+        self.request(Command::Resume)?
+    }
+
+    fn stop(&self) {
+        let _ = self.request(Command::Stop);
+    }
+
+    fn seek(&self, position: Duration) -> Result<(), PlayerError> {
+        self.request(|r| Command::Seek(position, r))?
+    }
+
+    fn set_volume(&self, volume: f32) {
+        let volume = if volume.is_nan() {
+            0.0
+        } else {
+            volume.clamp(0.0, 1.0)
+        };
+        let _ = self.request(|r| Command::SetVolume(volume, r));
+    }
+
+    fn status(&self) -> PlayerStatus {
+        self.shared.status()
+    }
+
+    fn output_devices(&self) -> Result<Vec<OutputDevice>, PlayerError> {
+        self.request(Command::Devices)?
+    }
+
+    fn set_output_device(&self, id: Option<&str>) -> Result<(), PlayerError> {
+        self.request(|r| Command::SetDevice(id.map(str::to_owned), r))?
+    }
+
+    fn subscribe(&self) -> mpsc::Receiver<PlayerEvent> {
+        let (tx, rx) = mpsc::channel();
+        self.shared.subscribers.lock().unwrap().push(tx);
+        rx
+    }
+}
+
+/// What the engine publishes for [`Player::status`] and [`Player::subscribe`].
+#[derive(Default)]
+struct Shared {
+    status: Mutex<Published>,
+    subscribers: Mutex<Vec<mpsc::Sender<PlayerEvent>>>,
+}
+
+struct Published {
+    status: PlayerStatus,
+    clock: Option<Clock>,
+}
+
+impl Default for Published {
+    fn default() -> Self {
+        Self {
+            status: PlayerStatus {
+                state: PlayState::Stopped,
+                path: None,
+                position_ms: 0,
+                duration_ms: None,
+                volume: 1.0,
+                output_device: None,
+            },
+            clock: None,
+        }
+    }
+}
+
+impl Shared {
+    fn status(&self) -> PlayerStatus {
+        let published = self.status.lock().unwrap();
+        let mut status = published.status.clone();
+        if let Some(clock) = &published.clock {
+            let ms = clock.position().as_millis() as u64;
+            status.position_ms = status.duration_ms.map_or(ms, |d| ms.min(d));
+        }
+        status
+    }
+
+    fn update(&self, f: impl FnOnce(&mut Published)) {
+        f(&mut self.status.lock().unwrap());
+    }
+
+    fn emit(&self, event: PlayerEvent) {
+        self.subscribers
+            .lock()
+            .unwrap()
+            .retain(|s| s.send(event.clone()).is_ok());
+    }
+}
+
+/// Turns the output's count of samples played into a position in the Song.
+#[derive(Clone)]
+struct Clock {
+    /// The Song position of the sample written at `mark`.
+    base: Duration,
+    mark: u64,
+    format: Format,
+    state: Arc<StreamState>,
+}
+
+impl Clock {
+    fn position(&self) -> Duration {
+        let samples = self.state.read().saturating_sub(self.mark);
+        let frames = samples / self.format.channels as u64;
+        self.base + Duration::from_secs_f64(frames as f64 / f64::from(self.format.rate))
+    }
+}
+
+/// An open output device with the ring buffer that feeds it.
+struct Output {
+    stream: Box<dyn Stream>,
+    producer: rtrb::Producer<f32>,
+    state: Arc<StreamState>,
+    format: Format,
+    /// Samples written to the ring buffer so far.
+    written: u64,
+    running: bool,
+}
+
+impl Output {
+    /// Writes as much of `samples` as fits, in whole frames. Returns how many were written.
+    fn write(&mut self, samples: &[f32]) -> usize {
+        let ch = self.format.channels;
+        let n = (self.producer.slots() / ch * ch).min(samples.len());
+        if n == 0 {
+            return 0;
+        }
+        if let Ok(chunk) = self.producer.write_chunk_uninit(n) {
+            chunk.fill_from_iter(samples[..n].iter().copied());
+            self.written += n as u64;
+            n
+        } else {
+            0
+        }
+    }
+
+    /// Drops everything buffered but not yet heard.
+    fn flush(&mut self) {
+        self.state.discard_until(self.written);
+    }
+
+    fn drained(&self) -> bool {
+        self.state.read() >= self.written
+    }
+}
+
+/// The Song being played.
+///
+/// Gapless playback (#32) adds a second, preloaded Song here, whose audio is written
+/// to the ring buffer right after this one's instead of waiting for it to drain.
+struct Song {
+    path: PathBuf,
+    decoder: Decoder,
+    converter: Option<Converter>,
+    decoded: Vec<f32>,
+    /// Converted audio waiting for room in the ring buffer.
+    pending: Vec<f32>,
+    pending_pos: usize,
+    /// The decoder has reached the end; only `pending` is left.
+    decoded_all: bool,
+}
+
+impl Song {
+    fn new(path: PathBuf, decoder: Decoder) -> Self {
+        Self {
+            path,
+            decoder,
+            converter: None,
+            decoded: Vec::new(),
+            pending: Vec::new(),
+            pending_pos: 0,
+            decoded_all: false,
+        }
+    }
+
+    fn seek(&mut self, position: Duration) -> Result<(), PlayerError> {
+        let at_end = self.decoder.duration().is_some_and(|d| position >= d);
+        if !at_end {
+            self.decoder.seek(position)?;
+        }
+        if let Some(c) = &mut self.converter {
+            c.reset();
+        }
+        self.pending.clear();
+        self.pending_pos = 0;
+        self.decoded_all = at_end;
+        Ok(())
+    }
+
+    /// Moves audio towards the device. Returns false when it can't make progress now
+    /// (the ring buffer is full, or everything has been written).
+    fn pump(&mut self, output: &mut Output) -> Result<bool, PlayerError> {
+        if self.pending_pos < self.pending.len() {
+            let n = output.write(&self.pending[self.pending_pos..]);
+            self.pending_pos += n;
+            return Ok(n > 0);
+        }
+        if self.decoded_all {
+            return Ok(false);
+        }
+        self.pending.clear();
+        self.pending_pos = 0;
+        self.decoded.clear();
+        match self.decoder.next_chunk(&mut self.decoded)? {
+            Some(format) => {
+                let to = output.format;
+                let converter = match &mut self.converter {
+                    Some(c) if c.from() == format => c,
+                    slot => {
+                        // A format change mid-Song (rare): play out what the old
+                        // converter holds, then start a new one.
+                        if let Some(old) = slot.as_mut() {
+                            old.finish(&mut self.pending);
+                        }
+                        slot.insert(Converter::new(format, to))
+                    }
+                };
+                converter.process(&self.decoded, &mut self.pending);
+            }
+            None => {
+                if let Some(c) = &mut self.converter {
+                    c.finish(&mut self.pending);
+                }
+                self.decoded_all = true;
+            }
+        }
+        Ok(true)
+    }
+}
+
+struct Engine {
+    backend: Box<dyn Backend>,
+    shared: Arc<Shared>,
+    controls: Arc<Controls>,
+    /// The user's chosen output device; `None` follows the system default.
+    device: Option<String>,
+    output: Option<Output>,
+    song: Option<Song>,
+    paused_since: Option<Instant>,
+}
+
+impl Engine {
+    fn new(backend: Box<dyn Backend>, shared: Arc<Shared>) -> Self {
+        Self {
+            backend,
+            shared,
+            controls: Arc::new(Controls::new(1.0)),
+            device: None,
+            output: None,
+            song: None,
+            paused_since: None,
+        }
+    }
+
+    fn run(&mut self, rx: mpsc::Receiver<Command>) {
+        loop {
+            let command = if self.can_pump() {
+                match rx.try_recv() {
+                    Ok(c) => Some(c),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => return,
+                }
+            } else if self.song.is_some() {
+                match rx.recv_timeout(TICK) {
+                    Ok(c) => Some(c),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            } else {
+                match rx.recv() {
+                    Ok(c) => Some(c),
+                    Err(_) => return,
+                }
+            };
+            if let Some(command) = command {
+                self.handle(command);
+            }
+            self.tick();
+        }
+    }
+
+    fn handle(&mut self, command: Command) {
+        match command {
+            Command::Play(path, reply) => {
+                let _ = reply.send(self.play(path));
+            }
+            Command::Pause(reply) => {
+                self.pause();
+                let _ = reply.send(());
+            }
+            Command::Resume(reply) => {
+                let _ = reply.send(self.resume());
+            }
+            Command::Stop(reply) => {
+                self.stop();
+                let _ = reply.send(());
+            }
+            Command::Seek(position, reply) => {
+                let _ = reply.send(self.seek(position));
+            }
+            Command::SetVolume(volume, reply) => {
+                self.controls.set_volume(volume);
+                self.shared.update(|p| p.status.volume = volume);
+                let _ = reply.send(());
+            }
+            Command::Devices(reply) => {
+                let _ = reply.send(self.backend.devices());
+            }
+            Command::SetDevice(id, reply) => {
+                let _ = reply.send(self.set_device(id));
+            }
+            #[cfg(test)]
+            Command::Buffered(reply) => {
+                let _ = reply.send(!self.can_pump());
+            }
+        }
+    }
+
+    fn play(&mut self, path: PathBuf) -> Result<(), PlayerError> {
+        let decoder = match Decoder::open(&path) {
+            Ok(d) => d,
+            Err(e) => {
+                self.stop();
+                return Err(e);
+            }
+        };
+        let duration = decoder.duration();
+        self.song = Some(Song::new(path.clone(), decoder));
+        self.controls.set_paused(false);
+        self.paused_since = None;
+        if let Err(e) = self.ensure_output() {
+            self.stop();
+            return Err(e);
+        }
+        let output = self.output.as_mut().expect("output just opened");
+        output.flush();
+        if !output.running {
+            output.stream.set_running(true);
+            output.running = true;
+        }
+        let clock = Clock {
+            base: Duration::ZERO,
+            mark: output.written,
+            format: output.format,
+            state: Arc::clone(&output.state),
+        };
+        self.shared.update(|p| {
+            p.status.state = PlayState::Playing;
+            p.status.path = Some(path.clone());
+            p.status.position_ms = 0;
+            p.status.duration_ms = duration.map(|d| d.as_millis() as u64);
+            p.clock = Some(clock);
+        });
+        self.shared.emit(PlayerEvent::Started { path });
+        Ok(())
+    }
+
+    fn pause(&mut self) {
+        if self.song.is_none() || self.paused_since.is_some() {
+            return;
+        }
+        self.controls.set_paused(true);
+        self.paused_since = Some(Instant::now());
+        self.shared.update(|p| p.status.state = PlayState::Paused);
+    }
+
+    fn resume(&mut self) -> Result<(), PlayerError> {
+        if self.song.is_none() || self.paused_since.is_none() {
+            return Ok(());
+        }
+        if self.output.is_none() {
+            // The output was lost while paused: open one and carry on from here.
+            let position = self.position();
+            self.reopen(position)?;
+        }
+        let output = self.output.as_mut().expect("output is open");
+        if !output.running {
+            output.stream.set_running(true);
+            output.running = true;
+        }
+        self.controls.set_paused(false);
+        self.paused_since = None;
+        self.shared.update(|p| p.status.state = PlayState::Playing);
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        self.song = None;
+        self.output = None;
+        self.paused_since = None;
+        self.controls.set_paused(false);
+        self.shared.update(|p| {
+            p.status.state = PlayState::Stopped;
+            p.status.path = None;
+            p.status.position_ms = 0;
+            p.status.duration_ms = None;
+            p.clock = None;
+        });
+    }
+
+    fn seek(&mut self, position: Duration) -> Result<(), PlayerError> {
+        let Some(song) = &mut self.song else {
+            return Ok(());
+        };
+        let position = song
+            .decoder
+            .duration()
+            .map_or(position, |d| position.min(d));
+        song.seek(position)?;
+        if let Some(output) = &mut self.output {
+            output.flush();
+            let clock = Clock {
+                base: position,
+                mark: output.written,
+                format: output.format,
+                state: Arc::clone(&output.state),
+            };
+            self.shared.update(|p| p.clock = Some(clock));
+        } else {
+            // No output (it was lost): remember where to resume from.
+            self.shared.update(|p| {
+                if let Some(clock) = &mut p.clock {
+                    clock.base = position;
+                    clock.mark = clock.state.read();
+                }
+            });
+        }
+        Ok(())
+    }
+
+    fn set_device(&mut self, id: Option<String>) -> Result<(), PlayerError> {
+        if let Some(id) = &id
+            && !self.backend.devices()?.iter().any(|d| &d.id == id)
+        {
+            return Err(PlayerError::UnknownDevice(id.clone()));
+        }
+        let previous = std::mem::replace(&mut self.device, id.clone());
+        if self.output.is_some() {
+            let position = self.position();
+            if let Err(e) = self.reopen(position) {
+                // Go back to the device that was working.
+                self.device = previous;
+                let _ = self.reopen(position);
+                return Err(e);
+            }
+        }
+        self.shared.update(|p| p.status.output_device = id);
+        Ok(())
+    }
+
+    /// The position heard so far in the current Song.
+    fn position(&self) -> Duration {
+        self.shared
+            .status
+            .lock()
+            .unwrap()
+            .clock
+            .as_ref()
+            .map_or(Duration::ZERO, Clock::position)
+    }
+
+    fn ensure_output(&mut self) -> Result<(), PlayerError> {
+        if self.output.is_some() {
+            return Ok(());
+        }
+        let controls = Arc::clone(&self.controls);
+        let mut ring = None;
+        let stream = self.backend.open(self.device.as_deref(), &mut |format| {
+            let capacity = format.rate as usize * format.channels * BUFFER_SECONDS;
+            let (producer, consumer) = rtrb::RingBuffer::new(capacity);
+            let state = Arc::new(StreamState::default());
+            ring = Some((producer, Arc::clone(&state)));
+            Renderer::new(
+                consumer,
+                format,
+                Arc::clone(&controls),
+                state,
+                DspChain::default(),
+            )
+        })?;
+        let (producer, state) = ring.expect("the backend connects a renderer");
+        let format = stream.format();
+        self.output = Some(Output {
+            stream,
+            producer,
+            state,
+            format,
+            written: 0,
+            running: true,
+        });
+        Ok(())
+    }
+
+    /// Closes the output, opens a new one (on the chosen device, or the default) and
+    /// picks the Song up again at `position`.
+    fn reopen(&mut self, position: Duration) -> Result<(), PlayerError> {
+        let old = self.output.take().map(|o| o.stream.device());
+        self.ensure_output()?;
+        let output = self.output.as_mut().expect("output just opened");
+        if self.paused_since.is_some() {
+            output.stream.set_running(false);
+            output.running = false;
+        }
+        let device = output.stream.device();
+        let clock = Clock {
+            base: position,
+            mark: 0,
+            format: output.format,
+            state: Arc::clone(&output.state),
+        };
+        if let Some(song) = &mut self.song {
+            song.converter = None;
+            song.seek(position)?;
+        }
+        self.shared.update(|p| p.clock = Some(clock));
+        if old.as_ref() != Some(&device) {
+            self.shared.emit(PlayerEvent::OutputChanged { device });
+        }
+        Ok(())
+    }
+
+    fn can_pump(&self) -> bool {
+        let Some(song) = &self.song else {
+            return false;
+        };
+        let Some(output) = &self.output else {
+            return false;
+        };
+        let has_audio = !song.decoded_all || song.pending_pos < song.pending.len();
+        has_audio && output.producer.slots() >= output.format.channels
+    }
+
+    fn tick(&mut self) {
+        self.check_output();
+
+        let (Some(song), Some(output)) = (&mut self.song, &mut self.output) else {
+            return;
+        };
+        let mut failure = None;
+        for _ in 0..PACKETS_PER_TURN {
+            match song.pump(output) {
+                Ok(true) => continue,
+                Ok(false) => break,
+                Err(e) => {
+                    failure = Some(e);
+                    break;
+                }
+            }
+        }
+        let finished = song.decoded_all && song.pending_pos >= song.pending.len();
+        let path = song.path.clone();
+
+        if let Some(e) = failure {
+            log::warn!("stopping {}: {e}", path.display());
+            self.stop();
+            self.shared.emit(PlayerEvent::Failed {
+                path,
+                message: e.to_string(),
+            });
+        } else if finished && output.drained() {
+            // Gapless playback (#32) starts the next Song before this point.
+            self.stop();
+            self.shared.emit(PlayerEvent::Ended { path });
+        } else if let Some(since) = self.paused_since
+            && output.running
+            && since.elapsed() >= IDLE_AFTER
+        {
+            output.stream.set_running(false);
+            output.running = false;
+        }
+    }
+
+    /// Reacts to the output device going away or being rerouted by the OS.
+    fn check_output(&mut self) {
+        let Some(output) = &self.output else { return };
+        match output.state.take_failure() {
+            None => {}
+            Some(Failure::Rerouted) => {
+                let device = self
+                    .backend
+                    .devices()
+                    .ok()
+                    .and_then(|ds| ds.into_iter().find(|d| d.is_default));
+                if let Some(device) = device {
+                    self.shared.emit(PlayerEvent::OutputChanged { device });
+                }
+            }
+            Some(Failure::Lost) => {
+                let position = self.position();
+                if let Err(e) = self.reopen(position) {
+                    log::warn!("no audio output: {e}");
+                    self.output = None;
+                    if self.paused_since.is_none() {
+                        self.controls.set_paused(true);
+                        self.paused_since = Some(Instant::now());
+                    }
+                    self.shared.update(|p| {
+                        p.status.state = PlayState::Paused;
+                        if let Some(clock) = &mut p.clock {
+                            clock.base = position;
+                            clock.mark = clock.state.read();
+                        }
+                    });
+                    self.shared.emit(PlayerEvent::OutputLost {
+                        message: e.to_string(),
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::playback::decode::tests::{FIXTURE_AMPLITUDE, FIXTURES, fixture};
+    use crate::playback::output::fake::FakeBackend;
+    use crate::playback::test_support::write_wav;
+
+    const CD: Format = Format {
+        rate: 44_100,
+        channels: 2,
+    };
+    const DAT: Format = Format {
+        rate: 48_000,
+        channels: 2,
+    };
+
+    fn engine(devices: &[(&str, Format)]) -> (AudioEngine, FakeBackend) {
+        let fake = FakeBackend::new(devices);
+        (AudioEngine::with_backend(Box::new(fake.clone())), fake)
+    }
+
+    /// Waits for the engine thread to catch up with something.
+    fn eventually(what: &str, mut f: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !f() {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "timed out: {what}"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Waits until the decoder has filled the buffer, so pulls don't underrun.
+    fn buffered(player: &AudioEngine) {
+        eventually("the buffer fills", || {
+            player.request(Command::Buffered).unwrap()
+        });
+    }
+
+    /// Pulls audio like a device would, until `done` or a time limit.
+    fn play_until(fake: &FakeBackend, mut done: impl FnMut() -> bool) -> Vec<f32> {
+        let mut heard = Vec::new();
+        let start = Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "timed out playing"
+            );
+            heard.extend(fake.pull(512));
+            thread::sleep(Duration::from_millis(1));
+        }
+        heard
+    }
+
+    /// How many frames of a sine of `amplitude` the audio holds, by its energy. Robust
+    /// to fades, codec priming and underrun gaps.
+    fn tone_frames(samples: &[f32], channels: usize, amplitude: f32) -> usize {
+        let energy: f64 = samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+        (energy / (channels as f64 * f64::from(amplitude).powi(2) / 2.0)) as usize
+    }
+
+    fn tone(dir: &Path, seconds: f32) -> PathBuf {
+        let path = dir.join("tone.wav");
+        write_wav(&path, 44_100, 2, seconds);
+        path
+    }
+
+    #[test]
+    fn plays_every_format_to_the_end() {
+        for name in FIXTURES {
+            let (player, fake) = engine(&[("speakers", DAT)]);
+            let events = player.subscribe();
+            let path = fixture(name);
+            player.play(&path).unwrap();
+            assert_eq!(
+                events.recv().unwrap(),
+                PlayerEvent::Started { path: path.clone() }
+            );
+
+            let heard = play_until(&fake, || player.status().state == PlayState::Stopped);
+            // Half a second of the fixtures' tone, at 48 kHz. (MP3 at 64 kb/s loses
+            // about a tenth of the tone's energy in encoding.)
+            let frames = tone_frames(&heard, 2, FIXTURE_AMPLITUDE);
+            assert!(
+                (21_000..=25_000).contains(&frames),
+                "{name}: {frames} frames of tone"
+            );
+            assert_eq!(
+                events.recv().unwrap(),
+                PlayerEvent::Ended { path },
+                "{name}"
+            );
+            assert_eq!(fake.current(), None, "{name}: the output closes at the end");
+        }
+    }
+
+    #[test]
+    fn reports_position_and_duration_as_heard() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 2.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&path).unwrap();
+
+        let status = player.status();
+        assert_eq!(status.state, PlayState::Playing);
+        assert_eq!(status.path.as_deref(), Some(path.as_path()));
+        assert_eq!(status.duration_ms, Some(2000));
+        assert_eq!(status.position_ms, 0);
+
+        buffered(&player);
+        fake.pull(4410);
+        let position = player.status().position_ms;
+        assert!((99..=101).contains(&position), "{position} ms");
+    }
+
+    #[test]
+    fn pause_holds_the_position_and_resume_continues() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 2.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&path).unwrap();
+        buffered(&player);
+        fake.pull(4410);
+
+        player.pause();
+        assert_eq!(player.status().state, PlayState::Paused);
+        fake.pull(4410); // the fade-out
+        let held = player.status().position_ms;
+        fake.pull(44_100);
+        assert_eq!(player.status().position_ms, held);
+        assert!(fake.pull(100).iter().all(|&s| s == 0.0));
+
+        player.resume().unwrap();
+        assert_eq!(player.status().state, PlayState::Playing);
+        fake.pull(4410);
+        assert!(player.status().position_ms > held);
+    }
+
+    #[test]
+    fn seeks_while_playing_and_while_paused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 3.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&path).unwrap();
+        buffered(&player);
+        fake.pull(4410);
+
+        player.seek(Duration::from_millis(2500)).unwrap();
+        assert_eq!(player.status().position_ms, 2500);
+        eventually("the decoder refills", || {
+            fake.pull(441);
+            player.status().position_ms >= 2510
+        });
+
+        player.pause();
+        player.seek(Duration::from_millis(1000)).unwrap();
+        assert_eq!(player.status().position_ms, 1000);
+        assert_eq!(player.status().state, PlayState::Paused);
+
+        // Seeking past the end plays nothing more and ends the Song.
+        player.resume().unwrap();
+        player.seek(Duration::from_secs(60)).unwrap();
+        assert_eq!(player.status().position_ms, 3000);
+        play_until(&fake, || player.status().state == PlayState::Stopped);
+    }
+
+    #[test]
+    fn plays_only_the_audio_after_the_seek_point() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 1.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&path).unwrap();
+        buffered(&player);
+        player.seek(Duration::from_millis(900)).unwrap();
+
+        let heard = play_until(&fake, || player.status().state == PlayState::Stopped);
+        let frames = tone_frames(&heard, 2, 0.5);
+        assert!((4_000..=4_500).contains(&frames), "{frames} frames of tone");
+    }
+
+    #[test]
+    fn volume_scales_the_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 1.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.set_volume(0.25);
+        player.play(&path).unwrap();
+        buffered(&player);
+        let peak = fake.pull(4410).iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        // The tone peaks at 0.5.
+        assert!((peak - 0.125).abs() < 0.01, "peak {peak}");
+        assert_eq!(player.status().volume, 0.25);
+
+        player.set_volume(7.0);
+        assert_eq!(player.status().volume, 1.0, "clamped");
+    }
+
+    #[test]
+    fn switches_output_device_mid_song_without_losing_the_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 2.0);
+        let (player, fake) = engine(&[("speakers", CD), ("usb", DAT)]);
+        let devices = player.output_devices().unwrap();
+        assert_eq!(devices.len(), 2);
+        assert!(devices[0].is_default);
+
+        player.play(&path).unwrap();
+        let events = player.subscribe();
+        buffered(&player);
+        fake.pull(22_050);
+        let before = player.status().position_ms;
+
+        player.set_output_device(Some("usb")).unwrap();
+        assert_eq!(fake.current().as_deref(), Some("usb"));
+        let status = player.status();
+        assert_eq!(status.output_device.as_deref(), Some("usb"));
+        assert_eq!(status.position_ms, before);
+        assert!(matches!(
+            events.recv().unwrap(),
+            PlayerEvent::OutputChanged { device } if device.id == "usb"
+        ));
+
+        // The new device runs at 48 kHz: 4800 frames are 100 ms.
+        buffered(&player);
+        fake.pull(4800);
+        let after = player.status().position_ms;
+        assert!(
+            (before + 99..=before + 101).contains(&after),
+            "{before} → {after}"
+        );
+
+        assert!(matches!(
+            player.set_output_device(Some("nope")),
+            Err(PlayerError::UnknownDevice(_))
+        ));
+        player.set_output_device(None).unwrap();
+        assert_eq!(fake.current().as_deref(), Some("speakers"));
+    }
+
+    #[test]
+    fn a_chosen_device_applies_to_the_next_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 0.1);
+        let (player, fake) = engine(&[("speakers", CD), ("usb", DAT)]);
+        player.set_output_device(Some("usb")).unwrap();
+        assert_eq!(fake.current(), None, "nothing opens until something plays");
+        player.play(&path).unwrap();
+        assert_eq!(fake.current().as_deref(), Some("usb"));
+    }
+
+    #[test]
+    fn falls_back_to_the_default_device_when_the_chosen_one_is_unplugged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 2.0);
+        let (player, fake) = engine(&[("speakers", CD), ("usb", DAT)]);
+        player.set_output_device(Some("usb")).unwrap();
+        player.play(&path).unwrap();
+        let events = player.subscribe();
+        buffered(&player);
+        fake.pull(4800);
+
+        fake.unplug("usb");
+        eventually("playback moves", || {
+            fake.current().as_deref() == Some("speakers")
+        });
+        assert!(matches!(
+            events.recv().unwrap(),
+            PlayerEvent::OutputChanged { device } if device.id == "speakers"
+        ));
+        assert_eq!(player.status().state, PlayState::Playing);
+        assert!((95..=105).contains(&player.status().position_ms));
+    }
+
+    #[test]
+    fn pauses_when_no_output_device_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 2.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&path).unwrap();
+        let events = player.subscribe();
+
+        fake.unplug("speakers");
+        assert!(matches!(
+            events.recv().unwrap(),
+            PlayerEvent::OutputLost { .. }
+        ));
+        assert_eq!(player.status().state, PlayState::Paused);
+        assert!(matches!(player.resume(), Err(PlayerError::NoOutputDevice)));
+        assert_eq!(player.status().state, PlayState::Paused);
+    }
+
+    #[test]
+    fn a_long_pause_stops_the_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 1.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&path).unwrap();
+        player.pause();
+        eventually("the device stops", || !fake.running());
+        player.resume().unwrap();
+        assert!(fake.running());
+    }
+
+    #[test]
+    fn playing_a_bad_file_fails_and_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = tone(dir.path(), 1.0);
+        let bad = dir.path().join("bad.mp3");
+        std::fs::write(&bad, b"not audio").unwrap();
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&good).unwrap();
+
+        assert!(matches!(
+            player.play(&bad),
+            Err(PlayerError::Unsupported(_))
+        ));
+        assert_eq!(player.status().state, PlayState::Stopped);
+        assert_eq!(fake.current(), None);
+    }
+
+    #[test]
+    fn a_truncated_file_plays_what_it_has_then_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 1.0);
+        let bytes = std::fs::read(&path).unwrap();
+        // The header still promises a full second.
+        std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+
+        let (player, fake) = engine(&[("speakers", CD)]);
+        let events = player.subscribe();
+        player.play(&path).unwrap();
+        let heard = play_until(&fake, || player.status().state == PlayState::Stopped);
+        events.recv().unwrap(); // Started
+        assert_eq!(events.recv().unwrap(), PlayerEvent::Ended { path });
+        let frames = tone_frames(&heard, 2, 0.5);
+        assert!(
+            (21_000..=22_100).contains(&frames),
+            "{frames} frames of tone"
+        );
+    }
+
+    #[test]
+    fn stop_closes_the_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 1.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&path).unwrap();
+        player.stop();
+        assert_eq!(player.status().state, PlayState::Stopped);
+        assert_eq!(player.status().path, None);
+        assert_eq!(fake.current(), None);
+        // Stopped: these do nothing.
+        player.pause();
+        player.seek(Duration::from_secs(1)).unwrap();
+        player.resume().unwrap();
+        assert_eq!(player.status().state, PlayState::Stopped);
+    }
+
+    #[test]
+    fn playing_another_song_reuses_the_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 1.0);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&path).unwrap();
+        player.play(&path).unwrap();
+        assert_eq!(fake.opened(), 1);
+    }
+}
