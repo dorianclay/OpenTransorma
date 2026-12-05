@@ -377,23 +377,37 @@ const PROTECTED_FIELDS: &[&str] = &[
     "WXXX",
 ];
 
+/// Whether `name` is a valid field name: upper-case ASCII, no `=`.
+fn is_valid_field_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| (0x20..=0x7d).contains(&b) && b != b'=' && !b.is_ascii_lowercase())
+}
+
+/// DJ Data, technical fields, lyrics and ReplayGain: never shown in the editor, never
+/// written.
+fn is_protected_field(name: &str) -> bool {
+    is_dj_text_key(name) || PROTECTED_FIELDS.contains(&name) || name.starts_with("REPLAYGAIN_")
+}
+
+/// Whether the tag editor may show and write the field `name` (a normalised name as
+/// [`super::read_file`] reports it): a valid name that isn't DJ Data, a technical field,
+/// lyrics or ReplayGain. [`write_tags`] refuses every other field.
+pub fn is_editable_field(name: &str) -> bool {
+    is_valid_field_name(name) && !is_protected_field(name)
+}
+
 fn validate(edit: &TagEdit) -> Result<(), WriteError> {
     let mut seen = BTreeSet::new();
     for f in &edit.fields {
         let name = f.field.as_str();
-        let valid = !name.is_empty()
-            && name
-                .bytes()
-                .all(|b| (0x20..=0x7d).contains(&b) && b != b'=' && !b.is_ascii_lowercase());
-        if !valid {
+        if !is_valid_field_name(name) {
             return Err(WriteError::InvalidEdit(format!(
                 "{name:?} isn't a valid field name (upper-case ASCII, no '=')"
             )));
         }
-        if is_dj_text_key(name)
-            || PROTECTED_FIELDS.contains(&name)
-            || name.starts_with("REPLAYGAIN_")
-        {
+        if is_protected_field(name) {
             return Err(WriteError::ProtectedField(name.to_owned()));
         }
         if !seen.insert(name) {

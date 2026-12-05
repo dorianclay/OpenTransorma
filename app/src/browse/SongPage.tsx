@@ -11,6 +11,7 @@ import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
 import { showToast } from '../playlists/store'
 import { Link } from '../router'
 import type { Route } from '../routes'
+import { editTags } from '../tags/open'
 import { CloudBadge } from '../views/SongTable'
 import * as browse from './api'
 import { useLoad } from './load'
@@ -94,6 +95,9 @@ export function SongPage({ id }: { id: string }) {
         </button>
         <button type="button" className="button" onClick={(e) => setAdding({ x: e.clientX, y: e.clientY })}>
           Add to Playlist…
+        </button>
+        <button type="button" className="button" onClick={() => editTags([id])}>
+          Edit tags
         </button>
       </Hero>
 

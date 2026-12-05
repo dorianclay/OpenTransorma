@@ -43,6 +43,7 @@ pub use actions::{
     record_write_failure, reimport_playlist, reject_link, relink, remove_missing,
     set_gap_checklist, split_on, swap_in, undismiss, variant_songs,
 };
+pub(crate) use items::{parse_variant_subject, variant_key};
 
 /// The `library_setting` key holding when the Library's first scan ran (Unix ms).
 pub const FIRST_SCAN_SETTING: &str = "crate.first_scan_at";
