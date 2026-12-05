@@ -9,7 +9,7 @@ import type { Player } from '../player'
 import { Link } from '../router'
 import { useRouter } from '../routes'
 import { Icon } from '../shell/Icon'
-import { ActivityIndicator } from '../shell/LibraryStatus'
+import { ActivityIndicator, RescanButton } from '../shell/LibraryStatus'
 import { SongTable } from './SongTable'
 
 export function FilesPage({ folder = '', library, player }: { folder?: string; library: Library; player: Player }) {
@@ -28,6 +28,7 @@ export function FilesPage({ folder = '', library, player }: { folder?: string; l
     <section className="page-body files">
       <div className="files-head">
         <h1 className="page-title">Files</h1>
+        <RescanButton status={status} onRescan={library.rescan} />
         <button type="button" className="button" onClick={chooseRootFolder}>
           {libraryKey ? 'Change Root Folder…' : 'Choose Root Folder…'}
         </button>

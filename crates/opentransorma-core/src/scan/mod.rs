@@ -5,6 +5,8 @@
 //! cloud-only flag), matches files that moved to the Songs they belong to (see
 //! `matching.rs`) and marks Songs whose file is gone Missing. [`read_tags`] then reads
 //! the Tags and audio key of local Songs on background threads that never download.
+//! While the Library is open, [`watch`] reports changed paths and [`refresh`] re-checks
+//! them without a full walk.
 
 mod cloud;
 #[cfg(target_os = "macos")]
@@ -12,8 +14,10 @@ mod macos;
 mod matching;
 mod playlists;
 mod read_tags;
+mod refresh;
 pub mod rules;
 mod walk;
+pub mod watch;
 #[cfg(windows)]
 mod windows;
 
@@ -32,6 +36,7 @@ use matching::{Candidate, Verdict};
 pub use cloud::{DownloadsForbidden, forbid_downloads_on_this_thread, is_download_refused};
 pub use playlists::{IMPORTED_FOLDER, ImportedPlaylist, PlaylistImportReport, UnresolvedEntry};
 pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
+pub use refresh::{Refresh, refresh};
 pub use rules::FileKind;
 pub use walk::{FileId, FoundFile, Walk, WalkProblem, walk};
 
@@ -1032,5 +1037,7 @@ mod tests {
         assert_eq!(walk.files.len(), 100_000);
         assert_eq!(first.new_songs, 100_000);
         assert!(walked.as_secs() < 10);
+        // The re-check on open: seconds for 100k files.
+        assert!(rescan.as_secs() < 10);
     }
 }

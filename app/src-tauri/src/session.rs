@@ -434,6 +434,8 @@ pub struct Session {
     measured_up_to: Option<Vec<u8>>,
     measuring: bool,
     plays: SharedPlays,
+    /// Watching the open Library's Root Folder for changes.
+    watching: Option<watching::Watching>,
 }
 
 impl Session {
@@ -454,6 +456,7 @@ impl Session {
             measured_up_to: None,
             measuring: false,
             plays,
+            watching: None,
         }
     }
 
@@ -575,7 +578,8 @@ impl Session {
         }
     }
 
-    /// The scan on open: walk the Root Folder, then read pending Tags in the background.
+    /// The scan on open, the **Rescan** command, and what the file watcher falls back on:
+    /// walk the Root Folder, then read pending and stale Tags in the background.
     pub fn rescan(&mut self) {
         let Some(device_id) = self.device_id() else {
             return;
@@ -591,10 +595,7 @@ impl Session {
         }
         *activity = Activity::Scanning;
         self.announce();
-        let State::Open {
-            library, activity, ..
-        } = &mut self.state
-        else {
+        let State::Open { library, .. } = &mut self.state else {
             return;
         };
         match scan::scan(library, device_id) {
@@ -606,6 +607,17 @@ impl Session {
             ),
             Err(e) => log::warn!("scan failed: {e}"),
         }
+        self.read_tags_now();
+    }
+
+    /// Starts reading the Tags of Songs whose Tags are pending or stale.
+    fn read_tags_now(&mut self) {
+        let State::Open {
+            library, activity, ..
+        } = &mut self.state
+        else {
+            return;
+        };
         let reading = TagReading::start(library);
         *activity = match &reading {
             Ok(reading) => Activity::ReadingTags {
@@ -748,6 +760,7 @@ impl Session {
     /// Runs whatever is due: heartbeat and publish while open, watching the lease
     /// while waiting for it.
     fn tick(&mut self, now: Instant) {
+        self.settle_changes(now);
         match &mut self.state {
             State::Open {
                 library, schedule, ..
@@ -810,7 +823,10 @@ impl Session {
         match &self.state {
             State::Open {
                 schedule, library, ..
-            } if !library.is_read_only() => Some(schedule.next_wake()),
+            } if !library.is_read_only() => Some(
+                self.watch_due()
+                    .map_or(schedule.next_wake(), |due| due.min(schedule.next_wake())),
+            ),
             State::LeaseHeld {
                 waiting: true,
                 next_poll,
@@ -832,6 +848,7 @@ impl Session {
         self.stop = Arc::default();
         self.measuring = false;
         self.measured_up_to = None;
+        self.watching = None;
         match std::mem::replace(&mut self.state, State::Closed) {
             State::Open { library, .. } => {
                 match (*library).close() {
@@ -862,6 +879,7 @@ impl Session {
                     activity: Activity::Idle,
                 };
                 self.emit(SessionEvent::Opened(id));
+                self.start_watching();
                 // Announced by the scan (or below, when there is nothing to scan), so
                 // the UI never sees an idle Library about to start scanning.
                 self.rescan();
@@ -1018,3 +1036,4 @@ fn pump_tags(handle: LibraryHandle, epoch: u64, reading: TagReading) {
 
 #[cfg(test)]
 mod tests;
+mod watching;

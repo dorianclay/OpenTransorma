@@ -32,6 +32,15 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); storage is i
 - **Waiting for writes to finish:** when another tool such as Serato or Mp3tag rewrites a file, wait until it has been unchanged for ~2 s, then re-read it. If that Song is open in the tag editor, the field-conflict prompt from [Tag editing](tag-editing.md) applies.
 - **Manual:** a **Rescan** command.
 - **Changed while cloud-only:** if the size or modified time of a cloud-only file changes, its cached Tags are marked stale and refreshed when the file is next local.
+- **As built:**
+  - **On open** and on **Rescan**, the full fast walk runs (with matching), then the tag readers read every `pending` or `stale` local Song. Measured: 1.4 s for a re-check of 100k unchanged files (release build, macOS, local SSD).
+  - **Settling:** each path the watcher reports waits until it has had no events for 2 s and its size and modified time (by `lstat`) are the same as when last seen; a file still growing waits again.
+  - **Settled paths** are looked at by `lstat` alone. An audio file at a Song's own path is recorded as the scan would record it (a changed size or modified time makes its Tags `stale`; a Missing Song whose file is back is present again), and the tag readers read it. Anything only matching can sort out runs the full scan instead: a new audio file (it may be a moved Song), a Song's file or folder gone, a folder no Song is in yet (new or renamed), a playlist file, or the OS saying events were lost (FSEvents "rescan subdirectories", a watcher error).
+  - **Ignored:** paths outside the Root Folder, hidden ones (so publishing into `.opentransorma/` triggers nothing), packages, files the scan doesn't look at, and a folder that already holds Songs (its changed files are reported on their own).
+  - Changes wait while the Library is scanning or reading Tags, and are dealt with once it is idle. A Library open read-only isn't watched. If the watcher can't start, that is logged and changes show on the next open or Rescan.
+  - **Rescan** is a button on the Files page, offered while the Library is open for changes and disabled while it is busy.
+  - **Deleting Songs** (today only a new Song folded into its Missing one, see [Matching](#matching-files-to-songs)) always refreshes the Artists, Genres, Styles and Albums the deleted Songs were part of, so none is left without Songs.
+  - Not built yet: the tag editor's field-conflict prompt, since there is no tag editor yet.
 
 ## Matching files to Songs
 

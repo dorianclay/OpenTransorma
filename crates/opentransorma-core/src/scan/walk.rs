@@ -269,6 +269,50 @@ fn platform_bits(meta: &std::fs::Metadata) -> (Option<FileId>, bool, bool) {
     (id, false, false)
 }
 
+/// What one path inside the Root Folder is now, by `lstat` alone: no file is read, so
+/// nothing is downloaded. Used to re-check a single path the file watcher reported.
+#[derive(Debug)]
+pub(super) enum Stat {
+    /// An audio or playlist file, as the walk would list it.
+    File(FoundFile),
+    /// A folder the walk would enter.
+    Folder,
+    /// Nothing there any more.
+    Gone,
+    /// Something the walk skips: hidden, a package, a symlink, another kind of file.
+    Skipped,
+}
+
+/// Looks at `rel_path` (root-relative, `/`-separated) the way [`walk`] would.
+pub(super) fn stat(root: &Path, rel_path: &str) -> io::Result<Stat> {
+    let path = super::read_tags::absolute(root, rel_path);
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Stat::Gone),
+        Err(e) => return Err(e),
+    };
+    let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    let entry = raw_entry(name.into(), &meta);
+    if entry.hidden || rules::is_hidden_name(name) {
+        return Ok(Stat::Skipped);
+    }
+    Ok(match entry.kind {
+        EntryKind::Dir if !rules::is_package(name) => Stat::Folder,
+        EntryKind::File => match rules::classify_file(name) {
+            Some(kind) => Stat::File(FoundFile {
+                rel_path: rel_path.to_owned(),
+                kind,
+                size: entry.size,
+                mtime_ms: entry.mtime_ms,
+                file_id: entry.file_id.or_else(|| file_id_by_path(&path)),
+                cloud_only: entry.cloud_only,
+            }),
+            None => Stat::Skipped,
+        },
+        EntryKind::Dir | EntryKind::Symlink | EntryKind::Other => Stat::Skipped,
+    })
+}
+
 /// File IDs that directory listings don't carry (Windows) are read per file.
 fn file_id_by_path(path: &Path) -> Option<FileId> {
     #[cfg(windows)]
