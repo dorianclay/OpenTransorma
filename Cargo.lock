@@ -2497,6 +2497,7 @@ name = "opentransorma-core"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "libc",
  "lofty",
  "log",
  "rtrb",
@@ -2507,6 +2508,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
