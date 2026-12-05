@@ -602,9 +602,47 @@ fn unimportable_and_unread_cloud_only_files_are_listed() {
         .unwrap();
 
     assert_eq!(f.subjects(ItemKind::Unimportable), [bad.0.to_string()]);
+    // Found Unimportable before the reason was kept.
+    assert_eq!(
+        f.items(ItemKind::Unimportable)[0].detail,
+        Detail::Unimportable {
+            song: bad,
+            cause: None,
+            detail: None
+        }
+    );
     assert_eq!(f.subjects(ItemKind::NotReadYet), [cloud.0.to_string()]);
     assert_eq!(overview(&f.library).unwrap().not_read_yet_bytes, 3_000_000);
     assert_eq!(not_read_yet_songs(&f.library).unwrap(), [cloud]);
+}
+
+#[test]
+fn unimportable_items_say_why() {
+    let f = fixture();
+    let bad = f.add("bad.mp3", &[]);
+    f.conn()
+        .execute(
+            "UPDATE song SET status = 'unimportable', unimportable_cause = 'protected',
+                             unimportable_detail = 'the file is DRM-protected'
+             WHERE id = ?1",
+            [bad.0.as_bytes()],
+        )
+        .unwrap();
+
+    let item = &f.items(ItemKind::Unimportable)[0];
+
+    assert_eq!(
+        item.detail,
+        Detail::Unimportable {
+            song: bad,
+            cause: Some(UnimportableCause::Protected),
+            detail: Some("the file is DRM-protected".into())
+        }
+    );
+    let json = serde_json::to_value(item).unwrap();
+    assert_eq!(json["detail"]["type"], "unimportable");
+    assert_eq!(json["detail"]["cause"], "protected");
+    assert_eq!(json["detail"]["detail"], "the file is DRM-protected");
 }
 
 #[test]

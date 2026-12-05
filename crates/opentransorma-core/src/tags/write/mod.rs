@@ -142,6 +142,15 @@ pub enum WriteError {
     /// Writing this format isn't supported.
     #[error("can't write Tags to this kind of file: {0}")]
     Unsupported(String),
+    /// The file's Tags could only be read leniently (see [`FileTags::read_leniently`]):
+    /// writing them back could lose the parts that couldn't be read. Holds why lofty
+    /// refused the file.
+    #[error(
+        "this file's Tags are partly damaged, so OpenTransorma only reads them and won't \
+         write to the file. Repair its Tags with another tag editor (or re-rip or \
+         re-download it), then try again. (Details: {0})"
+    )]
+    ReadOnly(String),
     /// The patch touches DJ Data, a technical field or lyrics, which are never edited.
     #[error("the field {0} can't be edited")]
     ProtectedField(String),
@@ -182,7 +191,7 @@ impl From<ReadError> for WriteError {
         match e {
             ReadError::CloudOnly => Self::CloudOnly,
             ReadError::Io(e) => Self::from_io(e),
-            ReadError::Unimportable(why) => Self::Unreadable(why),
+            ReadError::Unimportable(why) => Self::Unreadable(why.detail),
         }
     }
 }
@@ -225,6 +234,9 @@ pub(crate) fn write_tags_with(
     let stamp = stamp(&path)?;
 
     let before = read_file(&path)?;
+    if let Some(why) = &before.read_leniently {
+        return Err(WriteError::ReadOnly(why.clone()));
+    }
     for f in &edit.fields {
         if let Some(expected) = &f.expected {
             let on_disk: Vec<String> = before.get(&f.field).map(str::to_owned).collect();
@@ -249,6 +261,7 @@ pub(crate) fn write_tags_with(
     let file_type = {
         let reader = BufReader::new(File::open(&path).map_err(WriteError::from_io)?);
         Probe::new(reader)
+            .options(super::parse_options())
             .guess_file_type()
             .map_err(WriteError::from_io)?
             .file_type()

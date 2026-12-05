@@ -15,6 +15,7 @@ use crate::library::Library;
 use crate::now_playing::song_album;
 use crate::playlists::PlaylistId;
 use crate::queue::SongId;
+use crate::tags::UnimportableCause;
 
 /// An item, and the data its fingerprint is computed from.
 pub(super) struct Found {
@@ -103,7 +104,7 @@ pub(super) fn collect(library: &Library, kind: ItemKind) -> Result<Vec<Found>, C
     let conn = library.conn();
     Ok(match kind {
         ItemKind::WriteFailure => write_failures(conn)?,
-        ItemKind::Unimportable => songs_with_status(conn, kind, "unimportable")?,
+        ItemKind::Unimportable => unimportable(conn)?,
         ItemKind::Missing => missing(conn)?,
         ItemKind::UnresolvedMatch => unresolved_matches(conn)?,
         ItemKind::RecordingSuggestion => recording_suggestions(library)?,
@@ -167,26 +168,29 @@ fn write_failures(conn: &Connection) -> rusqlite::Result<Vec<Found>> {
     Ok(out)
 }
 
-/// Songs with a status, by path. Based on the file's size and modified time: a file
-/// that changed comes back.
-fn songs_with_status(
-    conn: &Connection,
-    kind: ItemKind,
-    status: &str,
-) -> rusqlite::Result<Vec<Found>> {
-    let mut stmt =
-        conn.prepare("SELECT id, size, mtime FROM song WHERE status = ?1 ORDER BY rel_path, id")?;
-    let mut rows = stmt.query([status])?;
+/// Unimportable Songs, by path, with why. Based on the file's size and modified time:
+/// a file that changed comes back.
+fn unimportable(conn: &Connection) -> rusqlite::Result<Vec<Found>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, size, mtime, unimportable_cause, unimportable_detail FROM song
+         WHERE status = 'unimportable' ORDER BY rel_path, id",
+    )?;
+    let mut rows = stmt.query([])?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
         let Some(song) = song_id(&r.get::<_, Vec<u8>>(0)?) else {
             continue;
         };
         let basis = Basis::new().int(r.get(1)?).int(r.get(2)?);
+        let cause: Option<String> = r.get(3)?;
         out.push(found(
-            kind,
+            ItemKind::Unimportable,
             song.0.to_string(),
-            Detail::Song { song },
+            Detail::Unimportable {
+                song,
+                cause: cause.as_deref().and_then(UnimportableCause::parse),
+                detail: r.get(4)?,
+            },
             basis,
         ));
     }

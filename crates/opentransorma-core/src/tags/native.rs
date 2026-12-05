@@ -23,9 +23,18 @@ use lofty::tag::{ItemValue, Tag, TagType};
 use lofty::wavpack::WavPackFile;
 
 use super::dj_data::{is_dj_mp4_mean, is_dj_text_key};
-use super::{AudioProperties, FileTags, TagValue, codec_name};
+use super::{AudioProperties, FileTags, TagValue, UnimportableCause, codec_name};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
+
+/// A file the reader refuses for a reason of its own rather than lofty's.
+#[derive(Debug, thiserror::Error)]
+#[error("{1}")]
+pub(super) struct Refused(pub UnimportableCause, pub &'static str);
+
+fn refuse(cause: UnimportableCause, why: &'static str) -> Error {
+    Box::new(Refused(cause, why))
+}
 
 pub(super) fn read<R: Read + Seek>(
     reader: &mut R,
@@ -36,14 +45,7 @@ pub(super) fn read<R: Read + Seek>(
     let (properties, codec) = match file_type {
         FileType::Mpeg => {
             let f = MpegFile::read_from(reader, options)?;
-            if let Some(t) = f.id3v2() {
-                out.id3v2(t);
-            } else if let Some(t) = f.ape() {
-                out.ape(t);
-            } else if let Some(t) = f.id3v1() {
-                out.generic(&t.clone().into(), TagType::Id3v1);
-                out.id3_version = Some("ID3v1");
-            }
+            out.mpeg(&f);
             let codec = match f.properties().layer() {
                 Layer::Layer1 => "MP1",
                 Layer::Layer2 => "MP2",
@@ -54,7 +56,10 @@ pub(super) fn read<R: Read + Seek>(
         FileType::Mp4 => {
             let f = Mp4File::read_from(reader, options)?;
             if f.properties().is_drm_protected() {
-                return Err("the file is DRM-protected".into());
+                return Err(refuse(
+                    UnimportableCause::Protected,
+                    "the file is DRM-protected",
+                ));
             }
             if let Some(t) = f.ilst() {
                 out.ilst(t);
@@ -64,7 +69,12 @@ pub(super) fn read<R: Read + Seek>(
                 Some(Mp4Codec::ALAC) => "ALAC",
                 Some(Mp4Codec::MP3) => "MP3",
                 Some(Mp4Codec::FLAC) => "FLAC",
-                _ => return Err("unsupported MP4 audio codec".into()),
+                _ => {
+                    return Err(refuse(
+                        UnimportableCause::Unsupported,
+                        "unsupported MP4 audio codec",
+                    ));
+                }
             };
             (props(f.properties()), codec)
         }
@@ -146,9 +156,27 @@ pub(super) fn read<R: Read + Seek>(
             }
             (props(f.properties()), codec_name(&file_type))
         }
-        _ => return Err("unsupported file type".into()),
+        _ => {
+            return Err(refuse(
+                UnimportableCause::Unsupported,
+                "unsupported file type",
+            ));
+        }
     };
     Ok(out.finish(&properties, codec))
+}
+
+/// The text Tags of an MPEG file lofty read, with `properties` found elsewhere (the
+/// lenient reader's, from the player).
+pub(super) fn mpeg_tags(f: &MpegFile, mut properties: AudioProperties) -> FileTags {
+    let mut out = Collector::default();
+    out.mpeg(f);
+    properties.id3_version = out.id3_version.map(str::to_owned);
+    FileTags {
+        values: out.values,
+        properties,
+        read_leniently: None,
+    }
 }
 
 /// Gathers text Tag values, dropping DJ Data and anything binary.
@@ -173,6 +201,18 @@ impl Collector {
     fn push_multi(&mut self, field: &str, value: &str) {
         for v in value.split('\0') {
             self.push(field.to_owned(), v);
+        }
+    }
+
+    /// An MPEG file's ID3v2 tag, else its APE tag, else its ID3v1 tag.
+    fn mpeg(&mut self, f: &MpegFile) {
+        if let Some(t) = f.id3v2() {
+            self.id3v2(t);
+        } else if let Some(t) = f.ape() {
+            self.ape(t);
+        } else if let Some(t) = f.id3v1() {
+            self.generic(&t.clone().into(), TagType::Id3v1);
+            self.id3_version = Some("ID3v1");
         }
     }
 
@@ -320,6 +360,7 @@ impl Collector {
                     .and_then(|ms| u64::try_from(ms).ok()),
                 id3_version: self.id3_version.map(str::to_owned),
             },
+            read_leniently: None,
         }
     }
 }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions, well_known};
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
@@ -20,8 +20,8 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase};
 
-use super::PlayerError;
 use super::gapless;
+use super::{PlayerError, StreamInfo};
 
 /// Every decoder Symphonia was built with, plus libopus for Opus.
 fn codecs() -> &'static CodecRegistry {
@@ -53,6 +53,7 @@ pub(crate) struct Decoder {
     track_id: u32,
     time_base: Option<TimeBase>,
     duration: Option<Duration>,
+    info: StreamInfo,
     /// After a seek: how much decoded audio before the requested position to drop.
     skip: Duration,
     /// Encoder delay and real length in decoded frames, when the decoder doesn't trim
@@ -108,6 +109,17 @@ impl Decoder {
             .filter(|secs| secs.is_finite() && *secs >= 0.0)
             .map(Duration::from_secs_f64);
         let track_id = track.id;
+        let mpeg_layer = match params.codec {
+            well_known::CODEC_ID_MP1 => Some("MP1"),
+            well_known::CODEC_ID_MP2 => Some("MP2"),
+            well_known::CODEC_ID_MP3 => Some("MP3"),
+            _ => None,
+        };
+        let sample_rate = params.sample_rate;
+        let channels = params
+            .channels
+            .as_ref()
+            .and_then(|c| u8::try_from(c.count()).ok());
 
         let is_mp4 = format.format_info().short_name == "isomp4";
         let trim = match params.sample_rate {
@@ -128,6 +140,12 @@ impl Decoder {
             track_id,
             time_base,
             duration,
+            info: StreamInfo {
+                mpeg_layer,
+                sample_rate,
+                channels,
+                duration,
+            },
             skip: Duration::ZERO,
             trim_delay,
             trim_length,
@@ -135,6 +153,11 @@ impl Decoder {
             drop_front: trim_delay,
             left: trim_length,
         })
+    }
+
+    /// What the headers say about the stream.
+    pub fn info(&self) -> StreamInfo {
+        self.info
     }
 
     /// How long the Song is, when the container says.

@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     COMPLETIONS_MIGRATION,
     CRATE_NOTES_MIGRATION,
     LOOKUP_MIGRATION,
+    UNIMPORTABLE_MIGRATION,
 ];
 
 /// Adds what Recording grouping needs. A Library migrated across it already has Tags,
@@ -43,6 +44,9 @@ const CRATE_NOTES_MIGRATION: &str = include_str!("migration_crate_notes.sql");
 /// What online lookup stores: suggestions, dismissals and when each Song was looked up.
 /// Found by content, like [`SEARCH_MIGRATION`].
 const LOOKUP_MIGRATION: &str = include_str!("migration_lookup.sql");
+/// Why each Unimportable Song can't be imported; Songs already Unimportable are read
+/// again. Found by content, like [`SEARCH_MIGRATION`].
+const UNIMPORTABLE_MIGRATION: &str = include_str!("migration_unimportable.sql");
 
 /// The version `migration_facets.sql` brings the schema to. A Library migrated across
 /// it already has Tags, so its Facets and Albums are derived right away.
@@ -309,5 +313,43 @@ mod tests {
             migrate(&mut conn),
             Err(MigrationError::NewerSchema { found }) if found == LATEST_VERSION + 1
         ));
+    }
+
+    #[test]
+    fn unimportable_songs_are_read_again_when_migrated() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|sql| *sql == UNIMPORTABLE_MIGRATION)
+            .unwrap();
+        for sql in &MIGRATIONS[..before] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as u32)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO root_folder (id, label) VALUES (1, 'Music');
+             INSERT INTO song (id, root_folder_id, rel_path, first_seen_at, last_seen_at,
+                               status, tags_state)
+                 VALUES (x'00000000000000000000000000000001', 1, 'a.mp3', 0, 0,
+                         'unimportable', 'read'),
+                        (x'00000000000000000000000000000002', 1, 'b.mp3', 0, 0,
+                         'present', 'read');",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let states: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT tags_state, unimportable_cause FROM song ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            states,
+            [("stale".to_owned(), None), ("read".to_owned(), None)]
+        );
     }
 }

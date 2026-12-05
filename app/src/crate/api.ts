@@ -34,9 +34,14 @@ export type AlbumRef = { title: string; albumArtist: string }
 
 export type Spelling = { value: string; songs: number }
 
+/** Why a file can't be imported (`tags::UnimportableCause`). */
+export type UnimportableCause = 'not_audio' | 'empty' | 'damaged' | 'unsupported' | 'protected'
+
 export type Detail =
   | { type: 'writeFailure'; id: number; song: string; attemptedAt: number; fields: string[]; reason: string }
   | { type: 'song'; song: string }
+  /** Both null for a Song found Unimportable before reasons were kept. */
+  | { type: 'unimportable'; song: string; cause: UnimportableCause | null; detail: string | null }
   | { type: 'missing'; song: string; lastSeenAt: number; playlists: number; copies: string[] }
   | { type: 'unresolvedMatch'; relPath: string; size: number; mtime: number; candidates: string[] }
   | { type: 'recordingSuggestion'; song: string; other: string; songAlbum: AlbumRef | null; otherAlbum: AlbumRef | null }
