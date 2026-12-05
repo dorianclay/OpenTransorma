@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { LibraryStatus } from '../api'
-import { ActivityIndicator, LibraryNotice, LibraryPrompt } from './LibraryStatus'
+import { ActivityIndicator, LibraryNotice, LibraryPrompt, RescanButton } from './LibraryStatus'
 
 const open = (over: Partial<Extract<LibraryStatus, { state: 'open' }>> = {}): LibraryStatus => ({
   state: 'open',
@@ -104,6 +104,29 @@ describe('ActivityIndicator', () => {
 
   it('shows nothing when idle', () => {
     const { container } = render(<ActivityIndicator status={open()} progress={null} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe('RescanButton', () => {
+  it('rescans the open Library on click', async () => {
+    const onRescan = vi.fn()
+    render(<RescanButton status={open()} onRescan={onRescan} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Rescan' }))
+    expect(onRescan).toHaveBeenCalledOnce()
+  })
+
+  it('waits while the Library is scanning or reading Tags', () => {
+    render(<RescanButton status={open({ activity: { kind: 'scanning' } })} onRescan={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled()
+  })
+
+  it('is not offered read-only or with no Library open', () => {
+    const { container, rerender } = render(
+      <RescanButton status={open({ readOnly: { reason: 'openElsewhere', deviceName: 'iMac' } })} onRescan={vi.fn()} />,
+    )
+    expect(container).toBeEmptyDOMElement()
+    rerender(<RescanButton status={{ state: 'noLibrary' }} onRescan={vi.fn()} />)
     expect(container).toBeEmptyDOMElement()
   })
 })

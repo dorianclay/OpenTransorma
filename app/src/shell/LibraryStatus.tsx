@@ -116,6 +116,27 @@ export function LibraryNotice({ status }: { status: LibraryStatus }) {
   )
 }
 
+/**
+ * The manual **Rescan**: walks the whole Root Folder again. Changes made while the app is
+ * open are picked up by the file watcher; this is for anything it missed. Only offered
+ * while the Library is open for changes and not already busy.
+ */
+export function RescanButton({ status, onRescan }: { status: LibraryStatus; onRescan: () => void }) {
+  if (status.state !== 'open' || status.readOnly) return null
+  const busy = status.activity.kind !== 'idle'
+  return (
+    <button
+      type="button"
+      className="button"
+      disabled={busy}
+      title="Look at every file in the Root Folder again"
+      onClick={onRescan}
+    >
+      Rescan
+    </button>
+  )
+}
+
 /** Scanning and tag reading, with a progress bar. */
 export function ActivityIndicator({ status, progress }: { status: LibraryStatus; progress: TagProgress | null }) {
   if (status.state === 'opening') {
