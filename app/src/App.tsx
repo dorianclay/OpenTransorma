@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as api from './api'
+import { AlbumPage, ArtistPage, GridPage, HomePage, SongPage, TaggedPage, fillsPage } from './browse'
 import { useLibrary } from './library'
 import type { Library } from './library'
 import { usePersistentState } from './persist'
@@ -17,16 +18,7 @@ import { PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
 import { useTheme } from './theme'
 import { UpdatePrompt } from './updates/UpdatePrompt'
 import { FilesPage } from './views/FilesPage'
-import {
-  AlbumPage,
-  ArtistPage,
-  BrowsePage,
-  CratePage,
-  FacetPage,
-  HomePage,
-  SearchPage,
-  SongPage,
-} from './views/Pages'
+import { CratePage, SearchPage } from './views/Pages'
 
 const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
 
@@ -65,7 +57,7 @@ function Shell() {
             </p>
           )}
           {/* Keyed by route so each page starts scrolled to the top. */}
-          <div className={route.view === 'files' || route.view === 'playlist' ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
+          <div className={route.view === 'files' || route.view === 'playlist' || fillsPage(route) ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
             <View route={route} player={player} library={library} coreVersion={coreVersion} />
           </div>
         </main>
@@ -97,7 +89,7 @@ function View({
     case 'albums':
     case 'genres':
     case 'styles':
-      return <BrowsePage view={route.view} />
+      return <GridPage grid={route.view} />
     case 'playlists':
       return <PlaylistsPage />
     case 'files':
@@ -105,13 +97,13 @@ function View({
     case 'crate':
       return <CratePage />
     case 'artist':
-      return <ArtistPage name={route.name} />
+      return <ArtistPage name={route.name} player={player} />
     case 'album':
-      return <AlbumPage artist={route.artist} title={route.title} />
+      return <AlbumPage artist={route.artist} title={route.title} player={player} />
     case 'genre':
-      return <FacetPage kind="Genre" name={route.name} />
+      return <TaggedPage kind="genre" name={route.name} player={player} />
     case 'style':
-      return <FacetPage kind="Style" name={route.name} />
+      return <TaggedPage kind="style" name={route.name} player={player} />
     case 'song':
       return <SongPage id={route.id} />
     case 'playlist':

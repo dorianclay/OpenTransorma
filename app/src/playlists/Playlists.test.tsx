@@ -500,6 +500,11 @@ describe("Adding Songs", () => {
       metaKey: true,
     });
     fireEvent.contextMenu(screen.getByRole("cell", { name: "Charlie" }));
+    // Two Songs: the row menu offers only Add to Playlist….
+    expect(screen.queryByRole("menuitem", { name: "Show Song" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Add to Playlist…" }),
+    );
 
     const menu = await screen.findByRole("dialog", { name: "Add to Playlist" });
     expect(
@@ -522,6 +527,9 @@ describe("Adding Songs", () => {
 
     // Drive is now the recent one.
     fireEvent.contextMenu(screen.getByRole("cell", { name: "Alpha" }));
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Add to Playlist…" }),
+    );
     const again = await screen.findByRole("dialog", {
       name: "Add to Playlist",
     });

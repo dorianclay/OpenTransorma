@@ -65,7 +65,7 @@ describe('SongTable', () => {
     table((i) => rows[i], 3)
     expect(screen.getByText('(Missing)')).toBeInTheDocument()
     expect(screen.getByText('(Unimportable)')).toBeInTheDocument()
-    expect(screen.getByText('(cloud-only)')).toBeInTheDocument()
+    expect(screen.getByText('Cloud-only')).toHaveClass('badge')
   })
 
   it('marks the Song now playing and plays a clicked one with its position', async () => {

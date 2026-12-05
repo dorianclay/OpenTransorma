@@ -10,6 +10,7 @@ Ready to be broken into build issues. Vocabulary is in [`GLOSSARY.md`](../../GLO
 - **[Tag editing](tag-editing.md):** what can be edited, where editing happens, multi-value fields, the write guard.
 - **[Queue and playback](queue-and-playback.md):** the Queue, shuffle and repeat, gapless playback, normalization, what counts as a Play.
 - **[Playlists and Playlist folders](playlists.md)**
+- **[Browse views and entity pages](browse.md)**
 - **[Housekeeping Crate](housekeeping-crate.md)**
 - **[Packaging, signing and updates](packaging.md)**
 - **[Post-v1 fit check](post-v1-fit.md):** later features, the hooks built into v1, and warnings for later work.
