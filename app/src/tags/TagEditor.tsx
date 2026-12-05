@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
-import { forgetArtwork, useArtwork } from '../browse/artwork'
+import { useArtwork } from '../browse/artwork'
 import { Prompt } from '../playlists/Overlays'
 import { showToast } from '../playlists/store'
 import * as tags from './api'
@@ -100,7 +100,6 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
     const stop = tags.onSaveProgress((p) => setPhase({ step: 'saving', ...p }))
     try {
       const summary = await tags.save({ songs: only ?? songs, changes, allowDownloads, resolutions }, cover, !!only)
-      if (cover) forgetArtwork(only ?? songs)
       return summary
     } catch (e) {
       setError(String(e))

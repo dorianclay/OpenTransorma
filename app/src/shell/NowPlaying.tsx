@@ -1,14 +1,16 @@
 // The right sidebar (issue #7): the Song playing now — artwork, its Artists,
 // Album, Genres and Styles as jump-links, its Tags and its file — then the Queue.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
 import type { SongDetails, SongRow } from '../api'
+import { useArtworkVersion } from '../browse/artwork'
 import { parentFolder } from '../folder'
 import type { Player } from '../player'
 import { songName } from '../player'
 import type { Route } from '../routes'
 import { Link } from '../router'
 import { SaveQueueButton } from '../playlists/Panels'
+import { concerns, useSongsChanged } from '../songsChanged'
 import { QueueList } from './QueueList'
 import { RIGHT_SIDEBAR_ID } from './Shell'
 
@@ -36,9 +38,11 @@ export function NowPlayingSidebar({ player, open }: { player: Player; open: bool
   )
 }
 
-/** A Song's details, read again when the Song changes. */
+/** A Song's details, read again when the Song changes or is edited. */
 function useSongDetails(id: string): SongDetails | null {
   const [details, setDetails] = useState<SongDetails | null>(null)
+  const [edits, setEdits] = useState(0)
+  useSongsChanged((changed) => concerns(changed, id) && setEdits((n) => n + 1))
   useEffect(() => {
     let live = true
     api.songDetails(id).then(
@@ -48,29 +52,40 @@ function useSongDetails(id: string): SongDetails | null {
     return () => {
       live = false
     }
-  }, [id])
+  }, [id, edits])
   return details?.song.id === id ? details : null
 }
 
-/** The artwork embedded in a Song's file, as an object URL, or null. */
+/**
+ * The artwork embedded in a Song's file, as an object URL, or null. Read again when
+ * its cover changes, the old one staying until the new one is read.
+ */
 function useArtwork(id: string): string | null {
-  const [art, setArt] = useState<{ id: string; url: string } | null>(null)
+  const [art, setArt] = useState<{ id: string; url: string | null } | null>(null)
+  const version = useArtworkVersion(id)
+  // The URL on screen, revoked once replaced or unmounted.
+  const shown = useRef<string | null>(null)
   useEffect(() => {
     let live = true
-    let url: string | null = null
     api.songArtwork(id).then(
       (bytes) => {
-        if (!live || !bytes || bytes.byteLength === 0) return
-        url = URL.createObjectURL(new Blob([bytes]))
-        setArt({ id, url })
+        if (!live) return
+        if (shown.current) URL.revokeObjectURL(shown.current)
+        shown.current = bytes && bytes.byteLength > 0 ? URL.createObjectURL(new Blob([bytes])) : null
+        setArt({ id, url: shown.current })
       },
       () => {},
     )
     return () => {
       live = false
-      if (url) URL.revokeObjectURL(url)
     }
-  }, [id])
+  }, [id, version])
+  useEffect(
+    () => () => {
+      if (shown.current) URL.revokeObjectURL(shown.current)
+    },
+    [],
+  )
   return art?.id === id ? art.url : null
 }
 

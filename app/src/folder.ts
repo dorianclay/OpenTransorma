@@ -5,10 +5,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import type { SongRow } from './api'
+import { onSongsChanged } from './songsChanged'
 
 export const PAGE_SIZE = 200
-/** Songs arrive in batches while Tags are read; re-read at most this often. */
-const REFRESH_MS = 1000
 
 export type FolderSongs = {
   rootName: string | null
@@ -102,20 +101,11 @@ export function useFolderSongs(folder: string, libraryKey: string | null): Folde
     reload(false)
   }, [libraryKey, reload])
 
-  // New and newly read Songs: re-read what is on screen, now and then.
+  // New, newly read and edited Songs: re-read what is on screen (at once, then at
+  // most once a second while Tags are being read).
   useEffect(() => {
     if (libraryKey === null) return
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const stop = api.on('songs-changed', () => {
-      timer ??= setTimeout(() => {
-        timer = null
-        reload(true)
-      }, REFRESH_MS)
-    })
-    return () => {
-      stop()
-      if (timer) clearTimeout(timer)
-    }
+    return onSongsChanged(() => reload(true))
   }, [libraryKey, reload])
 
   const rowAt = useCallback(

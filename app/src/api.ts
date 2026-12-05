@@ -196,10 +196,13 @@ export const playerStatus = () => invoke<PlayerStatus>('player_status')
 
 // ---- Events ----
 
+/** After a tag save: the Songs written, and those whose front cover changed. */
+export type SongsChanged = { songs: string[]; covers: string[] }
+
 type Events = {
   'library-status': LibraryStatus
   'tag-progress': TagProgress
-  'songs-changed': null
+  'songs-changed': SongsChanged | null
   'queue-event': QueueEvent
   'player-event': PlayerEvent
   'playlists-changed': null
