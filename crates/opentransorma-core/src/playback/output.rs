@@ -3,7 +3,9 @@
 //! backend, so nothing here needs a sound card to be tested.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
@@ -14,6 +16,10 @@ use super::{OutputDevice, PlayerError};
 
 /// How long a volume change or pause takes to fade, so it doesn't click.
 const FADE_SECONDS: f32 = 0.01;
+/// How long opening an output device may take before the engine gives up on it. Some
+/// devices never finish opening (seen with the BlackHole 2ch virtual device on macOS),
+/// and the player must not freeze with them. Bluetooth devices can take a second or two.
+pub(crate) const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Settings the engine shares with every output it opens.
 #[derive(Debug)]
@@ -179,7 +185,7 @@ impl Renderer {
 }
 
 /// Something that can list output devices and play a [`Renderer`] on one.
-pub(crate) trait Backend: Send {
+pub(crate) trait Backend: Send + Sync {
     fn devices(&self) -> Result<Vec<OutputDevice>, PlayerError>;
 
     /// Opens `device`, or the system default when `None` or when that device isn't
@@ -198,6 +204,146 @@ pub(crate) trait Stream: Send {
     fn device(&self) -> OutputDevice;
     /// Stops or restarts the hardware, for long pauses.
     fn set_running(&self, running: bool);
+}
+
+/// Opens outputs off the engine thread, so a device that never finishes opening can't
+/// freeze the player: [`Opener::open`] starts the open and the engine waits for it a
+/// little at a time, keeping the current output fed, until the timeout runs out.
+pub(crate) struct Opener {
+    backend: Arc<dyn Backend>,
+    timeout: Duration,
+}
+
+impl Opener {
+    pub fn new(backend: Box<dyn Backend>, timeout: Duration) -> Self {
+        Self {
+            backend: Arc::from(backend),
+            timeout,
+        }
+    }
+
+    pub fn devices(&self) -> Result<Vec<OutputDevice>, PlayerError> {
+        self.backend.devices()
+    }
+
+    /// Starts opening `device` (see [`Backend::open`]) on a thread of its own. `connect`
+    /// returns the renderer to run and something for the engine, such as the other end
+    /// of the renderer's ring buffer, handed back with the stream.
+    pub fn open<T: Send + 'static>(
+        &self,
+        device: Option<&str>,
+        mut connect: impl FnMut(Format) -> (Renderer, T) + Send + 'static,
+    ) -> PendingOpen<T> {
+        let label = device.map_or_else(
+            || "the system default output device".to_owned(),
+            |id| format!("output device {id}"),
+        );
+        let handoff = Arc::new(Handoff {
+            slot: Mutex::new(Slot::Opening),
+            done: Condvar::new(),
+        });
+        let backend = Arc::clone(&self.backend);
+        let device = device.map(str::to_owned);
+        let worker = Arc::clone(&handoff);
+        let spawned = thread::Builder::new()
+            .name("output-open".into())
+            .spawn(move || {
+                let mut extra = None;
+                let result = backend
+                    .open(device.as_deref(), &mut |format| {
+                        let (renderer, t) = connect(format);
+                        extra = Some(t);
+                        renderer
+                    })
+                    .map(|stream| (stream, extra.expect("the backend connects a renderer")));
+                worker.finish(result);
+            });
+        if let Err(e) = spawned {
+            handoff.finish(Err(PlayerError::Output(format!(
+                "couldn't start opening the output: {e}"
+            ))));
+        }
+        PendingOpen {
+            handoff,
+            deadline: Instant::now() + self.timeout,
+            label,
+        }
+    }
+}
+
+type Opened<T> = Result<(Box<dyn Stream>, T), PlayerError>;
+
+/// Where an open's thread leaves its result for the engine.
+struct Handoff<T> {
+    slot: Mutex<Slot<T>>,
+    done: Condvar,
+}
+
+enum Slot<T> {
+    Opening,
+    Done(Opened<T>),
+    /// The engine took the result, or stopped waiting for it.
+    Closed,
+}
+
+impl<T> Handoff<T> {
+    fn finish(&self, result: Opened<T>) {
+        let mut slot = self.slot.lock().unwrap();
+        if matches!(*slot, Slot::Opening) {
+            *slot = Slot::Done(result);
+            self.done.notify_all();
+        } else {
+            drop(slot);
+            // Nobody is waiting any more: a stream that opened too late is closed here,
+            // on the open's own thread, so it never plays and never replaces the output.
+            if let Ok((stream, _)) = result {
+                log::warn!(
+                    "output device {} opened after the engine gave up on it; closing it",
+                    stream.device().name
+                );
+            }
+        }
+    }
+}
+
+/// An output being opened. Dropping it gives up on the open.
+pub(crate) struct PendingOpen<T> {
+    handoff: Arc<Handoff<T>>,
+    deadline: Instant,
+    label: String,
+}
+
+impl<T> PendingOpen<T> {
+    /// Waits up to `step` for the open to finish. `None` means it's still going and the
+    /// timeout hasn't run out; once it has, this gives up and returns the error.
+    pub fn wait(&self, step: Duration) -> Option<Opened<T>> {
+        let slot = self.handoff.slot.lock().unwrap();
+        let now = Instant::now();
+        let step = step.min(self.deadline.saturating_duration_since(now));
+        let (mut slot, _) = self
+            .handoff
+            .done
+            .wait_timeout_while(slot, step, |s| matches!(s, Slot::Opening))
+            .unwrap();
+        match std::mem::replace(&mut *slot, Slot::Closed) {
+            Slot::Done(result) => Some(result),
+            Slot::Opening if Instant::now() < self.deadline => {
+                *slot = Slot::Opening;
+                None
+            }
+            // The open's thread may be stuck for good; it's left to finish on its own.
+            Slot::Opening | Slot::Closed => {
+                Some(Err(PlayerError::OutputTimeout(self.label.clone())))
+            }
+        }
+    }
+}
+
+impl<T> Drop for PendingOpen<T> {
+    fn drop(&mut self) {
+        // Whatever arrives later is closed by the open's thread.
+        *self.handoff.slot.lock().unwrap() = Slot::Closed;
+    }
 }
 
 /// Plays through the OS's default audio host (CoreAudio, WASAPI, ALSA).
@@ -364,22 +510,52 @@ impl Stream for CpalStream {
 
 #[cfg(test)]
 pub(crate) mod fake {
-    //! An output backend driven by the test: it renders only when asked to.
+    //! An output backend driven by the test: it renders only when asked to. Like a real
+    //! one, it can have several streams open at once, on different devices.
 
     use super::*;
 
     struct Device {
         info: OutputDevice,
         format: Format,
+        /// Opening this device waits here until the test releases it.
+        stall: Option<Arc<Gate>>,
+    }
+
+    /// An open stream.
+    struct Live {
+        serial: usize,
+        id: String,
+        format: Format,
+        renderer: Renderer,
+        running: bool,
     }
 
     #[derive(Default)]
     struct Inner {
         devices: Vec<Device>,
-        renderer: Option<Renderer>,
-        current: Option<String>,
-        running: bool,
+        /// Oldest first.
+        live: Vec<Live>,
         opened: usize,
+    }
+
+    /// Holds back an open until released, standing in for a device that hangs.
+    #[derive(Default)]
+    pub struct Gate {
+        released: Mutex<bool>,
+        changed: Condvar,
+    }
+
+    impl Gate {
+        pub fn release(&self) {
+            *self.released.lock().unwrap() = true;
+            self.changed.notify_all();
+        }
+
+        fn wait(&self) {
+            let released = self.released.lock().unwrap();
+            drop(self.changed.wait_while(released, |r| !*r).unwrap());
+        }
     }
 
     #[derive(Clone, Default)]
@@ -399,39 +575,54 @@ pub(crate) mod fake {
                         is_default: i == 0,
                     },
                     format: *format,
+                    stall: None,
                 })
                 .collect();
             fake
         }
 
-        /// Plays `frames` frames, like one device callback, returning what was rendered.
+        /// Makes opening `id` hang until the returned gate is released (if ever).
+        pub fn stall(&self, id: &str) -> Arc<Gate> {
+            let gate = Arc::new(Gate::default());
+            let mut inner = self.0.lock().unwrap();
+            let device = inner.devices.iter_mut().find(|d| d.info.id == id);
+            device.expect("no such device").stall = Some(Arc::clone(&gate));
+            gate
+        }
+
+        /// Plays `frames` frames on the newest stream, like one device callback,
+        /// returning what was rendered.
         pub fn pull(&self, frames: usize) -> Vec<f32> {
             let mut inner = self.0.lock().unwrap();
-            let Some(format) = inner.current.as_deref().and_then(|id| {
-                inner
-                    .devices
-                    .iter()
-                    .find(|d| d.info.id == id)
-                    .map(|d| d.format)
-            }) else {
+            let Some(live) = inner.live.last_mut() else {
                 return Vec::new();
             };
-            let mut out = vec![0.0; frames * format.channels];
-            if let Some(r) = inner.renderer.as_mut() {
-                r.render(&mut out);
-            }
+            let mut out = vec![0.0; frames * live.format.channels];
+            live.renderer.render(&mut out);
             out
         }
 
-        /// The id of the device being played on, if any.
+        /// The id of the device being played on (the newest stream), if any.
         pub fn current(&self) -> Option<String> {
-            self.0.lock().unwrap().current.clone()
+            self.0.lock().unwrap().live.last().map(|l| l.id.clone())
+        }
+
+        /// The devices of every open stream, oldest first.
+        pub fn live(&self) -> Vec<String> {
+            let inner = self.0.lock().unwrap();
+            inner.live.iter().map(|l| l.id.clone()).collect()
         }
 
         pub fn running(&self) -> bool {
-            self.0.lock().unwrap().running
+            self.0
+                .lock()
+                .unwrap()
+                .live
+                .last()
+                .is_some_and(|l| l.running)
         }
 
+        /// How many streams have been opened, including ones closed since.
         pub fn opened(&self) -> usize {
             self.0.lock().unwrap().opened
         }
@@ -443,10 +634,8 @@ pub(crate) mod fake {
             if let Some(d) = inner.devices.first_mut() {
                 d.info.is_default = true;
             }
-            if inner.current.as_deref() == Some(id)
-                && let Some(r) = &inner.renderer
-            {
-                r.state().fail(Failure::Lost);
+            for live in inner.live.iter().filter(|l| l.id == id) {
+                live.renderer.state().fail(Failure::Lost);
             }
         }
     }
@@ -468,18 +657,32 @@ pub(crate) mod fake {
             device: Option<&str>,
             connect: &mut dyn FnMut(Format) -> Renderer,
         ) -> Result<Box<dyn Stream>, PlayerError> {
+            let (info, format, stall) = {
+                let inner = self.0.lock().unwrap();
+                let chosen = device
+                    .and_then(|id| inner.devices.iter().find(|d| d.info.id == id))
+                    .or_else(|| inner.devices.iter().find(|d| d.info.is_default))
+                    .ok_or(PlayerError::NoOutputDevice)?;
+                (chosen.info.clone(), chosen.format, chosen.stall.clone())
+            };
+            // Hang without holding the lock, so listing devices still works meanwhile.
+            if let Some(gate) = stall {
+                gate.wait();
+            }
+            let renderer = connect(format);
             let mut inner = self.0.lock().unwrap();
-            let chosen = device
-                .and_then(|id| inner.devices.iter().find(|d| d.info.id == id))
-                .or_else(|| inner.devices.iter().find(|d| d.info.is_default))
-                .ok_or(PlayerError::NoOutputDevice)?;
-            let (info, format) = (chosen.info.clone(), chosen.format);
-            inner.renderer = Some(connect(format));
-            inner.current = Some(info.id.clone());
-            inner.running = true;
             inner.opened += 1;
+            let serial = inner.opened;
+            inner.live.push(Live {
+                serial,
+                id: info.id.clone(),
+                format,
+                renderer,
+                running: true,
+            });
             Ok(Box::new(FakeStream {
                 backend: self.clone(),
+                serial,
                 info,
                 format,
             }))
@@ -488,6 +691,7 @@ pub(crate) mod fake {
 
     struct FakeStream {
         backend: FakeBackend,
+        serial: usize,
         info: OutputDevice,
         format: Format,
     }
@@ -502,18 +706,17 @@ pub(crate) mod fake {
         }
 
         fn set_running(&self, running: bool) {
-            self.backend.0.lock().unwrap().running = running;
+            let mut inner = self.backend.0.lock().unwrap();
+            if let Some(live) = inner.live.iter_mut().find(|l| l.serial == self.serial) {
+                live.running = running;
+            }
         }
     }
 
     impl Drop for FakeStream {
         fn drop(&mut self) {
             let mut inner = self.backend.0.lock().unwrap();
-            if inner.current.as_deref() == Some(self.info.id.as_str()) {
-                inner.renderer = None;
-                inner.current = None;
-                inner.running = false;
-            }
+            inner.live.retain(|l| l.serial != self.serial);
         }
     }
 }
@@ -623,5 +826,211 @@ mod tests {
             out.iter().all(|&s| s <= 0.25),
             "only post-seek audio plays: {out:?}"
         );
+    }
+}
+
+/// Devices that never finish opening, or finish too late, driven through the engine.
+#[cfg(test)]
+mod open_timeout_tests {
+    use std::path::{Path, PathBuf};
+
+    use super::fake::FakeBackend;
+    use super::*;
+    use crate::playback::test_support::write_wav;
+    use crate::playback::{AudioEngine, PlayState, Player, PlayerEvent};
+
+    const CD: Format = Format {
+        rate: 44_100,
+        channels: 2,
+    };
+
+    fn engine(timeout: Duration) -> (AudioEngine, FakeBackend) {
+        let fake = FakeBackend::new(&[("speakers", CD), ("blackhole", CD)]);
+        let player = AudioEngine::with_backend_and_timeout(Box::new(fake.clone()), timeout);
+        (player, fake)
+    }
+
+    fn tone(dir: &Path, seconds: f32) -> PathBuf {
+        let path = dir.join("tone.wav");
+        write_wav(&path, 44_100, 2, seconds);
+        path
+    }
+
+    fn eventually(what: &str, mut f: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !f() {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "timed out: {what}"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn next_event(events: &std::sync::mpsc::Receiver<PlayerEvent>) -> PlayerEvent {
+        events.recv_timeout(Duration::from_secs(5)).unwrap()
+    }
+
+    /// Frames holding sound rather than underrun silence.
+    fn audible_frames(samples: &[f32]) -> usize {
+        samples.iter().step_by(2).filter(|s| s.abs() > 1e-6).count()
+    }
+
+    #[test]
+    fn a_device_that_never_opens_leaves_playback_on_the_previous_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 10.0);
+        let timeout = Duration::from_millis(1500);
+        let (player, fake) = engine(timeout);
+        let _stuck = fake.stall("blackhole");
+        player.play(&path).unwrap();
+        let events = player.subscribe();
+
+        // Play at twice real time while the switch waits: more than the one second the
+        // ring buffer holds, so this only stays audible if the engine keeps decoding.
+        let done = Arc::new(AtomicBool::new(false));
+        let puller = thread::spawn({
+            let (fake, done) = (fake.clone(), Arc::clone(&done));
+            move || {
+                let start = Instant::now();
+                let mut pulled = 0;
+                let mut heard = Vec::new();
+                while !done.load(Ordering::Relaxed) {
+                    let due = (start.elapsed().as_secs_f64() * 2.0 * 44_100.0) as usize;
+                    heard.extend(fake.pull(due - pulled));
+                    pulled = due;
+                    thread::sleep(Duration::from_millis(5));
+                }
+                heard
+            }
+        });
+
+        let start = Instant::now();
+        let result = player.set_output_device(Some("blackhole"));
+        let waited = start.elapsed();
+        done.store(true, Ordering::Relaxed);
+        let heard = puller.join().unwrap();
+
+        assert!(
+            matches!(&result, Err(PlayerError::OutputTimeout(d)) if d.contains("blackhole")),
+            "{result:?}"
+        );
+        assert!(
+            waited >= timeout && waited < timeout * 2,
+            "gave up after {waited:?}"
+        );
+        assert!(
+            audible_frames(&heard) > 66_150,
+            "kept playing: {} frames heard",
+            audible_frames(&heard)
+        );
+        assert!(matches!(
+            next_event(&events),
+            PlayerEvent::OutputFailed { device, message }
+                if device.id == "blackhole" && message.contains("didn't open in time")
+        ));
+        assert_eq!(fake.live(), ["speakers"]);
+        let status = player.status();
+        assert_eq!(status.state, PlayState::Playing);
+        assert_eq!(status.output_device, None);
+
+        // Still responsive afterwards.
+        player.pause();
+        assert_eq!(player.status().state, PlayState::Paused);
+        player.stop();
+        assert_eq!(fake.live(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_device_that_opens_too_late_is_closed_and_never_takes_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 5.0);
+        let (player, fake) = engine(Duration::from_millis(100));
+        let gate = fake.stall("blackhole");
+        player.play(&path).unwrap();
+        let events = player.subscribe();
+
+        assert!(matches!(
+            player.set_output_device(Some("blackhole")),
+            Err(PlayerError::OutputTimeout(_))
+        ));
+        gate.release();
+        eventually("the late stream opens and closes", || {
+            fake.opened() == 2 && fake.live() == ["speakers"]
+        });
+        assert!(matches!(
+            next_event(&events),
+            PlayerEvent::OutputFailed { .. }
+        ));
+        assert!(events.try_recv().is_err(), "no outputChanged");
+        assert_eq!(player.status().output_device, None);
+        eventually("audio still plays", || audible_frames(&fake.pull(441)) > 0);
+
+        // The device works now.
+        player.set_output_device(Some("blackhole")).unwrap();
+        assert_eq!(fake.live(), ["blackhole"]);
+    }
+
+    #[test]
+    fn play_fails_within_the_timeout_when_the_device_never_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 1.0);
+        let (player, fake) = engine(Duration::from_millis(100));
+        let _stuck = fake.stall("blackhole");
+        player.set_output_device(Some("blackhole")).unwrap();
+
+        assert!(matches!(
+            player.play(&path),
+            Err(PlayerError::OutputTimeout(_))
+        ));
+        assert_eq!(player.status().state, PlayState::Stopped);
+        assert_eq!(fake.live(), Vec::<String>::new());
+
+        // The engine still answers, and plays once a working device is chosen.
+        player.set_output_device(Some("speakers")).unwrap();
+        player.play(&path).unwrap();
+        assert_eq!(fake.current().as_deref(), Some("speakers"));
+    }
+
+    #[test]
+    fn falling_back_to_a_default_that_never_opens_reports_the_output_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 5.0);
+        let (player, fake) = engine(Duration::from_millis(100));
+        player.set_output_device(Some("blackhole")).unwrap();
+        player.play(&path).unwrap();
+        let events = player.subscribe();
+        let gate = fake.stall("speakers");
+
+        fake.unplug("blackhole");
+        assert!(matches!(
+            next_event(&events),
+            PlayerEvent::OutputLost { message } if message.contains("didn't open in time")
+        ));
+        assert_eq!(player.status().state, PlayState::Paused);
+        assert!(matches!(
+            player.resume(),
+            Err(PlayerError::OutputTimeout(_))
+        ));
+
+        gate.release();
+        eventually("the late streams close", || {
+            fake.opened() == 3 && fake.live().is_empty()
+        });
+        player.resume().unwrap();
+        assert_eq!(fake.live(), ["speakers"]);
+        assert_eq!(player.status().state, PlayState::Playing);
+    }
+
+    #[test]
+    fn a_stuck_open_does_not_hold_up_shutting_the_engine_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 1.0);
+        let (player, fake) = engine(Duration::from_millis(50));
+        let _stuck = fake.stall("speakers");
+        assert!(player.play(&path).is_err());
+        let start = Instant::now();
+        drop(player);
+        assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

@@ -58,6 +58,8 @@ pub trait Player: Send + Sync {
     /// Plays through the device with this id from [`Player::output_devices`], or through
     /// the system default when `None`. Takes effect immediately, mid-Song included.
     /// If the chosen device is unplugged later, playback moves to the system default.
+    /// A device that fails to open, or takes more than a few seconds, is given up on:
+    /// playback stays where it was and [`PlayerEvent::OutputFailed`] is sent.
     fn set_output_device(&self, id: Option<&str>) -> Result<(), PlayerError>;
 
     /// Events from now on, such as a Song ending.
@@ -81,6 +83,9 @@ pub enum PlayerError {
     UnknownDevice(String),
     #[error("audio output failed: {0}")]
     Output(String),
+    /// Opening the output device took too long; the string names the device.
+    #[error("{0} didn't open in time")]
+    OutputTimeout(String),
     #[error("the playback engine stopped")]
     EngineGone,
 }
@@ -143,6 +148,12 @@ pub enum PlayerEvent {
     OutputChanged { device: OutputDevice },
     /// No output device could be opened. The player is paused; resuming tries again.
     OutputLost { message: String },
+    /// The output device chosen with [`Player::set_output_device`] couldn't be opened
+    /// (it failed, or didn't open in time). Playback carries on where it was.
+    OutputFailed {
+        device: OutputDevice,
+        message: String,
+    },
 }
 
 /// Checks that the player can decode `path`: its container and codec are supported.

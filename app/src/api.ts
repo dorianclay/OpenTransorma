@@ -34,6 +34,8 @@ export type PlayerEvent =
   | { type: 'failed'; path: string; message: string }
   | { type: 'outputChanged'; device: OutputDevice }
   | { type: 'outputLost'; message: string }
+  /** The chosen device couldn't be opened (or didn't open in time); playback carries on where it was. */
+  | { type: 'outputFailed'; device: OutputDevice; message: string }
 
 export const coreVersion = () => invoke<string>('core_version')
 export const listSongs = (folder: string) => invoke<SongEntry[]>('list_songs', { folder })

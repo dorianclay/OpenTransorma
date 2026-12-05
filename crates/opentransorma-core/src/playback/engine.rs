@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use super::convert::Converter;
 use super::decode::{Decoder, Format};
 use super::dsp::DspChain;
-use super::output::{Backend, Controls, CpalBackend, Failure, Renderer, Stream, StreamState};
+use super::output::{
+    Backend, Controls, CpalBackend, Failure, OPEN_TIMEOUT, Opener, Renderer, Stream, StreamState,
+};
 use super::{OutputDevice, PlayState, Player, PlayerError, PlayerEvent, PlayerStatus};
 
 /// Audio buffered between the decoder and the device. Volume, pause and seek don't wait
@@ -52,9 +54,17 @@ impl AudioEngine {
     }
 
     pub(crate) fn with_backend(backend: Box<dyn Backend>) -> Self {
+        Self::with_backend_and_timeout(backend, OPEN_TIMEOUT)
+    }
+
+    /// `open_timeout` bounds how long opening an output device may take.
+    pub(crate) fn with_backend_and_timeout(
+        backend: Box<dyn Backend>,
+        open_timeout: Duration,
+    ) -> Self {
         let (commands, rx) = mpsc::channel();
         let shared = Arc::new(Shared::default());
-        let mut engine = Engine::new(backend, Arc::clone(&shared));
+        let mut engine = Engine::new(Opener::new(backend, open_timeout), Arc::clone(&shared));
         thread::Builder::new()
             .name("playback".into())
             .spawn(move || engine.run(rx))
@@ -318,7 +328,7 @@ impl Song {
 }
 
 struct Engine {
-    backend: Box<dyn Backend>,
+    backend: Opener,
     shared: Arc<Shared>,
     controls: Arc<Controls>,
     /// The user's chosen output device; `None` follows the system default.
@@ -329,7 +339,7 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(backend: Box<dyn Backend>, shared: Arc<Shared>) -> Self {
+    fn new(backend: Opener, shared: Arc<Shared>) -> Self {
         Self {
             backend,
             shared,
@@ -459,8 +469,7 @@ impl Engine {
         }
         if self.output.is_none() {
             // The output was lost while paused: open one and carry on from here.
-            let position = self.position();
-            self.reopen(position)?;
+            self.reopen()?;
         }
         let output = self.output.as_mut().expect("output is open");
         if !output.running {
@@ -518,20 +527,30 @@ impl Engine {
     }
 
     fn set_device(&mut self, id: Option<String>) -> Result<(), PlayerError> {
-        if let Some(id) = &id
-            && !self.backend.devices()?.iter().any(|d| &d.id == id)
-        {
-            return Err(PlayerError::UnknownDevice(id.clone()));
-        }
+        let devices = self.backend.devices()?;
+        let target = match &id {
+            Some(id) => Some(
+                devices
+                    .into_iter()
+                    .find(|d| &d.id == id)
+                    .ok_or_else(|| PlayerError::UnknownDevice(id.clone()))?,
+            ),
+            None => devices.into_iter().find(|d| d.is_default),
+        };
         let previous = std::mem::replace(&mut self.device, id.clone());
-        if self.output.is_some() {
-            let position = self.position();
-            if let Err(e) = self.reopen(position) {
-                // Go back to the device that was working.
-                self.device = previous;
-                let _ = self.reopen(position);
-                return Err(e);
+        if self.output.is_some()
+            && let Err(e) = self.reopen()
+        {
+            // The working output stays open until the new one is: playback carries on.
+            log::warn!("couldn't switch the audio output: {e}");
+            self.device = previous;
+            if let Some(device) = target {
+                self.shared.emit(PlayerEvent::OutputFailed {
+                    device,
+                    message: e.to_string(),
+                });
             }
+            return Err(e);
         }
         self.shared.update(|p| p.status.output_device = id);
         Ok(())
@@ -549,42 +568,64 @@ impl Engine {
     }
 
     fn ensure_output(&mut self) -> Result<(), PlayerError> {
-        if self.output.is_some() {
-            return Ok(());
+        if self.output.is_none() {
+            self.output = Some(self.open_output()?);
         }
+        Ok(())
+    }
+
+    /// Opens an output on the chosen device (or the default), giving up after the open
+    /// timeout. The current output, if any, keeps playing meanwhile.
+    fn open_output(&mut self) -> Result<Output, PlayerError> {
         let controls = Arc::clone(&self.controls);
-        let mut ring = None;
-        let stream = self.backend.open(self.device.as_deref(), &mut |format| {
+        let pending = self.backend.open(self.device.as_deref(), move |format| {
             let capacity = format.rate as usize * format.channels * BUFFER_SECONDS;
             let (producer, consumer) = rtrb::RingBuffer::new(capacity);
             let state = Arc::new(StreamState::default());
-            ring = Some((producer, Arc::clone(&state)));
-            Renderer::new(
+            let renderer = Renderer::new(
                 consumer,
                 format,
                 Arc::clone(&controls),
-                state,
+                Arc::clone(&state),
                 DspChain::default(),
-            )
-        })?;
-        let (producer, state) = ring.expect("the backend connects a renderer");
+            );
+            (renderer, (producer, state))
+        });
+        let (stream, (producer, state)) = loop {
+            if let Some(opened) = pending.wait(TICK) {
+                break opened?;
+            }
+            self.feed();
+        };
         let format = stream.format();
-        self.output = Some(Output {
+        Ok(Output {
             stream,
             producer,
             state,
             format,
             written: 0,
             running: true,
-        });
-        Ok(())
+        })
     }
 
-    /// Closes the output, opens a new one (on the chosen device, or the default) and
-    /// picks the Song up again at `position`.
-    fn reopen(&mut self, position: Duration) -> Result<(), PlayerError> {
-        let old = self.output.take().map(|o| o.stream.device());
-        self.ensure_output()?;
+    /// Keeps the current output supplied while waiting for another to open. Ending and
+    /// errors are left to [`Engine::tick`].
+    fn feed(&mut self) {
+        if let (Some(song), Some(output)) = (&mut self.song, &mut self.output) {
+            for _ in 0..PACKETS_PER_TURN {
+                if !matches!(song.pump(output), Ok(true)) {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Opens a new output (on the chosen device, or the default), then closes the old
+    /// one, if any, and picks the Song up again where it was heard.
+    fn reopen(&mut self) -> Result<(), PlayerError> {
+        let new = self.open_output()?;
+        let position = self.position();
+        let old = self.output.replace(new).map(|o| o.stream.device());
         let output = self.output.as_mut().expect("output just opened");
         if self.paused_since.is_some() {
             output.stream.set_running(false);
@@ -675,8 +716,10 @@ impl Engine {
                 }
             }
             Some(Failure::Lost) => {
+                // Close the lost output first; the new one may be on the same device.
+                self.output = None;
                 let position = self.position();
-                if let Err(e) = self.reopen(position) {
+                if let Err(e) = self.reopen() {
                     log::warn!("no audio output: {e}");
                     self.output = None;
                     if self.paused_since.is_none() {
