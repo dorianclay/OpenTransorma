@@ -10,7 +10,8 @@
 //! Values are returned as the file holds them. A field that holds several values
 //! natively (an ID3v2.4 multi-value frame, repeated Vorbis Comments) yields several
 //! [`TagValue`]s; a single value such as `Charli xcx, Billie Eilish` is left whole.
-//! Splitting on Separators and deriving Facets is later work on top of the `tag` table.
+//! Splitting on Separators and deriving Facets happen on top of the `tag` table, in
+//! [`crate::facets`].
 
 mod dj_data;
 mod native;
