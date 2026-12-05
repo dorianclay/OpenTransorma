@@ -45,6 +45,11 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the layout d
 
 Types and indexes are indicative only; the build issues will finalise them.
 
+The schema as built is [`schema_v1.sql`](../../crates/opentransorma-core/src/library/schema_v1.sql). Two conventions it settles:
+
+- **Keys:** stored records (Songs, Playlists, Playlist folders, Plays, artwork) are keyed by a UUID stored as a 16-byte BLOB, and other tables reference that same UUID. Every device sees the same ids, so diverged copies merge without translating references. New ids are UUID v7 (time-ordered). Measured on 50,000 Songs with 20 tags each, this costs about 35% more than integer keys (47 MB vs 35 MB), which is small next to a music library; UUIDs as text would nearly double it.
+- **Times:** Unix milliseconds, UTC.
+
 - **`meta`**: `library_id`, `generation`, `parent_generation`, `writer_device_id`, `written_at`, `schema_version` (mirrors `PRAGMA user_version`).
 - **`root_folder`**: `id`, `label`. v1 allows exactly one row, but the table exists so more Root Folders can be added later without a migration.
 - **`song`**: `id` (UUID), `root_folder_id`, `rel_path` (forward slashes, as stored on disk), and `status`, one of:
