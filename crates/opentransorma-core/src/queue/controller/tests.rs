@@ -11,6 +11,9 @@ struct FakePlayer {
     calls: Mutex<Vec<Call>>,
     state: Mutex<(PlayState, Option<PathBuf>, u64)>,
     refuse: Mutex<Vec<PathBuf>>,
+    /// The Song lined up with `set_next`, and every `set_next` call.
+    next: Mutex<Option<PathBuf>>,
+    set_nexts: Mutex<Vec<Option<PathBuf>>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +31,8 @@ impl Default for FakePlayer {
             calls: Mutex::default(),
             state: Mutex::new((PlayState::Stopped, None, 0)),
             refuse: Mutex::default(),
+            next: Mutex::default(),
+            set_nexts: Mutex::default(),
         }
     }
 }
@@ -55,6 +60,23 @@ impl FakePlayer {
         self.state.lock().unwrap().1.clone()
     }
 
+    /// The Song lined up to follow the current one.
+    fn next(&self) -> Option<PathBuf> {
+        self.next.lock().unwrap().clone()
+    }
+
+    fn set_nexts(&self) -> Vec<Option<PathBuf>> {
+        std::mem::take(&mut self.set_nexts.lock().unwrap())
+    }
+
+    /// Moves on to the lined-up Song without a gap, as the engine would.
+    fn advance(&self) -> PlayerEvent {
+        let from = self.playing().expect("something playing");
+        let path = self.next.lock().unwrap().take().expect("a next Song");
+        *self.state.lock().unwrap() = (PlayState::Playing, Some(path.clone()), 0);
+        PlayerEvent::Advanced { from, path }
+    }
+
     /// Ends the playing Song, as the engine would.
     fn end(&self) -> PlayerEvent {
         let path = self.playing().expect("something playing");
@@ -70,6 +92,15 @@ impl Player for FakePlayer {
             return Err(PlayerError::Unsupported("damaged".into()));
         }
         *self.state.lock().unwrap() = (PlayState::Playing, Some(path.to_owned()), 0);
+        *self.next.lock().unwrap() = None;
+        Ok(())
+    }
+    fn set_next(&self, path: Option<&Path>) -> Result<(), PlayerError> {
+        let path = path.map(Path::to_owned);
+        self.set_nexts.lock().unwrap().push(path.clone());
+        if self.state.lock().unwrap().0 != PlayState::Stopped {
+            *self.next.lock().unwrap() = path;
+        }
         Ok(())
     }
     fn pause(&self) {
@@ -90,6 +121,7 @@ impl Player for FakePlayer {
     fn stop(&self) {
         self.calls.lock().unwrap().push(Call::Stop);
         *self.state.lock().unwrap() = (PlayState::Stopped, None, 0);
+        *self.next.lock().unwrap() = None;
     }
     fn seek(&self, position: Duration) -> Result<(), PlayerError> {
         let ms = position.as_millis() as u64;
@@ -204,6 +236,11 @@ impl Fixture {
             .collect()
     }
 
+    fn advance(&mut self) {
+        let event = self.player.advance();
+        self.controller.handle_player_event(&event);
+    }
+
     fn end_song(&mut self) {
         let event = self.player.end();
         self.controller.handle_player_event(&event);
@@ -288,6 +325,60 @@ fn repeat_all_wraps_and_repeat_one_replays() {
     // Next moves on even under repeat-one.
     f.controller.next();
     assert_eq!(f.player.plays(), [path(2)]);
+}
+
+#[test]
+fn the_next_song_is_lined_up_for_gapless_playback() {
+    let mut f = Fixture::new();
+    f.controller.play(songs(3), 0, album());
+    assert_eq!(f.player.next(), Some(path(2)));
+
+    f.player.calls();
+    f.events();
+    f.advance();
+
+    // The player moved on by itself: nothing is played again.
+    assert!(f.player.plays().is_empty());
+    assert_eq!(f.current(), 2);
+    assert!(matches!(f.events()[..], [QueueEvent::NowPlaying { .. }]));
+    assert_eq!(f.player.next(), Some(path(3)));
+
+    f.advance();
+    assert_eq!(f.current(), 3);
+    assert_eq!(f.player.next(), None, "nothing follows the last Song");
+}
+
+#[test]
+fn editing_the_queue_lines_up_the_new_next_song() {
+    let mut f = Fixture::new();
+    f.controller.play(songs(3), 0, album());
+    f.player.set_nexts();
+
+    f.controller.play_next(vec![song(9, "")]);
+    assert_eq!(f.player.next(), Some(path(9)));
+
+    // Changes that don't affect the next Song don't touch the player.
+    f.controller.add_to_queue(vec![song(8, "")]);
+    assert_eq!(f.player.set_nexts(), [Some(path(9))]);
+
+    f.controller.set_repeat(Repeat::One);
+    assert_eq!(f.player.next(), Some(path(1)));
+    f.advance();
+    assert_eq!(f.current(), 1);
+}
+
+#[test]
+fn an_unexpected_advance_plays_what_the_queue_says() {
+    let mut f = Fixture::new();
+    f.controller.play(songs(3), 0, album());
+    f.player.calls();
+    // The player moved on to a Song the Queue never lined up.
+    f.controller.handle_player_event(&PlayerEvent::Advanced {
+        from: path(1),
+        path: path(7),
+    });
+    assert_eq!(f.player.plays(), [path(2)]);
+    assert_eq!(f.current(), 2);
 }
 
 #[test]

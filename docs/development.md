@@ -16,7 +16,7 @@
 
 ## Audio test fixtures
 
-`crates/opentransorma-core/tests/fixtures/audio/` holds half a second of a generated sine tone in every format the player must decode. `make.sh` there regenerates them with ffmpeg. Never add real music. Player tests run against a fake output device, so they need no sound card.
+`crates/opentransorma-core/tests/fixtures/audio/` holds half a second of a generated sine tone in every format the player must decode. `make.sh` there regenerates them with ffmpeg. The `gapless-*` pairs are one second of a sine split into two Songs per format, for testing gapless playback; the `gapless-itunes-*` pair (AAC with `iTunSMPB`) needs macOS's `afconvert`, and `make.sh` skips it elsewhere. Never add real music. Player tests run against a fake output device, so they need no sound card.
 
 ## Common commands
 

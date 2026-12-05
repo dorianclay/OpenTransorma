@@ -137,6 +137,8 @@ pub struct QueueController {
     rng: ShuffleRng,
     store: Option<QueueStore>,
     transport: Transport,
+    /// The Song handed to the player to follow the current one without a gap.
+    next: Option<(EntryId, PathBuf)>,
     subscribers: Vec<mpsc::Sender<QueueEvent>>,
 }
 
@@ -170,6 +172,7 @@ impl QueueController {
             rng,
             store,
             transport,
+            next: None,
             subscribers: Vec::new(),
         }
     }
@@ -348,9 +351,31 @@ impl QueueController {
         self.prefetch();
     }
 
-    /// Feeds an event from the player: a Song that ended moves the Queue on.
+    /// Feeds an event from the player: a Song that ended, or that the player moved on
+    /// from without a gap, moves the Queue on.
     pub fn handle_player_event(&mut self, event: &PlayerEvent) {
         match event {
+            PlayerEvent::Advanced { from, path } if self.is_loaded(from) => {
+                let expected = self.next.take();
+                let advanced = self.queue.advance(Advance::Ended);
+                match (advanced, self.queue.current().cloned(), expected) {
+                    (true, Some(entry), Some((id, next_path)))
+                        if entry.id == id && next_path == *path =>
+                    {
+                        self.transport = Transport::Loaded { path: path.clone() };
+                        self.emit(QueueEvent::NowPlaying {
+                            entry: entry.id,
+                            song: entry.song,
+                        });
+                        self.changed();
+                        self.prefetch();
+                    }
+                    // The player moved on to something the Queue no longer expects:
+                    // play what the Queue says comes next instead.
+                    (true, Some(_), _) => self.play_current(0),
+                    _ => self.end_of_queue(),
+                }
+            }
             PlayerEvent::Ended { path } if self.is_loaded(path) => {
                 if self.queue.advance(Advance::Ended) {
                     self.play_current(0);
@@ -433,6 +458,8 @@ impl QueueController {
 
     /// Plays the current entry from `position_ms`, skipping Songs that can't play.
     fn play_current(&mut self, position_ms: u64) {
+        // Whatever happens next (play or stop), the player forgets its next Song.
+        self.next = None;
         let first = self.queue.current().map(|e| e.id);
         // Each entry is tried at most once, even under repeat-all.
         for _ in 0..self.queue.len() {
@@ -549,11 +576,39 @@ impl QueueController {
         self.prefetch();
     }
 
-    /// Tells subscribers and saves.
+    /// Tells subscribers and saves, and keeps the player's next Song in step.
     fn changed(&mut self) {
+        self.arm_next();
         self.emit(QueueEvent::Changed);
         if let Err(e) = self.save() {
             log::warn!("couldn't save the Queue: {e}");
+        }
+    }
+
+    /// Hands the player the Song that follows the current one (when its file is here),
+    /// so the change of Song is gapless. Only tells the player when that changes.
+    fn arm_next(&mut self) {
+        let want = match self.transport {
+            Transport::Loaded { .. } => self.next_song(),
+            // play() and stop() make the player forget its next Song.
+            _ => {
+                self.next = None;
+                return;
+            }
+        };
+        if want == self.next {
+            return;
+        }
+        match self
+            .player
+            .set_next(want.as_ref().map(|(_, p)| p.as_path()))
+        {
+            Ok(()) => self.next = want,
+            Err(e) => {
+                // It's skipped with a notice when the Queue gets there.
+                log::info!("couldn't line up the next Song: {e}");
+                self.next = None;
+            }
         }
     }
 

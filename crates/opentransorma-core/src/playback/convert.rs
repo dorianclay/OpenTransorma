@@ -32,8 +32,23 @@ impl Converter {
         }
     }
 
-    pub fn from(&self) -> Format {
-        self.from
+    /// Whether this converter can carry on with input in `format`, and if so, switches
+    /// to it. It can when the sample rate is the same: the resampler then runs on
+    /// unbroken, which is what lets one Song flow into the next without a seam (only
+    /// the channel mapping, which keeps no state, changes).
+    pub fn continue_with(&mut self, format: Format) -> bool {
+        if format.rate != self.from.rate {
+            return false;
+        }
+        self.from = format;
+        true
+    }
+
+    /// Output frames owed for the input so far but still held back in the resampler
+    /// (its delay). More input or [`Converter::finish`] releases them, ahead of any
+    /// output for later input.
+    pub fn held_back(&self) -> u64 {
+        self.resampler.as_ref().map_or(0, Resampler::held_back)
     }
 
     /// Converts `input` and appends the result to `out`. Some output may be held back
@@ -135,9 +150,17 @@ impl Resampler {
         self.pending.drain(..used);
     }
 
+    /// Everything the input so far implies, at the output rate.
+    fn expected(&self) -> u64 {
+        (self.frames_in as f64 * self.ratio).round() as u64
+    }
+
+    fn held_back(&self) -> u64 {
+        self.expected().saturating_sub(self.frames_out)
+    }
+
     fn finish(&mut self, out: &mut Vec<f32>) {
-        // Everything the input implies, at the output rate.
-        let expected = (self.frames_in as f64 * self.ratio).round() as u64;
+        let expected = self.expected();
         let mut first = true;
         while self.frames_out < expected {
             let partial = if first {
@@ -294,6 +317,62 @@ mod tests {
         let mut out = Vec::new();
         remap_channels(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, 2, &mut out);
         assert_eq!(out, [1.0, 2.0]);
+    }
+
+    #[test]
+    fn continuing_into_the_next_song_resamples_one_unbroken_stream() {
+        let mono = Format {
+            rate: 44_100,
+            channels: 1,
+        };
+        let stereo = Format {
+            rate: 44_100,
+            channels: 2,
+        };
+        let to = Format {
+            rate: 48_000,
+            channels: 2,
+        };
+        let input = sine(44_100, 440.0, 20_000, 1);
+        let whole = convert(mono, to, &input, 1000);
+
+        // The first Song ends mid-chunk; what's held back comes out with the next's.
+        let (first, second) = input.split_at(12_345);
+        let mut c = Converter::new(mono, to);
+        let mut out = Vec::new();
+        c.process(first, &mut out);
+        let held = c.held_back();
+        assert!(held > 0);
+        assert_eq!(
+            out.len() as u64 / 2 + held,
+            13_437,
+            "12 345 frames at 48 kHz"
+        );
+
+        // The next Song is stereo at the same rate: the resampler carries on.
+        assert!(c.continue_with(stereo));
+        let upmixed: Vec<f32> = second.iter().flat_map(|&s| [s, s]).collect();
+        c.process(&upmixed, &mut out);
+        c.finish(&mut out);
+        assert_eq!(out.len(), whole.len());
+        assert!(out.iter().zip(&whole).all(|(a, b)| (a - b).abs() < 1e-6));
+
+        // A different rate can't continue.
+        assert!(!c.continue_with(Format {
+            rate: 48_000,
+            channels: 2
+        }));
+    }
+
+    #[test]
+    fn nothing_is_held_back_without_resampling() {
+        let f = Format {
+            rate: 48_000,
+            channels: 2,
+        };
+        let mut c = Converter::new(f, f);
+        c.process(&[0.1; 64], &mut Vec::new());
+        assert_eq!(c.held_back(), 0);
     }
 
     #[test]
