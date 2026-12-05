@@ -6,6 +6,7 @@
 //!   back to it, and its own events are forwarded to the UI as `queue-event`.
 //! - Quitting saves the Queue, then publishes the Library and releases its lease.
 
+mod now_playing;
 mod playlists;
 mod schedule;
 mod session;
@@ -41,6 +42,8 @@ type SharedQueue = Arc<Mutex<Option<QueueController>>>;
 
 struct AppState {
     library: LibraryHandle,
+    /// This device's app-data folder, for its settings.
+    data: AppData,
     /// The engine itself, for volume, seeking and output devices.
     engine: Arc<dyn Player>,
     queue: SharedQueue,
@@ -359,6 +362,14 @@ fn set_volume(volume: f32, state: Shared<'_>) -> PlayerStatus {
     state.engine.status()
 }
 
+/// Remembers the volume on this device, so it is applied when the app starts.
+#[tauri::command]
+fn save_volume(volume: f32, state: Shared<'_>) -> Result<(), String> {
+    let mut settings = AudioSettings::load(&state.data).map_err(err)?;
+    settings.volume = volume.clamp(0.0, 1.0);
+    settings.save(&state.data).map_err(err)
+}
+
 #[tauri::command]
 fn output_devices(state: Shared<'_>) -> Result<Vec<OutputDevice>, String> {
     state.engine.output_devices().map_err(err)
@@ -423,6 +434,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let queue: SharedQueue = Arc::default();
     let state = Arc::new(AppState {
         library: library.clone(),
+        data: data.clone(),
         engine: Arc::clone(&engine),
         queue: Arc::clone(&queue),
         quitting: AtomicBool::new(false),
@@ -617,8 +629,11 @@ pub fn run() {
             queue_jump_to,
             queue_remove,
             queue_move,
+            now_playing::song_details,
+            now_playing::song_artwork,
             seek,
             set_volume,
+            save_volume,
             output_devices,
             set_output_device,
             player_status,

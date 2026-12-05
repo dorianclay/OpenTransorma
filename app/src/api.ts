@@ -130,6 +130,30 @@ export const queueResume = () => invoke<QueueView>('queue_resume')
 export const queueSetShuffle = (on: boolean) => invoke<QueueView>('queue_set_shuffle', { on })
 export const queueSetRepeat = (repeat: Repeat) => invoke<QueueView>('queue_set_repeat', { repeat })
 export const queueUndo = () => invoke<QueueView>('queue_undo')
+/** Plays an entry, played or not. */
+export const queueJumpTo = (entry: string) => invoke<QueueView>('queue_jump_to', { entry })
+export const queueRemove = (entry: string) => invoke<QueueView>('queue_remove', { entry })
+/** Moves an entry to `to`, its index in the Queue after the move. */
+export const queueMove = (entry: string, to: number) => invoke<QueueView>('queue_move', { entry, to })
+
+// ---- Now playing ----
+
+/** A Song with everything the now-playing panel links to. */
+export type SongDetails = {
+  song: SongRow
+  /** Named the way their pages are. */
+  artists: string[]
+  /** Null for Singles & Loose Tracks. */
+  album: { title: string; albumArtist: string } | null
+  genres: string[]
+  styles: string[]
+  tags: { field: string; values: string[] }[]
+}
+
+export const songsById = (ids: string[]) => invoke<SongRow[]>('songs_by_id', { ids })
+export const songDetails = (id: string) => invoke<SongDetails | null>('song_details', { id })
+/** The artwork embedded in a Song's file; empty when there is none to show. */
+export const songArtwork = (id: string) => invoke<ArrayBuffer>('song_artwork', { id })
 
 // ---- The player ----
 
@@ -165,6 +189,7 @@ export type PlayerEvent =
 
 export const seek = (positionMs: number) => invoke<PlayerStatus>('seek', { positionMs })
 export const setVolume = (volume: number) => invoke<PlayerStatus>('set_volume', { volume })
+export const saveVolume = (volume: number) => invoke<void>('save_volume', { volume })
 export const outputDevices = () => invoke<OutputDevice[]>('output_devices')
 export const setOutputDevice = (id: string | null) => invoke<PlayerStatus>('set_output_device', { id })
 export const playerStatus = () => invoke<PlayerStatus>('player_status')

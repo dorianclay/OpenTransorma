@@ -16,6 +16,13 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the engine c
 - **Played Songs** stay above the current one, greyed out and clickable. Only the **last 50** are kept in the Queue; the full record is Listening History.
 - **End of Queue:** playback stops. Repeat-all wraps back to the start.
 
+### In the right sidebar
+
+- **Now playing** comes first: the artwork embedded in the file (the front cover, else the first picture; never read from a Cloud-only file, since that would download it), the title, jump-links to its Artists, Album, Genres and Styles and to its folder, and its Tags under **Tag details**.
+- **Clicking** any entry, played or not, plays it. Each entry can be **removed**.
+- **Reordering:** drag an entry by its handle, or focus the handle and press Up/Down. Escape cancels a drag. The current Song stays current wherever it is moved.
+- **"Queue replaced · Undo"** shows for 8 seconds after Play, and only when there was a Queue to replace (Play into an empty Queue offers nothing). Undo works until the Queue is next edited (Play next, Add to Queue, moving or removing), whether or not the toast is still up.
+
 ### Built for a second tier later
 
 Every Queue entry records its **origin**: `user` (Play next / Add to Queue) or `source` (came from the list the Queue was started from, along with which Album, Playlist, Facet, folder or search). v1 shows everything as one list. A future two-tier Queue (a hand-built "Next up", then "Next from: …" and recommended Songs) can be built on these origins without changing the model. Recommendations are out of scope for v1.
@@ -33,7 +40,7 @@ Every Queue entry records its **origin**: `user` (Play next / Add to Queue) or `
 - **Normalization, on by default,** to -18 LUFS (the ReplayGain 2.0 reference level, so tagged and measured Songs match):
   1. Use the file's **ReplayGain** tags when present. Ignore `iTunNORM`.
   2. Otherwise, measure loudness with **EBU R128** in the background and store it in the Library Database (`song.loudness_lufs`, `song.true_peak`). Never write it to the file, because the file may carry DJ Data. Writing ReplayGain tags may become an explicit user action later.
-  3. Use **album gain** when the Queue was started from an Album and is playing in album order, and **track gain** otherwise.
+  3. Use **album gain** when the Queue was started from an Album and is playing in album order, and **track gain** otherwise. Concretely, a Song plays at album gain when its entry came from an Album (origin `source`, Album) and shuffle is off. Songs added with Play next or Add to Queue use track gain. Reordering by hand keeps album gain, since the Album's Songs still play at their loudness relative to one another.
   4. A **look-ahead limiter** after the gain stage prevents clipping. EQ also sits in this chain, with per-device settings.
 - **Cloud-only Songs:** when a Song starts, prefetch the next one (two on slow connections) so the change of Song stays gapless. If the next Song isn't downloaded in time, wait at the boundary and show "Downloading…". If it can't be fetched, for example offline, skip it and say so. Missing Songs in the Queue are skipped and flagged.
 
@@ -50,3 +57,5 @@ Plays are written to the device's event log and the Library Database as specifie
 ## Saved per device
 
 The Queue (with origins), the current position, and shuffle and repeat state are saved in **app-data, per device**. They never go in the Library Database. The app reopens **paused** where it left off.
+
+The **volume** is remembered per device too, with normalization and the EQ in `device.json`, and applied when the app starts. A Queue reopened paused can't be seeked until it resumes, because the player loads the Song only then.

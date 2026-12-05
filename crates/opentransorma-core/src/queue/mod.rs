@@ -13,6 +13,8 @@ mod store;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::playback::GainMode;
+
 pub use controller::{
     Availability, QueueController, QueueEvent, QueueStatus, SkipReason, SongFiles,
 };
@@ -240,6 +242,29 @@ impl Queue {
         self.undo.is_some()
     }
 
+    /// Track or album gain for the entry at `index` (docs/spec/queue-and-playback.md,
+    /// "Playback", step 3): album gain when it came from the Album the Queue was started
+    /// from and the Queue isn't shuffled, track gain otherwise (Songs added with Play
+    /// next or Add to Queue, other sources, shuffle).
+    ///
+    /// Reordering by hand keeps album gain: the Album's Songs still play at its
+    /// loudness relative to one another.
+    pub fn gain_mode_at(&self, index: usize) -> GainMode {
+        let from_album = self.entries.get(index).is_some_and(|e| {
+            matches!(
+                e.origin,
+                Origin::Source {
+                    from: QueueSource::Album { .. }
+                }
+            )
+        });
+        if from_album && !self.shuffle() {
+            GainMode::Album
+        } else {
+            GainMode::Track
+        }
+    }
+
     fn index_of(&self, id: EntryId) -> Option<usize> {
         self.entries.iter().position(|e| e.id == id)
     }
@@ -292,7 +317,14 @@ impl Queue {
         self.shuffle_up_next(rng);
     }
 
+    /// Keeps the Queue being replaced for undo. An empty Queue leaves nothing to undo,
+    /// so the UI offers no "Queue replaced · Undo" for the first Play.
     fn save_undo(&mut self, position_ms: u64) {
+        if self.entries.is_empty() {
+            self.undo = None;
+            self.current = None;
+            return;
+        }
         self.undo = Some(Box::new(Undo {
             entries: std::mem::take(&mut self.entries),
             current: self.current.take(),
@@ -615,6 +647,27 @@ mod tests {
     }
 
     #[test]
+    fn album_gain_only_for_album_songs_in_album_order() {
+        let mut q = queue_of(3, 0);
+        q.add(vec![song(9, "x")]);
+        assert_eq!(q.gain_mode_at(0), GainMode::Album);
+        assert_eq!(q.gain_mode_at(2), GainMode::Album);
+        // Added by the user: not part of the Album.
+        assert_eq!(q.gain_mode_at(3), GainMode::Track);
+        assert_eq!(q.gain_mode_at(99), GainMode::Track);
+
+        q.set_shuffle(true, &mut rng());
+        assert_eq!(q.gain_mode_at(0), GainMode::Track);
+        q.set_shuffle(false, &mut rng());
+        assert_eq!(q.gain_mode_at(0), GainMode::Album);
+
+        let mut folder = Queue::new();
+        let source = QueueSource::Folder { path: "x".into() };
+        folder.replace(songs(2), 0, source, 0, &mut rng());
+        assert_eq!(folder.gain_mode_at(0), GainMode::Track);
+    }
+
+    #[test]
     fn play_with_an_empty_list_changes_nothing() {
         let mut q = queue_of(3, 1);
         let before = q.clone();
@@ -632,6 +685,18 @@ mod tests {
         assert_eq!(numbers(q.entries()), [1, 2, 3]);
         assert_eq!(current(&q), 2);
         assert_eq!(q.undo_replace(), None);
+    }
+
+    #[test]
+    fn replacing_an_empty_queue_leaves_nothing_to_undo() {
+        let mut q = Queue::new();
+        q.replace(songs(3), 0, album(), 0, &mut rng());
+        assert!(!q.can_undo());
+
+        let mut q = Queue::new();
+        q.shuffle_play(songs(3), album(), 0, &mut rng());
+        assert!(!q.can_undo());
+        assert_eq!(q.len(), 3);
     }
 
     #[test]
@@ -943,7 +1008,6 @@ mod tests {
         assert_ne!(all, (1..=20).collect::<Vec<u8>>());
         all.sort_unstable();
         assert_eq!(all, (1..=20).collect::<Vec<u8>>());
-        assert!(q.can_undo());
     }
 
     #[test]
