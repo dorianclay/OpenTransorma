@@ -373,6 +373,31 @@ pub(crate) fn derive_songs(conn: &Connection, song_ids: &[Vec<u8>]) -> rusqlite:
     refresh_entities(conn, Some(&touched))
 }
 
+/// Deletes Songs and refreshes the Artists, Genres, Styles and Albums they were part of,
+/// inside the caller's transaction. Deleting a `song` row cascades to its `song_facet`
+/// rows, so the entities derived from them would otherwise be left without Songs until
+/// the next full re-derive: every Song deletion goes through here.
+pub(crate) fn delete_songs(conn: &Connection, song_ids: &[Vec<u8>]) -> rusqlite::Result<()> {
+    if song_ids.is_empty() {
+        return Ok(());
+    }
+    let mut touched = Touched::default();
+    let mut facets =
+        conn.prepare_cached("SELECT facet, value_key FROM song_facet WHERE song_id = ?1")?;
+    let mut album = conn.prepare_cached("SELECT album_key FROM song WHERE id = ?1")?;
+    let mut delete = conn.prepare_cached("DELETE FROM song WHERE id = ?1")?;
+    for id in song_ids {
+        for row in facets.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))? {
+            let (facet, key) = row?;
+            touched.add(&facet, key);
+        }
+        let key: Option<Option<String>> = album.query_row([id], |r| r.get(0)).optional()?;
+        touched.albums.extend(key.flatten());
+        delete.execute([id])?;
+    }
+    refresh_entities(conn, Some(&touched))
+}
+
 /// Re-derives everything, inside the caller's transaction.
 pub(crate) fn rederive_all_in(conn: &Connection) -> rusqlite::Result<()> {
     let rules = Rules::load(conn)?;

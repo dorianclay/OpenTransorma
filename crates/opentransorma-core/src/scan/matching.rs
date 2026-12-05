@@ -213,7 +213,8 @@ pub(super) fn relink_by_audio_key(
     Ok(folded)
 }
 
-/// Moves Song `new`'s file, Tags and file IDs onto Song `old` and deletes `new`.
+/// Moves Song `new`'s file, Tags and file IDs onto Song `old` and deletes `new` (and
+/// whatever was derived from it).
 fn fold(tx: &Transaction<'_>, new: &[u8], old: &[u8]) -> rusqlite::Result<()> {
     const COLUMNS: &str = "rel_path, status, size, mtime, audio_key, audio_key_version,
         is_cloud_only, tags_state, last_seen_at, codec, sample_rate, bit_depth, channels,
@@ -236,8 +237,8 @@ fn fold(tx: &Transaction<'_>, new: &[u8], old: &[u8]) -> rusqlite::Result<()> {
         "UPDATE song_file_id SET song_id = ?2 WHERE song_id = ?1",
         [new, old],
     )?;
-    tx.execute("DELETE FROM song WHERE id = ?1", [new])?;
-    Ok(())
+    // Through Facets, so nothing derived is left pointing at the deleted Song.
+    crate::facets::delete_songs(tx, &[new.to_vec()])
 }
 
 #[cfg(test)]

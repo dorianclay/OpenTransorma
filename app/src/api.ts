@@ -77,6 +77,8 @@ export const libraryStatus = () => invoke<LibraryStatus>('library_status')
 export const openLibraryFolder = (path: string) => invoke<void>('open_library_folder', { path })
 export const answerLease = (choice: LeaseChoice) => invoke<void>('answer_lease', { choice })
 export const answerDivergence = (answer: DivergenceAnswer) => invoke<void>('answer_divergence', { answer })
+/** Walk the Root Folder again and read changed Tags; progress arrives as `library-status`. */
+export const rescan = () => invoke<void>('rescan')
 export const folderListing = (folder: string) => invoke<FolderListing>('folder_listing', { folder })
 export const folderPage = (folder: string, offset: number, limit: number) =>
   invoke<SongRow[]>('folder_page', { folder, offset, limit })

@@ -309,3 +309,54 @@ fn the_song_playing_when_the_library_closes_still_counts_as_a_play() {
     assert_eq!(history.len(), 1, "{history:?}");
     assert_eq!(history[0].played_ms, 300_000);
 }
+
+/// Polls the Root Folder's Songs until `want` holds, failing on timeout.
+fn wait_for_songs(device: &Device, what: &str, want: impl Fn(&[SongRow]) -> bool) -> Vec<SongRow> {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let rows = device.handle.folder_page(String::new(), 0, 100).unwrap();
+        if want(&rows) {
+            return rows;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {what}: {rows:?}"
+        );
+        let _ = device.events.recv_timeout(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn files_changed_while_open_are_picked_up_within_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = music(dir.path());
+    let device = Device::start(&dir.path().join("app-data"));
+    device.handle.open_folder(root.clone()).unwrap();
+    device.wait_until_idle();
+    let before = device.handle.folder_page(String::new(), 0, 10).unwrap();
+    let song = before[0].clone();
+    assert_eq!(song.rel_path, "Album/01 tone.flac");
+
+    // Another tool rewrites the file in place: the same Song, read again.
+    let started = Instant::now();
+    std::fs::copy(
+        Path::new(FIXTURES).join("gapless-a.flac"),
+        root.join("Album/01 tone.flac"),
+    )
+    .unwrap();
+    let rows = wait_for_songs(&device, "the rewritten file to be read", |rows| {
+        rows[0].tags_state == "read" && rows[0].duration_ms != song.duration_ms
+    });
+    assert_eq!(rows[0].id, song.id);
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "took {:?}",
+        started.elapsed()
+    );
+
+    // A new file is found by a full scan.
+    std::fs::copy(Path::new(FIXTURES).join("tone.ogg"), root.join("new.ogg")).unwrap();
+    let rows = wait_for_songs(&device, "the new file", |rows| rows.len() == 4);
+    assert!(rows.iter().any(|r| r.rel_path == "new.ogg"));
+    device.handle.shutdown();
+}

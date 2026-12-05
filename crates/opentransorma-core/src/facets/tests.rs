@@ -443,6 +443,36 @@ fn rederiving_a_song_drops_values_and_albums_no_song_has_any_more() {
 }
 
 #[test]
+fn deleting_songs_leaves_no_artist_genre_style_or_album_without_songs() {
+    let f = fixture();
+    let gone = f.add(song(&[
+        ("ARTIST", &["Only Here"]),
+        ("GENRE", &["Gabber"]),
+        ("STYLE", &["Hardcore"]),
+        ("ALBUM", &["Lonely Album"]),
+    ]));
+    let kept = f.add(song(&[
+        ("ARTIST", &["Shared"]),
+        ("GENRE", &["House"]),
+        ("ALBUM", &["Kept Album"]),
+    ]));
+    f.add(song(&[("ARTIST", &["Shared"])]));
+
+    delete_songs(f.conn(), &[gone.0.as_bytes().to_vec()]).unwrap();
+
+    assert_eq!(f.names("artist"), ["Shared"]);
+    assert_eq!(f.names("genre"), ["House"]);
+    assert!(f.names("style").is_empty());
+    assert_eq!(f.albums(), [("Kept Album".into(), "Shared".into(), false)]);
+    assert_eq!(f.facet(kept, Facet::Artist), ["Shared"]);
+    let left: i64 = f
+        .conn()
+        .query_row("SELECT count(*) FROM song", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(left, 2);
+}
+
+#[test]
 fn incremental_and_full_derivation_agree() {
     let f = fixture();
     add_split_exception(&f.library, "ARTIST", "Earth, Wind & Fire").unwrap();

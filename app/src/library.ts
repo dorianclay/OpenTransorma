@@ -15,6 +15,8 @@ export type Library = {
   chooseRootFolder: () => Promise<boolean>
   answerLease: (choice: LeaseChoice) => Promise<void>
   answerDivergence: (answer: DivergenceAnswer) => Promise<void>
+  /** Look at the whole Root Folder again. */
+  rescan: () => Promise<void>
 }
 
 export function useLibrary(): Library {
@@ -54,10 +56,11 @@ export function useLibrary(): Library {
 
   const answerLease = useCallback((choice: LeaseChoice) => run(api.answerLease(choice)), [run])
   const answerDivergence = useCallback((answer: DivergenceAnswer) => run(api.answerDivergence(answer)), [run])
+  const rescan = useCallback(() => run(api.rescan()), [run])
 
   // Progress only means something while Tags are being read.
   const shown =
     status.state === 'open' && status.activity.kind === 'readingTags' ? (progress ?? status.activity.progress) : null
 
-  return { status, progress: shown, error, chooseRootFolder, answerLease, answerDivergence }
+  return { status, progress: shown, error, chooseRootFolder, answerLease, answerDivergence, rescan }
 }
