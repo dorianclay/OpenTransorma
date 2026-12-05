@@ -3,7 +3,10 @@
 use rusqlite::Connection;
 
 /// Migration `i` takes the schema from version `i` to version `i + 1`.
-const MIGRATIONS: &[&str] = &[include_str!("schema_v1.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema_v1.sql"),
+    include_str!("migration_facets.sql"),
+];
 
 /// The schema version this build of the app writes.
 pub const LATEST_VERSION: u32 = MIGRATIONS.len() as u32;

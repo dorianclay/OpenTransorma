@@ -894,6 +894,17 @@ mod tests {
             })
             .unwrap();
         assert!(tags > 0);
+        // Its Facets and Album come from the Tags it now has.
+        let artists: i64 = f
+            .library
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM song_facet WHERE song_id = ?1 AND facet = 'artist'",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(artists > 0);
     }
 
     #[test]

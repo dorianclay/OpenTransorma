@@ -5,6 +5,8 @@
 
 pub mod app_data;
 pub mod audio_key;
+pub mod facets;
+pub mod fold;
 pub mod library;
 pub mod loudness;
 pub mod playback;
