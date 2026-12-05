@@ -31,6 +31,7 @@ use uuid::Uuid;
 use crate::facets::Facet;
 use crate::library::songs::{self, SongRow};
 use crate::library::{Library, LibraryError};
+use crate::now_playing::AlbumRef;
 use crate::playlists::PlaylistId;
 use crate::queue::SongId;
 use crate::recordings::RecordingError;
@@ -275,9 +276,7 @@ pub enum Detail {
         reason: String,
     },
     /// Unimportable, New, Loose track and Not read yet items: just the Song.
-    Song {
-        song: SongId,
-    },
+    Song { song: SongId },
     Missing {
         song: SongId,
         last_seen_at: i64,
@@ -296,6 +295,10 @@ pub enum Detail {
     RecordingSuggestion {
         song: SongId,
         other: SongId,
+        /// The Albums the two Songs are on (`None`: on no Album), so the user can tell
+        /// the copies apart where they decide.
+        song_album: Option<AlbumRef>,
+        other_album: Option<AlbumRef>,
     },
     PlaylistChanged {
         /// The playlist file, root-relative.
@@ -354,7 +357,7 @@ impl Detail {
                 .chain(copies.iter().copied())
                 .collect(),
             Detail::UnresolvedMatch { candidates, .. } => candidates.clone(),
-            Detail::RecordingSuggestion { song, other } => vec![*song, *other],
+            Detail::RecordingSuggestion { song, other, .. } => vec![*song, *other],
             Detail::PlaylistChanged { .. }
             | Detail::UnmatchedEntry { .. }
             | Detail::SpellingVariant { .. } => Vec::new(),

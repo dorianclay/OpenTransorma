@@ -29,6 +29,9 @@ export type Show = 'active' | 'dismissed'
 export type VariantField = 'artist' | 'album_artist' | 'album' | 'genre' | 'style'
 export type Facet = 'artist' | 'album_artist' | 'genre' | 'style'
 
+/** An Album, as its page is addressed. */
+export type AlbumRef = { title: string; albumArtist: string }
+
 export type Spelling = { value: string; songs: number }
 
 export type Detail =
@@ -36,7 +39,7 @@ export type Detail =
   | { type: 'song'; song: string }
   | { type: 'missing'; song: string; lastSeenAt: number; playlists: number; copies: string[] }
   | { type: 'unresolvedMatch'; relPath: string; size: number; mtime: number; candidates: string[] }
-  | { type: 'recordingSuggestion'; song: string; other: string }
+  | { type: 'recordingSuggestion'; song: string; other: string; songAlbum: AlbumRef | null; otherAlbum: AlbumRef | null }
   | { type: 'playlistChanged'; relPath: string; playlist: string; playlistName: string; changedAt: number }
   | { type: 'unmatchedEntry'; relPath: string; playlist: string; playlistName: string; ord: number; entry: string }
   | { type: 'byHand'; song: string; note: string; addedAt: number }

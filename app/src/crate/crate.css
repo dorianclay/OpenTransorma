@@ -196,6 +196,42 @@
   gap: 10px;
 }
 
+/* Recording-link suggestions (#119): the explanation, and the two Songs side by side. */
+.crate-link-help {
+  margin: 0 0 6px;
+}
+
+.crate-link-help p {
+  margin: 0 0 4px;
+}
+
+.crate-link-explained summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.crate-link-explained ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  max-width: 70ch;
+}
+
+.crate-link-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.crate-link-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
 .crate-entry {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;

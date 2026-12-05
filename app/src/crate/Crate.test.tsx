@@ -11,6 +11,7 @@ import type { Item, ItemKind, Overview, Show } from './api'
 import { CratePage } from './CratePage'
 import type { DownloadProgress } from './download'
 import { guessQuery } from './kinds'
+import { LINK_EXPLAINED, LINK_INTRO } from './linking'
 
 const { invoke, open, listeners } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -45,6 +46,8 @@ const song = (id: string, over: Partial<SongRow> = {}): SongRow => ({
 })
 
 const SONGS = new Map(['a', 'b', 'c', 'm', 'n1', 'n2', 'n3', 'x'].map((id) => [id, song(id)]))
+SONGS.set('r1', song('r1', { title: '360', artist: 'Charli xcx', relPath: 'Brat/01 360.flac', durationMs: 133_000 }))
+SONGS.set('r2', song('r2', { title: '360', artist: 'Charli xcx', relPath: 'Brat Remix/360.mp3', durationMs: 134_000 }))
 
 const item = (kind: ItemKind, subject: string, detail: Item['detail'], dismissed = false): Item => ({
   kind,
@@ -397,7 +400,7 @@ describe('Housekeeping Crate', () => {
           joiners: [' feat. '],
         }),
       ],
-      recording_suggestion: [item('recording_suggestion', 'a+b', { type: 'recordingSuggestion', song: 'a', other: 'b' })],
+      recording_suggestion: [item('recording_suggestion', 'a+b', { type: 'recordingSuggestion', song: 'a', other: 'b', songAlbum: null, otherAlbum: null })],
     }
     renderCrate()
     await screen.findByRole('region', { name: 'Tag gaps' })
@@ -421,6 +424,58 @@ describe('Housekeeping Crate', () => {
 
     await userEvent.click(within(section('Needs a decision')).getByRole('button', { name: 'Accept link' }))
     expect(called('crate_accept_link')).toEqual([{ song: 'a', other: 'b' }])
+  })
+
+  it('shows both Songs of a Recording suggestion with their Albums and lengths, and explains linking', async () => {
+    active = {
+      recording_suggestion: [
+        item('recording_suggestion', 'r1+r2', {
+          type: 'recordingSuggestion',
+          song: 'r1',
+          other: 'r2',
+          songAlbum: { title: 'Brat', albumArtist: 'Charli xcx' },
+          otherAlbum: null,
+        }),
+      ],
+    }
+    renderCrate()
+    const kind = await screen.findByRole('region', { name: /Same Recording\?/ })
+    expect(within(kind).getByText(LINK_INTRO)).toBeInTheDocument()
+
+    const sides = await within(kind).findAllByRole('group', { name: '360' })
+    expect(sides).toHaveLength(2)
+    const [a, b] = sides
+    expect(within(a).getByRole('link', { name: '360' })).toHaveAttribute('href', '#/song/r1')
+    expect(within(a).getByRole('link', { name: 'Brat' })).toHaveAttribute('href', '#/album/Charli%20xcx/Brat')
+    expect(within(a).getByRole('link', { name: 'Charli xcx' })).toHaveAttribute('href', '#/artist/Charli%20xcx')
+    expect(within(a).getByText('2:13')).toBeInTheDocument()
+    // Same Titles: the file names tell them apart.
+    expect(within(a).getByText('01 360.flac')).toBeInTheDocument()
+    expect(within(b).getByText('on no Album')).toBeInTheDocument()
+    expect(within(b).getByText('2:14')).toBeInTheDocument()
+    expect(within(b).getByText('360.mp3')).toBeInTheDocument()
+
+    // The disclosure says what Accept and Reject do.
+    const more = within(kind).getByText('What does linking do?')
+    await userEvent.click(more)
+    for (const line of LINK_EXPLAINED) expect(within(kind).getByText(line)).toBeVisible()
+    expect(within(kind).getByText(/Nothing in either file changes/)).toBeInTheDocument()
+    expect(within(kind).getByText(/never suggested again/)).toBeInTheDocument()
+
+    await userEvent.click(within(kind).getByRole('button', { name: 'Reject link' }))
+    expect(called('crate_reject_link')).toEqual([{ song: 'r1', other: 'r2' }])
+  })
+
+  it('shows no file names when the Titles differ', async () => {
+    active = {
+      recording_suggestion: [
+        item('recording_suggestion', 'a+b', { type: 'recordingSuggestion', song: 'a', other: 'b', songAlbum: null, otherAlbum: null }),
+      ],
+    }
+    renderCrate()
+    const kind = await screen.findByRole('region', { name: /Same Recording\?/ })
+    await within(kind).findByRole('group', { name: 'Song a' })
+    expect(within(kind).queryByText('a.mp3')).toBeNull()
   })
 
   it('re-imports a changed playlist file after asking, or keeps mine; picks the right match', async () => {
