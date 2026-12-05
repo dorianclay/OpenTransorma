@@ -3,7 +3,14 @@ import { open } from '@tauri-apps/plugin-dialog'
 import * as api from './api'
 import type { PlayerStatus, SongEntry } from './api'
 
-const STOPPED: PlayerStatus = { state: 'stopped', path: null }
+const STOPPED: PlayerStatus = {
+  state: 'stopped',
+  path: null,
+  positionMs: 0,
+  durationMs: null,
+  volume: 1,
+  outputDevice: null,
+}
 
 export default function App() {
   const [coreVersion, setCoreVersion] = useState<string | null>(null)
