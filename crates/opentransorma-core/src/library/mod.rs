@@ -1,21 +1,36 @@
 //! A Library and its working copy: the live SQLite database in app-data that the app
-//! reads and writes. Publishing it to the Root Folder as a Snapshot is separate work
+//! reads and writes, published to the Root Folder as a Snapshot
 //! (docs/adr/0002-library-database-snapshot-layout.md).
 //!
 //! There is no global "current Library" (hook H1): every core API takes a [`Library`].
+//!
+//! The core starts no threads or timers. While a Library is open for changes the app
+//! calls [`Library::heartbeat`] every [`HEARTBEAT_INTERVAL`] and [`Library::publish`]
+//! every [`PUBLISH_INTERVAL`] and on suspend, and [`Library::close`] on close or quit.
 
+pub mod lease;
 pub mod migrations;
+mod session;
+pub mod snapshot;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app_data::{AppData, AppDataError, KnownLibrary, now_ms};
+use lease::LocalLock;
+pub use lease::{HEARTBEAT_INTERVAL, Lease, LeaseState};
 use migrations::{LATEST_VERSION, MigrationError, migrate};
+pub use session::{Heartbeat, LeaseHeld, Opened};
+pub use snapshot::{
+    Divergence, DivergenceChoice, PUBLISH_INTERVAL, PublishOutcome, SnapshotFile, SnapshotMeta,
+};
 
 /// The folder inside a Root Folder that holds the Snapshot, lease and Play logs.
 pub const LIBRARY_FOLDER: &str = ".opentransorma";
@@ -64,6 +79,24 @@ pub enum LibraryError {
     WorkingCopyMissing(LibraryId),
     #[error("the working copy for Library {expected} belongs to another Library")]
     WrongWorkingCopy { expected: LibraryId },
+    #[error("{0} holds no Library")]
+    NotALibrary(PathBuf),
+    #[error("the Snapshot in {0} belongs to another Library")]
+    WrongSnapshot(PathBuf),
+    #[error("{0} is not a readable Library Database")]
+    DamagedSnapshot(PathBuf),
+    #[error("{0} is not a copy of this Library's Snapshot")]
+    NotASnapshotCopy(PathBuf),
+    #[error("the new Snapshot failed its check: {0}")]
+    SnapshotCheckFailed(String),
+    #[error("Library save pending: could not replace the Snapshot: {source}")]
+    SavePending { source: std::io::Error },
+    #[error("this Library is already open in another OpenTransorma window on this computer")]
+    OpenOnThisMachine,
+    #[error("this Library is open read-only")]
+    ReadOnly,
+    #[error("{0} can't be used by SQLite (not valid Unicode)")]
+    UnsupportedPath(PathBuf),
     #[error(transparent)]
     AppData(#[from] AppDataError),
     #[error(transparent)]
@@ -77,15 +110,53 @@ pub enum LibraryError {
     },
 }
 
+/// Whether this device may change the Library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Access {
+    /// This device holds the lease; changes are published as Snapshots.
+    ReadWrite,
+    ReadOnly(ReadOnlyReason),
+}
+
+/// Why a Library is open read-only. Each one is something to tell the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadOnlyReason {
+    /// The Library was saved by a newer version of the app: ask the user to update.
+    NewerSchema { found: u32 },
+    /// Another device holds the lease and the user chose to open read-only.
+    OpenElsewhere { holder: Lease },
+    /// Another device took over the lease while this one had the Library open.
+    LeaseLost { holder: Lease },
+}
+
+/// This device's hold on the lease, while open for changes.
+#[derive(Debug)]
+struct Session {
+    device_id: Uuid,
+    device_name: String,
+    session_id: Uuid,
+    heartbeat_seq: u64,
+    /// `lock.json` is only written once `.opentransorma/` exists, i.e. once the Library
+    /// has been published.
+    lease_written: bool,
+}
+
 /// An open Library: the handle every core API call takes.
 pub struct Library {
     id: LibraryId,
     root_folder: PathBuf,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the scanner and later features")
-    )]
+    /// This Library's folder in app-data.
+    dir: PathBuf,
     conn: Connection,
+    access: Access,
+    /// `Some` while this device holds (or will write) the lease.
+    session: Option<Session>,
+    divergence: Option<Divergence>,
+    /// The working copy has changes no Snapshot holds yet. Set by a commit hook, which
+    /// also writes the `unpublished` marker in app-data so a killed app knows on the next
+    /// open.
+    unpublished: Arc<AtomicBool>,
+    _local_lock: LocalLock,
 }
 
 impl fmt::Debug for Library {
@@ -93,6 +164,7 @@ impl fmt::Debug for Library {
         f.debug_struct("Library")
             .field("id", &self.id)
             .field("root_folder", &self.root_folder)
+            .field("access", &self.access)
             .finish_non_exhaustive()
     }
 }
@@ -101,8 +173,8 @@ impl Library {
     /// Makes `root_folder` a new Library: gives it a `library_id`, creates its working
     /// copy at the latest schema and records it in `libraries.json`.
     ///
-    /// Nothing is written into the Root Folder yet; that happens when a Snapshot is first
-    /// published.
+    /// The new Library is open for changes on this device. Nothing is written into the
+    /// Root Folder yet: the first [`Library::publish`] writes the Snapshot and the lease.
     pub fn create(app: &AppData, root_folder: &Path) -> Result<Self, LibraryError> {
         let io_err = |source| LibraryError::Io {
             path: root_folder.to_owned(),
@@ -129,8 +201,12 @@ impl Library {
             path: dir.clone(),
             source,
         })?;
+        let local_lock = LocalLock::acquire(dir.join("local.lock"))?;
+        let device = app.device()?;
         let mut conn = Connection::open(dir.join("working.db"))?;
         configure(&conn)?;
+        // Never published, so everything is unpublished.
+        let unpublished = session::track_changes(&mut conn, &dir, true)?;
         migrate(&mut conn)?;
 
         let label = root_folder
@@ -157,43 +233,13 @@ impl Library {
         Ok(Self {
             id,
             root_folder,
+            dir,
             conn,
-        })
-    }
-
-    /// Opens a Library this device already knows, from its working copy, migrating it
-    /// to the latest schema.
-    pub fn open(app: &AppData, id: LibraryId) -> Result<Self, LibraryError> {
-        let mut known = app
-            .libraries()?
-            .into_iter()
-            .find(|l| l.library_id == id)
-            .ok_or(LibraryError::Unknown(id))?;
-        let path = app.library_dir(id).join("working.db");
-        if !path.exists() {
-            return Err(LibraryError::WorkingCopyMissing(id));
-        }
-        let mut conn = Connection::open_with_flags(
-            &path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        configure(&conn)?;
-        migrate(&mut conn)?;
-
-        let stored: Option<Vec<u8>> = conn
-            .query_row("SELECT library_id FROM meta", [], |r| r.get(0))
-            .optional()?;
-        if stored.as_deref() != Some(id.0.as_bytes().as_slice()) {
-            return Err(LibraryError::WrongWorkingCopy { expected: id });
-        }
-
-        known.last_opened_at = now_ms();
-        let root_folder = known.root_folder.clone();
-        app.remember_library(known)?;
-        Ok(Self {
-            id,
-            root_folder,
-            conn,
+            access: Access::ReadWrite,
+            session: Some(Session::new(device.device_id, app.device_name())),
+            divergence: None,
+            unpublished,
+            _local_lock: local_lock,
         })
     }
 
@@ -204,6 +250,15 @@ impl Library {
     /// Where the Root Folder is on this device.
     pub fn root_folder(&self) -> &Path {
         &self.root_folder
+    }
+
+    /// Whether this device may change the Library, and if not, why.
+    pub fn access(&self) -> &Access {
+        &self.access
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        matches!(self.access, Access::ReadOnly(_))
     }
 
     #[cfg_attr(
@@ -289,7 +344,9 @@ mod tests {
         assert_eq!(known[0].library_id, id);
         assert_eq!(known[0].root_folder, f.music);
 
-        let reopened = Library::open(&f.app, id).unwrap();
+        let Opened::Library(reopened) = Library::open(&f.app, id).unwrap() else {
+            panic!("expected the Library to open");
+        };
         assert_eq!(reopened.id(), id);
         assert_eq!(reopened.root_folder(), f.music);
     }
@@ -340,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_working_copy_from_a_newer_app() {
+    fn a_working_copy_from_a_newer_app_opens_read_only() {
         let f = fixture();
         let library = Library::create(&f.app, &f.music).unwrap();
         let id = library.id();
@@ -350,9 +407,36 @@ mod tests {
             .unwrap();
         drop(library);
 
+        let Opened::Library(library) = Library::open(&f.app, id).unwrap() else {
+            panic!("expected the Library to open");
+        };
+        assert_eq!(
+            library.access(),
+            &Access::ReadOnly(ReadOnlyReason::NewerSchema {
+                found: LATEST_VERSION + 1
+            })
+        );
+        // Untouched: not migrated, and refuses writes.
+        assert_eq!(
+            migrations::schema_version(library.conn()).unwrap(),
+            LATEST_VERSION + 1
+        );
+        assert!(
+            library
+                .conn()
+                .execute("UPDATE root_folder SET label = 'x'", [])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_second_instance_on_this_machine_is_refused() {
+        let f = fixture();
+        let library = Library::create(&f.app, &f.music).unwrap();
+
         assert!(matches!(
-            Library::open(&f.app, id),
-            Err(LibraryError::Migration(MigrationError::NewerSchema { .. }))
+            Library::open(&f.app, library.id()),
+            Err(LibraryError::OpenOnThisMachine)
         ));
     }
 
