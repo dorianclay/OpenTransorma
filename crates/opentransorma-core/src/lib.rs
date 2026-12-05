@@ -12,6 +12,7 @@ pub mod loudness;
 pub mod playback;
 pub mod plays;
 pub mod queue;
+pub mod recordings;
 pub mod scan;
 pub mod tags;
 

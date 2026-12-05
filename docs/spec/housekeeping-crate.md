@@ -30,6 +30,7 @@ Each section is collapsible and shows its count.
 - **Spelling variants:**
   - **Matching:** Artist, Album, Genre and Style values that are identical once case, accents, whitespace and `&`/`and` are ignored. Exact matches after folding only; no fuzzy matching in v1.
   - **Fix:** **Pick the spelling to keep** bulk-writes it to every affected Song through the write guard.
+- **Recording-link suggestions:** Songs in different Recordings with the same Title and Artists (after folding) and durations within 5 seconds; remixes and edits stay separate. **Accept** links them; **Reject** unlinks them, and an unlink is never suggested again. See `recording_link` in [Library Database](library-database.md).
 - **Suspicious separators:**
   - **What is flagged:** multi-value fields (Artist, Album Artist, Genre, Style) containing a likely joiner that isn't the field's Separator: ` feat. `, ` ft. `, ` x `, ` / `, `; `, ` & `.
   - **Fixes:** **Split on this** adds the joiner as a Separator for the field or for this Song. **Never split** adds a Split Exception.
