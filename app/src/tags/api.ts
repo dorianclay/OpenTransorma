@@ -22,7 +22,12 @@ export type EditorField = {
   raw: string[] | null
   /** Every value any Song has, for "remove from all". */
   allValues: string[]
+  /** The Library has values to suggest while it is typed in. */
+  completes: boolean
 }
+
+/** A value the Library has for a field, and how many Songs use it. */
+export type Completion = { value: string; songs: number }
 
 export type FieldSeparators = { field: string; library: string[]; song: string[] | null }
 
@@ -73,6 +78,13 @@ export type SaveSummary = {
 
 export type SaveProgress = { done: number; total: number }
 
+/**
+ * The Library's values for `field` matching `typed` (prefix first, then word-prefix,
+ * most used first). With nothing typed, only gets them ready. `latestOnly`: skipped,
+ * answering null, if a newer such request overtook it.
+ */
+export const completions = (field: string, typed: string, limit: number, latestOnly: boolean) =>
+  invoke<Completion[] | null>('tags_completions', { field, typed, limit, latestOnly })
 export const editorView = (songs: string[]) => invoke<EditorView>('tags_editor_view', { songs })
 /** `continues`: a follow-up of the last save (conflicts answered), undone with it. */
 export const save = (request: EditRequest, cover: CoverInput | null, continues = false) =>

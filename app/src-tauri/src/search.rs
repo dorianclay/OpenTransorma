@@ -39,21 +39,25 @@ pub struct SearchView {
 
 /// Which `latestOnly` request is the newest.
 #[derive(Debug, Default)]
-struct Latest(AtomicU64);
+pub(crate) struct Latest(AtomicU64);
 
 impl Latest {
+    pub(crate) const fn new() -> Self {
+        Self(AtomicU64::new(0))
+    }
+
     /// Records a new request and returns its ticket.
-    fn arrive(&self) -> u64 {
+    pub(crate) fn arrive(&self) -> u64 {
         self.0.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     /// Whether no request has arrived since the one holding `ticket`.
-    fn is_newest(&self, ticket: u64) -> bool {
+    pub(crate) fn is_newest(&self, ticket: u64) -> bool {
         self.0.load(Ordering::SeqCst) == ticket
     }
 }
 
-static LATEST: Latest = Latest(AtomicU64::new(0));
+static LATEST: Latest = Latest::new();
 
 /// Searches the open Library. `None` if `latest_only` and a newer such search arrived
 /// before this one could run.

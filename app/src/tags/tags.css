@@ -32,6 +32,7 @@
 
 .te-control > input,
 .te-control > select,
+.te-control > .te-complete > input,
 .te-inline input,
 .te-inline textarea {
   padding: 5px 8px;
@@ -144,4 +145,47 @@
   gap: 4px;
   padding: 8px 0;
   border-top: 1px solid var(--line);
+}
+
+/* Completions (Completions.tsx): a list under the input. */
+.te-complete {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.te-chips > .te-complete {
+  flex: 1;
+  min-width: 8em;
+}
+
+.te-completions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  margin: 2px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 16em;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
+}
+
+.te-completions li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 10px;
+  cursor: default;
+}
+
+.te-completions li:hover,
+.te-completions li.active {
+  background: var(--chip);
 }
