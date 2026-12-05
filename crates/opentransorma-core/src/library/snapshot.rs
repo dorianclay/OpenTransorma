@@ -548,9 +548,21 @@ pub(crate) fn remove_if_exists(path: &Path) {
 
 /// An SQLite URI that opens `path` read-only with no locking and no journal.
 fn immutable_uri(path: &Path) -> String {
-    let path = path.to_string_lossy().replace('\\', "/");
+    let path = path.to_string_lossy();
+    // Windows verbatim paths (from canonicalize): \\?\C:\… and \\?\UNC\server\share\…
+    let path = if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        path.into_owned()
+    };
+    let path = path.replace('\\', "/");
     let mut uri = String::from("file:");
-    if !path.starts_with('/') {
+    if path.starts_with("//") {
+        // UNC paths: file:////server/share/…, so "server" isn't read as the URI authority.
+        uri.push_str("//");
+    } else if !path.starts_with('/') {
         // Windows drive paths: file:///C:/…
         uri.push_str("///");
     }
@@ -663,6 +675,18 @@ mod tests {
         assert_eq!(
             immutable_uri(Path::new(r"C:\Music\library.db")),
             "file:///C:/Music/library.db?immutable=1"
+        );
+        assert_eq!(
+            immutable_uri(Path::new(r"\\?\C:\Music\library.db")),
+            "file:///C:/Music/library.db?immutable=1"
+        );
+        assert_eq!(
+            immutable_uri(Path::new(r"\\server\share\library.db")),
+            "file:////server/share/library.db?immutable=1"
+        );
+        assert_eq!(
+            immutable_uri(Path::new(r"\\?\UNC\server\share\library.db")),
+            "file:////server/share/library.db?immutable=1"
         );
     }
 }
