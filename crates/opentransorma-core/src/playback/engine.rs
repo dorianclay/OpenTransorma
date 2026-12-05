@@ -8,11 +8,14 @@ use std::time::{Duration, Instant};
 
 use super::convert::Converter;
 use super::decode::{Decoder, Format};
-use super::dsp::DspChain;
+use super::dsp::{Dsp, DspChain, GainChange};
 use super::output::{
     Backend, Controls, CpalBackend, Failure, OPEN_TIMEOUT, Opener, Renderer, Stream, StreamState,
 };
-use super::{OutputDevice, PlayState, Player, PlayerError, PlayerEvent, PlayerStatus};
+use super::{
+    EqSettings, GainMode, Loudness, OutputDevice, PlayState, Player, PlayerError, PlayerEvent,
+    PlayerStatus,
+};
 
 /// Audio buffered between the decoder and the device. Volume, pause and seek don't wait
 /// for it to drain, so it can be generous; it rides out slow disks and network drives.
@@ -146,6 +149,22 @@ impl Player for AudioEngine {
         self.shared.subscribers.lock().unwrap().push(tx);
         rx
     }
+
+    fn set_normalization(&self, on: bool) {
+        self.shared.dsp.controls.set_normalization(on);
+    }
+
+    fn set_eq(&self, eq: &EqSettings) {
+        self.shared.dsp.controls.set_eq(eq);
+    }
+
+    fn set_gain_mode(&self, mode: GainMode) {
+        self.shared.dsp.set_gain_mode(mode);
+    }
+
+    fn set_loudness(&self, path: &Path, loudness: Loudness) {
+        self.shared.dsp.set_loudness(path, loudness);
+    }
 }
 
 /// What the engine publishes for [`Player::status`] and [`Player::subscribe`].
@@ -153,6 +172,8 @@ impl Player for AudioEngine {
 struct Shared {
     status: Mutex<Published>,
     subscribers: Mutex<Vec<mpsc::Sender<PlayerEvent>>>,
+    /// Normalization and EQ settings, and Songs' loudness.
+    dsp: Dsp,
 }
 
 struct Published {
@@ -221,6 +242,8 @@ impl Clock {
 struct Output {
     stream: Box<dyn Stream>,
     producer: rtrb::Producer<f32>,
+    /// Song gains for the DSP slot, each from a position in the stream.
+    gains: rtrb::Producer<GainChange>,
     state: Arc<StreamState>,
     format: Format,
     /// Samples written to the ring buffer so far.
@@ -246,8 +269,25 @@ impl Output {
     }
 
     /// Drops everything buffered but not yet heard.
-    fn flush(&mut self) {
+    /// Drops the audio not yet heard; what is written next plays at `song_gain`. The
+    /// gain is restated so a change queued for audio that is dropped (a next Song
+    /// taken back) can't apply to what replaces it.
+    fn flush(&mut self, song_gain: f32) {
+        let change = GainChange {
+            at: self.written,
+            gain: song_gain,
+        };
+        if self.gains.push(change).is_err() {
+            log::warn!("the DSP slot's gain queue is full");
+        }
         self.state.discard_until(self.written);
+    }
+
+    /// Queues `gain` to apply from stream position `at`.
+    fn gain_from(&mut self, at: u64, gain: f32) {
+        if self.gains.push(GainChange { at, gain }).is_err() {
+            log::warn!("the DSP slot's gain queue is full");
+        }
     }
 
     fn drained(&self) -> bool {
@@ -380,6 +420,10 @@ struct Engine {
     /// Once `song` has been written in full and `next` follows it in the ring buffer:
     /// the sample count (in [`Output::written`] terms) where `next` begins.
     boundary: Option<u64>,
+    /// The current Song's normalization gain (linear).
+    song_gain: f32,
+    /// The next Song's, from when it is lined up.
+    next_gain: f32,
     paused_since: Option<Instant>,
 }
 
@@ -394,6 +438,8 @@ impl Engine {
             song: None,
             next: None,
             boundary: None,
+            song_gain: 1.0,
+            next_gain: 1.0,
             paused_since: None,
         }
     }
@@ -474,6 +520,7 @@ impl Engine {
             }
         };
         let duration = decoder.duration();
+        self.song_gain = self.shared.dsp.song_gain(&path);
         self.song = Some(Song::new(path.clone(), decoder));
         self.next = None;
         self.boundary = None;
@@ -484,7 +531,8 @@ impl Engine {
             return Err(e);
         }
         let output = self.output.as_mut().expect("output just opened");
-        output.flush();
+        // The new Song's gain starts where its audio will.
+        output.flush(self.song_gain);
         if !output.running {
             output.stream.set_running(true);
             output.running = true;
@@ -514,6 +562,9 @@ impl Engine {
             // The old next Song is already buffered behind this one: take it back by
             // picking this one up again where it is heard.
             self.seek(self.position())?;
+        }
+        if let Some(next) = &song {
+            self.next_gain = self.shared.dsp.song_gain(&next.path);
         }
         self.next = song.map(|s| *s);
         Ok(())
@@ -586,7 +637,7 @@ impl Engine {
         song.seek(position)?;
         self.unwrite_next();
         if let Some(output) = &mut self.output {
-            output.flush();
+            output.flush(self.song_gain);
             let clock = Clock {
                 base: position,
                 mark: output.written,
@@ -658,20 +709,23 @@ impl Engine {
     /// timeout. The current output, if any, keeps playing meanwhile.
     fn open_output(&mut self) -> Result<Output, PlayerError> {
         let controls = Arc::clone(&self.controls);
+        let dsp = Arc::clone(&self.shared.dsp.controls);
+        let song_gain = self.song_gain;
         let pending = self.backend.open(self.device.as_deref(), move |format| {
             let capacity = format.rate as usize * format.channels * BUFFER_SECONDS;
             let (producer, consumer) = rtrb::RingBuffer::new(capacity);
             let state = Arc::new(StreamState::default());
+            let (chain, gains) = DspChain::new(format, Arc::clone(&dsp), song_gain);
             let renderer = Renderer::new(
                 consumer,
                 format,
                 Arc::clone(&controls),
                 Arc::clone(&state),
-                DspChain::default(),
+                chain,
             );
-            (renderer, (producer, state))
+            (renderer, (producer, gains, state))
         });
-        let (stream, (producer, state)) = loop {
+        let (stream, (producer, gains, state)) = loop {
             if let Some(opened) = pending.wait(TICK) {
                 break opened?;
             }
@@ -681,6 +735,7 @@ impl Engine {
         Ok(Output {
             stream,
             producer,
+            gains,
             state,
             format,
             written: 0,
@@ -813,7 +868,7 @@ impl Engine {
     /// it, handing it the converter so the audio runs on unbroken, or (with no next
     /// Song) flushes the converter's tail.
     fn line_up_next(&mut self) {
-        let (Some(song), Some(output)) = (&mut self.song, &self.output) else {
+        let (Some(song), Some(output)) = (&mut self.song, &mut self.output) else {
             return;
         };
         if self.boundary.is_some() || !song.written_all() {
@@ -826,7 +881,10 @@ impl Engine {
                 let held = song.converter.as_ref().map_or(0, Converter::held_back);
                 next.converter = song.converter.take();
                 song.flushed = true;
-                self.boundary = Some(output.written + held * output.format.channels as u64);
+                let boundary = output.written + held * output.format.channels as u64;
+                // The next Song's gain starts with its first sample.
+                output.gain_from(boundary, self.next_gain);
+                self.boundary = Some(boundary);
             }
             None if !song.flushed => song.flush(),
             None => {}
@@ -856,6 +914,7 @@ impl Engine {
         let path = song.path.clone();
         let duration = song.decoder.duration();
         self.song = Some(song);
+        self.song_gain = self.next_gain;
         self.shared.update(|p| {
             p.status.path = Some(path.clone());
             p.status.duration_ms = duration.map(|d| d.as_millis() as u64);
@@ -926,7 +985,23 @@ mod tests {
         channels: 2,
     };
 
+    /// An engine with normalization and the limiter off: these tests check what the
+    /// engine plays, sample for sample. The fixtures have no loudness information
+    /// (which would get a typical cut), and the limiter's look-ahead delays everything.
+    /// Both have their own tests in `gain.rs`, `dsp.rs` and below.
     fn engine(devices: &[(&str, Format)]) -> (AudioEngine, FakeBackend) {
+        let (engine, fake) = engine_with_dsp(devices);
+        engine.set_normalization(false);
+        engine
+            .shared
+            .dsp
+            .controls
+            .without_limiter
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        (engine, fake)
+    }
+
+    fn engine_with_dsp(devices: &[(&str, Format)]) -> (AudioEngine, FakeBackend) {
         let fake = FakeBackend::new(devices);
         (AudioEngine::with_backend(Box::new(fake.clone())), fake)
     }
@@ -976,6 +1051,31 @@ mod tests {
         let path = dir.join("tone.wav");
         write_wav(&path, 44_100, 2, seconds);
         path
+    }
+
+    #[test]
+    fn the_limiters_look_ahead_doesnt_cut_the_end_of_a_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tone(dir.path(), 0.5);
+        let (player, fake) = engine_with_dsp(&[("speakers", CD)]);
+        player.set_normalization(false);
+        player.play(&path).unwrap();
+
+        // In small pulls, so the engine can see the ring buffer drain well before the
+        // look-ahead has let the last frames out.
+        let mut heard = Vec::new();
+        let start = Instant::now();
+        while player.status().state != PlayState::Stopped {
+            assert!(start.elapsed() < Duration::from_secs(20), "timed out");
+            buffered(&player);
+            heard.extend(fake.pull(16));
+        }
+        // Every frame comes out, each delayed by the look-ahead: the last of the
+        // 22 050 is still heard before the player reports the end.
+        let latency = super::super::dsp::limiter_latency_frames(CD);
+        let last = heard.iter().rposition(|s| s.abs() > 1e-4).unwrap() / 2;
+        assert_eq!(last, 22_049 + latency);
+        assert!(heard[..latency * 2].iter().all(|&s| s == 0.0));
     }
 
     #[test]
