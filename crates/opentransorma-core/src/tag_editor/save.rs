@@ -104,6 +104,11 @@ impl Outcome {
 }
 
 impl SongJob {
+    /// Whether the edit replaces or removes the front cover.
+    pub fn edits_cover(&self) -> bool {
+        self.work.cover.is_some()
+    }
+
     /// Whether the Song's file is cloud-only, as last seen by the scan.
     pub fn is_cloud_only(&self) -> bool {
         self.cloud_only

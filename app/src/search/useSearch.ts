@@ -1,7 +1,7 @@
 // Searching as the user types: waits for a short pause in typing, and keeps only
 // the answer to the newest query, however the answers arrive.
 import { useEffect, useRef, useState } from 'react'
-import * as api from '../api'
+import { onSongsChanged } from '../songsChanged'
 import type { Limits, SearchView } from './api'
 import { searchLibrary } from './api'
 
@@ -10,9 +10,6 @@ import { searchLibrary } from './api'
  * most typing, so results follow every key; a burst of keys costs one search.
  */
 export const TYPING_PAUSE_MS = 60
-
-/** How soon after Songs change the results are looked up again, at most. */
-const REFRESH_MS = 1000
 
 export type Search = {
   /** The newest answer, for `query`, which may be a few keys behind what was typed. */
@@ -59,17 +56,7 @@ export function useSearch(
 
   useEffect(() => {
     if (!refresh || !enabled) return
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const stop = api.on('songs-changed', () => {
-      timer ??= setTimeout(() => {
-        timer = null
-        setVersion((v) => v + 1)
-      }, REFRESH_MS)
-    })
-    return () => {
-      stop()
-      if (timer) clearTimeout(timer)
-    }
+    return onSongsChanged(() => setVersion((v) => v + 1))
   }, [refresh, enabled])
 
   return q && enabled ? found : NOTHING
