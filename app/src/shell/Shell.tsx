@@ -8,6 +8,7 @@ import { songName } from '../player'
 import type { Route } from '../routes'
 import { Link } from '../router'
 import { useRouter } from '../routes'
+import { PlaylistsPanel, SaveQueueButton } from '../playlists/Panels'
 import type { ThemeChoice } from '../theme'
 import { THEME_LABEL } from '../theme'
 import { Icon } from './Icon'
@@ -153,7 +154,7 @@ export function PlaylistsSidebar({ open }: { open: boolean }) {
   return (
     <aside id={LEFT_SIDEBAR_ID} className="sidebar sidebar-left" aria-label="Playlists" hidden={!open}>
       <h2 className="sidebar-heading">Playlists</h2>
-      <p className="muted small">No Playlists yet.</p>
+      <PlaylistsPanel />
     </aside>
   )
 }
@@ -187,6 +188,7 @@ export function NowPlayingSidebar({ player, open }: { player: Player; open: bool
         <p className="muted small">
           {queued === 0 ? 'The Queue is empty.' : `${queued} ${queued === 1 ? 'Song' : 'Songs'} in the Queue.`}
         </p>
+        <SaveQueueButton empty={queued === 0} />
       </section>
     </aside>
   )

@@ -1,0 +1,51 @@
+// Where Playlists appear in the shell: the left sidebar, the Playlists tab, and
+// Save Queue as Playlist in the right sidebar.
+import { useRouter } from '../routes'
+import * as playlists from './api'
+import { askName } from './ask'
+import { PlaylistOverlays } from './Overlays'
+import { PlaylistTree } from './PlaylistTree'
+import { rememberPlaylist, showToast, useReadOnly } from './store'
+
+/** The left sidebar's contents. Also hosts the toast and dialogs every Playlist control shares. */
+export function PlaylistsPanel() {
+  return (
+    <>
+      <PlaylistTree />
+      <PlaylistOverlays />
+    </>
+  )
+}
+
+/** The Playlists tab. */
+export function PlaylistsPage() {
+  return (
+    <section className="page-body">
+      <h1 className="page-title">Playlists</h1>
+      <PlaylistTree />
+    </section>
+  )
+}
+
+/** **Save Queue as Playlist**: every entry the Queue shows, in order, as a new Playlist. */
+export function SaveQueueButton({ empty }: { empty: boolean }) {
+  const { navigate } = useRouter()
+  const readOnly = useReadOnly()
+  return (
+    <button
+      type="button"
+      className="button"
+      disabled={empty || readOnly}
+      onClick={() =>
+        askName('Save Queue as Playlist', 'Save', async (name) => {
+          const id = await playlists.playlistFromQueue(name)
+          rememberPlaylist(id)
+          showToast(`Saved the Queue as ${name}`)
+          navigate({ view: 'playlist', id })
+        })
+      }
+    >
+      Save Queue as Playlist
+    </button>
+  )
+}

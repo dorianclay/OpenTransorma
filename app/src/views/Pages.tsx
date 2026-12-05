@@ -106,7 +106,3 @@ export function FacetPage({ kind, name }: { kind: 'Genre' | 'Style'; name: strin
 export function SongPage({ id }: { id: string }) {
   return <EntityPage kind="Song" title={id} />
 }
-
-export function PlaylistPage({ id }: { id: string }) {
-  return <EntityPage kind="Playlist" title={id} />
-}
