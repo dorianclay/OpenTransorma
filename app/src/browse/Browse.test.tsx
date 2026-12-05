@@ -1,0 +1,298 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import type { LibraryStatus, QueueView, SongRow } from '../api'
+import type { AlbumView, ArtistView, Home, SongView, TaggedView, Tile } from './api'
+
+const { invoke, listeners } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  listeners: new Map<string, Set<(e: { payload: unknown }) => void>>(),
+}))
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (name: string, handler: (e: { payload: unknown }) => void) => {
+    if (!listeners.has(name)) listeners.set(name, new Set())
+    listeners.get(name)!.add(handler)
+    return () => listeners.get(name)!.delete(handler)
+  },
+}))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }))
+vi.mock('@tauri-apps/plugin-updater', () => ({ check: async () => null }))
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setTheme: async () => {} }) }))
+
+function emit(name: string, payload: unknown) {
+  act(() => listeners.get(name)?.forEach((h) => h({ payload })))
+}
+
+const row = (id: string, title: string | null, over: Partial<SongRow> = {}): SongRow => ({
+  id,
+  relPath: `Alpha/${id}.flac`,
+  title,
+  artist: 'Alpha',
+  album: null,
+  durationMs: 60_000,
+  status: 'present',
+  cloudOnly: false,
+  tagsState: 'read',
+  ...over,
+})
+
+const album = (name: string, over: Partial<Tile> = {}): Tile => ({
+  name,
+  key: `alpha\u001f${name.toLowerCase()}`,
+  albumArtist: 'Alpha',
+  year: 2001,
+  songs: 2,
+  cover: `${name}-cover`,
+  ...over,
+})
+const facet = (name: string, songs: number): Tile => ({
+  name,
+  key: name.toLowerCase(),
+  albumArtist: null,
+  year: null,
+  songs,
+  cover: null,
+})
+
+const HOME: Home = {
+  recentlyAdded: [album('Ace'), album('Zed', { year: null })],
+  recentlyPlayed: [],
+  genres: [facet('House', 3)],
+}
+const ACE: AlbumView = {
+  key: 'alpha\u001face',
+  title: 'Ace',
+  albumArtist: 'Alpha',
+  isCompilation: false,
+  year: 2001,
+  durationMs: 120_000,
+  cover: 'a1',
+  songs: [row('a1', 'First', { album: 'Ace' }), row('a2', 'Second', { album: 'Ace' })],
+}
+const ALPHA: ArtistView = {
+  name: 'Alpha',
+  key: 'alpha',
+  songs: 5,
+  albums: [album('Ace')],
+  appearsOn: [album('Hits', { albumArtist: 'Various Artists', key: 'various artists\u001fhits' })],
+  looseTracks: [row('l1', 'Loose One'), row('l2', 'Loose Two')],
+}
+const HOUSE: TaggedView = { name: 'House', key: 'house', songs: 3, artists: [facet('Alpha', 2), facet('Beta', 1)] }
+const HOUSE_SONGS = [row('h1', 'Deep'), row('h2', 'Deeper'), row('h3', 'Deepest')]
+const SONG: SongView = {
+  details: {
+    song: row('a1', 'First', { album: 'Ace', cloudOnly: true }),
+    artists: ['Alpha'],
+    album: { title: 'Ace', albumArtist: 'Alpha' },
+    genres: ['House'],
+    styles: [],
+    tags: [{ field: 'TITLE', values: ['First'] }],
+  },
+  appearsOn: [album('Ace'), album('Now 1', { albumArtist: 'Various Artists' })],
+  copies: [row('c1', 'First', { relPath: 'Comps/Now 1/04 First.flac' })],
+}
+
+const OPEN: LibraryStatus = {
+  state: 'open',
+  libraryId: 'lib-1',
+  rootFolder: '/music',
+  readOnly: null,
+  divergence: null,
+  activity: { kind: 'idle' },
+}
+const EMPTY_QUEUE: QueueView = {
+  entries: [],
+  currentIndex: null,
+  repeat: 'off',
+  shuffle: false,
+  canUndo: false,
+  status: 'stopped',
+  positionMs: 0,
+  current: null,
+}
+
+let artists: Tile[]
+
+beforeEach(() => {
+  invoke.mockReset()
+  listeners.clear()
+  artists = [facet('Alpha', 5), facet('Beta', 1)]
+  invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+    switch (cmd) {
+      case 'library_status':
+        return OPEN
+      case 'queue_state':
+      case 'browse_play':
+      case 'queue_play_next':
+        return EMPTY_QUEUE
+      case 'player_status':
+        return { state: 'stopped', path: null, positionMs: 0, durationMs: null, volume: 1, outputDevice: null }
+      case 'playlist_tree':
+        return []
+      case 'song_artwork':
+        return new ArrayBuffer(0)
+      case 'browse_home':
+        return HOME
+      case 'browse_count':
+        return args!.grid === 'artists' ? artists.length : 0
+      case 'browse_page':
+        return args!.grid === 'artists' ? artists.slice(args!.offset as number) : []
+      case 'artist_view':
+        return args!.name === 'Alpha' ? ALPHA : null
+      case 'album_view':
+        return args!.title === 'Ace' ? ACE : null
+      case 'tagged_view':
+        return args!.kind === 'genre' && args!.name === 'House' ? HOUSE : null
+      case 'tagged_songs': {
+        const offset = args!.offset as number
+        return HOUSE_SONGS.slice(offset, offset + (args!.limit as number))
+      }
+      case 'song_view':
+        return args!.id === 'a1' ? SONG : null
+    }
+  })
+})
+
+const tabs = () => screen.getByRole('navigation', { name: 'Library' })
+const playCalls = () => invoke.mock.calls.filter(([c]) => c === 'browse_play').map(([, a]) => a)
+
+async function openTab(name: string) {
+  render(<App />)
+  await userEvent.click(within(tabs()).getByRole('link', { name }))
+}
+
+describe('Home', () => {
+  it('shows shelves of recent Albums and Genres that open their pages', async () => {
+    render(<App />)
+    const added = await screen.findByRole('region', { name: 'Recently added' })
+    expect(within(added).getByRole('link', { name: /Ace/ })).toHaveTextContent('Alpha · 2001')
+    expect(screen.getByRole('region', { name: 'Recently played' })).toHaveTextContent('Albums you play will show up here.')
+    expect(within(screen.getByRole('region', { name: 'Genres' })).getByRole('link', { name: /House/ })).toHaveTextContent(
+      '3 Songs',
+    )
+    expect(screen.getByText('core not connected')).toBeInTheDocument()
+
+    await userEvent.click(within(added).getByRole('link', { name: /Ace/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ace' })).toBeInTheDocument()
+    expect(invoke).toHaveBeenCalledWith('album_view', { artist: 'Alpha', title: 'Ace' })
+  })
+})
+
+describe('Grids', () => {
+  it('lists every Artist as a tile, a page at a time, and reads them again as Songs change', async () => {
+    await openTab('Artists')
+    const grid = await screen.findByRole('list', { name: 'Artists' })
+    expect(await within(grid).findByRole('link', { name: /Alpha/ })).toHaveTextContent('5 Songs')
+    expect(within(grid).getByRole('link', { name: /Beta/ })).toHaveTextContent('1 Song')
+    expect(invoke).toHaveBeenCalledWith('browse_page', { grid: 'artists', offset: 0, limit: 200 })
+
+    artists = [...artists, facet('Gamma', 2)]
+    emit('songs-changed', null)
+    expect(await within(grid).findByRole('link', { name: /Gamma/ }, { timeout: 3000 })).toBeInTheDocument()
+
+    await userEvent.click(within(grid).getByRole('link', { name: /Alpha/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alpha' })).toBeInTheDocument()
+    expect(within(tabs()).getByRole('link', { name: 'Artists' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('says so when there is nothing to show', async () => {
+    await openTab('Styles')
+    expect(await screen.findByText('No Styles yet.')).toBeInTheDocument()
+  })
+})
+
+describe('Artist page', () => {
+  it('shows Albums, then Appears on, then Singles & Loose Tracks, and plays from the Artist', async () => {
+    await openTab('Artists')
+    await userEvent.click(await screen.findByRole('link', { name: /Alpha/ }))
+
+    expect(await screen.findByText('5 Songs · 2 Albums')).toBeInTheDocument()
+    const sections = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))
+    expect(sections.indexOf('Albums')).toBeLessThan(sections.indexOf('Appears on'))
+    expect(sections.indexOf('Appears on')).toBeLessThan(sections.indexOf('Singles & Loose Tracks'))
+    expect(within(screen.getByRole('region', { name: 'Albums' })).getByRole('link', { name: /Ace/ })).toBeInTheDocument()
+
+    // The loose tracks come last in the Artist's play order.
+    await userEvent.click(screen.getByRole('cell', { name: 'Loose Two' }))
+    expect(playCalls()).toEqual([{ source: { kind: 'artist', key: 'alpha' }, start: 4, shuffle: false }])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Shuffle play' }))
+    expect(playCalls()[1]).toEqual({ source: { kind: 'artist', key: 'alpha' }, start: 0, shuffle: true })
+  })
+
+  it('still has a header when no Song is on it any more', async () => {
+    render(<App />)
+    await screen.findByRole('region', { name: 'Recently added' })
+    // A jump-link from the Album page leads here.
+    await userEvent.click(within(screen.getByRole('region', { name: 'Recently added' })).getByRole('link', { name: /Zed/ }))
+    expect(await screen.findByText('No Songs in your Library have this Album.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Zed' })).toBeInTheDocument()
+  })
+})
+
+describe('Album page', () => {
+  it('lists its Songs and plays them as an Album, from the one clicked', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
+
+    expect(await screen.findByRole('cell', { name: 'First' })).toBeInTheDocument()
+    const hero = screen.getByRole('heading', { level: 1, name: 'Ace' }).closest('header')!
+    expect(hero).toHaveTextContent('Alpha · 2001 · 2 Songs · 2:00')
+    expect(within(hero).getByRole('link', { name: 'Alpha' })).toBeInTheDocument()
+
+    await userEvent.click(within(hero).getByRole('button', { name: 'Play' }))
+    await userEvent.click(screen.getByRole('cell', { name: 'Second' }))
+    expect(playCalls()).toEqual([
+      { source: { kind: 'album', key: 'alpha\u001face' }, start: 0, shuffle: false },
+      { source: { kind: 'album', key: 'alpha\u001face' }, start: 1, shuffle: false },
+    ])
+  })
+
+  it('opens a Song page from the row menu', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
+    fireEvent.contextMenu(await screen.findByRole('cell', { name: 'First' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show Song' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'First' })).toBeInTheDocument()
+    expect(invoke).toHaveBeenCalledWith('song_view', { id: 'a1' })
+  })
+})
+
+describe('Genre page', () => {
+  it('names its Artists and pages its Songs, playing from the Genre', async () => {
+    render(<App />)
+    await userEvent.click(await within(await screen.findByRole('region', { name: 'Genres' })).findByRole('link', { name: /House/ }))
+
+    const chips = await screen.findByRole('list', { name: 'Artists' })
+    expect(within(chips).getAllByRole('link').map((a) => a.textContent)).toEqual(['Alpha2', 'Beta1'])
+    expect(await screen.findByRole('cell', { name: 'Deepest' })).toBeInTheDocument()
+    expect(invoke).toHaveBeenCalledWith('tagged_songs', { kind: 'genre', key: 'house', offset: 0, limit: 200 })
+
+    await userEvent.click(screen.getByRole('cell', { name: 'Deeper' }))
+    expect(playCalls()).toEqual([{ source: { kind: 'genre', key: 'house' }, start: 1, shuffle: false }])
+  })
+})
+
+describe('Song page', () => {
+  it('shows every Album its Recording appears on, its file and its Tags', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
+    fireEvent.contextMenu(await screen.findByRole('cell', { name: 'First' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show Song' }))
+
+    const appears = await screen.findByRole('region', { name: 'Appears on' })
+    expect(within(appears).getAllByRole('link').map((a) => a.title)).toEqual(['Ace', 'Now 1'])
+    const details = screen.getByRole('region', { name: 'Details' })
+    expect(within(details).getByRole('link', { name: 'Alpha/a1.flac' })).toBeInTheDocument()
+    expect(within(details).getByText('Cloud-only')).toHaveClass('badge')
+    expect(within(details).getByRole('link', { name: 'House' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Tag details' })).toHaveTextContent('TITLE')
+    expect(screen.getByRole('region', { name: 'Other copies' })).toHaveTextContent('Comps/Now 1/04 First.flac')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Play next' }))
+    expect(invoke).toHaveBeenCalledWith('queue_play_next', { songs: ['a1'] })
+  })
+})

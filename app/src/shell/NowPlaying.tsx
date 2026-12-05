@@ -104,7 +104,11 @@ function NowPlayingDetails({ song, downloading }: { song: SongRow; downloading: 
       ) : (
         <div className="artwork" aria-hidden="true" />
       )}
-      <div className="np-title">{songName(song)}</div>
+      <div>
+        <Link to={{ view: 'song', id: song.id }} className="np-title jump">
+          {songName(song)}
+        </Link>
+      </div>
       {downloading && <div className="muted small">Downloading…</div>}
       <dl className="np-facts">
         <Links label="Artist" plural="Artists" values={artists} to={(name) => ({ view: 'artist', name })} />
