@@ -8,6 +8,7 @@
 
 mod schedule;
 mod session;
+mod sleep;
 mod song_files;
 mod updates;
 
@@ -494,6 +495,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
         })?;
 
+    sleep::watch(library.clone());
     library.open_last()?;
     Ok(())
 }
@@ -625,7 +627,7 @@ pub fn run() {
 
     // Quitting publishes the Library, which can take a moment: keep the process alive
     // (off the UI thread) until it is done, then exit. Tauri doesn't report system
-    // suspend, so the ~10-minute publish timer covers it.
+    // sleep: [`sleep::watch`] publishes before it.
     app.run(|handle, event| match event {
         RunEvent::ExitRequested { api, .. } => {
             let state = handle.state::<Arc<AppState>>().inner().clone();
