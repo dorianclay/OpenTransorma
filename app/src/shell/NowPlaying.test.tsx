@@ -41,6 +41,9 @@ beforeEach(() => {
         return artwork
       case 'songs_by_id':
         return (args!.ids as string[]).filter((id) => id !== 's9').map((id) => songRow(id, `Song ${id}`))
+      // The Queue's Save as Playlist button asks whether the Library can be changed.
+      case 'library_status':
+        return { state: 'noLibrary' }
     }
   })
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
