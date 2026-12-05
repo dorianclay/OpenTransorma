@@ -9,11 +9,16 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migration_playlist_import.sql"),
     include_str!("migration_plays.sql"),
     RECORDINGS_MIGRATION,
+    SEARCH_MIGRATION,
 ];
 
 /// Adds what Recording grouping needs. A Library migrated across it already has Tags,
 /// so its Songs are grouped into Recordings right away.
 const RECORDINGS_MIGRATION: &str = include_str!("migration_recordings.sql");
+
+/// The migration that adds the search index. A Library migrated across it gets its
+/// index built right away. Found by content, so it needs no renumbering.
+const SEARCH_MIGRATION: &str = include_str!("migration_search.sql");
 
 /// The version `migration_facets.sql` brings the schema to. A Library migrated across
 /// it already has Tags, so its Facets and Albums are derived right away.
@@ -53,6 +58,9 @@ pub fn migrate(conn: &mut Connection) -> Result<(), MigrationError> {
         }
         if *sql == RECORDINGS_MIGRATION && found > 0 {
             crate::recordings::regroup_all_in(&tx)?;
+        }
+        if *sql == SEARCH_MIGRATION && found > 0 {
+            crate::search::rebuild(&tx)?;
         }
         tx.pragma_update(None, "user_version", to)?;
         // `meta` mirrors the version so it is visible without PRAGMAs; it may be empty
@@ -133,6 +141,38 @@ mod tests {
             .collect();
         assert!(recordings[0].is_some());
         assert_eq!(recordings[0], recordings[1]);
+    }
+
+    #[test]
+    fn a_library_with_songs_gets_its_search_index_when_migrated() {
+        let before = MIGRATIONS
+            .iter()
+            .position(|m| *m == SEARCH_MIGRATION)
+            .unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..before] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as u32)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO root_folder (id, label) VALUES (1, 'Music');
+             INSERT INTO song (id, root_folder_id, rel_path, first_seen_at, last_seen_at,
+                               tags_state, title)
+                 VALUES (x'00000000000000000000000000000001', 1, 'a.mp3', 0, 0, 'read',
+                         'Journée');
+             INSERT INTO tag (song_id, field, ord, value)
+                 VALUES (x'00000000000000000000000000000001', 'ARTIST', 0, '2LØT');",
+        )
+        .unwrap();
+        crate::facets::rederive_all_in(&conn).unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        for query in ["journee", "2lot"] {
+            let found = crate::search::search_in(&conn, query, 10).unwrap();
+            assert_eq!(found.songs.len(), 1, "{query}");
+        }
     }
 
     fn table_names(conn: &Connection) -> Vec<String> {
