@@ -108,6 +108,7 @@ pub(super) fn collect(library: &Library, kind: ItemKind) -> Result<Vec<Found>, C
         ItemKind::RecordingSuggestion => recording_suggestions(library)?,
         ItemKind::PlaylistChanged => changed_playlists(conn)?,
         ItemKind::UnmatchedEntry => unmatched_entries(conn)?,
+        ItemKind::ByHand => by_hand(conn)?,
         ItemKind::New => new_songs(conn)?,
         ItemKind::TagGap => tag_gaps(conn, &super::actions::checklist_in(conn)?)?,
         ItemKind::LooseTrack => loose_tracks(conn)?,
@@ -360,6 +361,35 @@ fn unmatched_entries(conn: &Connection) -> rusqlite::Result<Vec<Found>> {
                 entry: entry.clone(),
             },
             Basis::new().text(&entry),
+        ));
+    }
+    Ok(out)
+}
+
+/// Songs the user added by hand, most recently added first. Based on the note and when
+/// it was added, so editing the note or adding the Song again brings a dismissed one back.
+fn by_hand(conn: &Connection) -> rusqlite::Result<Vec<Found>> {
+    let mut stmt = conn.prepare(
+        "SELECT song_id, note, added_at FROM crate_note ORDER BY added_at DESC, song_id",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let Some(song) = song_id(&r.get::<_, Vec<u8>>(0)?) else {
+            continue;
+        };
+        let note: String = r.get(1)?;
+        let added_at: i64 = r.get(2)?;
+        let basis = Basis::new().text(&note).int(Some(added_at));
+        out.push(found(
+            ItemKind::ByHand,
+            song.0.to_string(),
+            Detail::ByHand {
+                song,
+                note,
+                added_at,
+            },
+            basis,
         ));
     }
     Ok(out)

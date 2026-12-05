@@ -39,6 +39,68 @@ export function ConfirmDialog({
   )
 }
 
+/** Asks for an optional note: Add to Housekeeping Crate…, Edit note…. */
+export function NoteDialog({
+  title,
+  action,
+  initial = '',
+  onSubmit,
+  close,
+}: {
+  title: string
+  action: string
+  initial?: string
+  onSubmit: (note: string) => Promise<void>
+  close: () => void
+}) {
+  const [note, setNote] = useState(initial)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function submit() {
+    if (busy) return
+    setBusy(true)
+    try {
+      await onSubmit(note.trim())
+      close()
+    } catch (e) {
+      setError(String(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <Prompt
+      title={title}
+      onCancel={close}
+      onSubmit={() => void submit()}
+      actions={
+        <>
+          <button type="button" className="button" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="button pl-primary" disabled={busy}>
+            {action}
+          </button>
+        </>
+      }
+    >
+      <label className="pl-field">
+        Note (optional)
+        <input
+          autoFocus
+          value={note}
+          placeholder="What to address, e.g. wrong year"
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </Prompt>
+  )
+}
+
 /** **Find…**: search the Library for the Song an unmatched entry meant. */
 export function FindDialog({
   entry,

@@ -172,6 +172,11 @@ export function KindGroup({
               Mark reviewed
             </FixButton>
           )}
+          {show === 'active' && kind === 'by_hand' && (
+            <FixButton fix={groupFix} primary onClick={() => void run(chosenSubjects, () => api.done(chosenSongs))}>
+              Done
+            </FixButton>
+          )}
           {show === 'active' && kind !== 'unimportable' && (
             <FixButton fix={groupFix} onClick={() => editTags(chosenSongs)}>
               Edit tags…
