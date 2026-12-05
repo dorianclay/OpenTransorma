@@ -78,7 +78,7 @@ The schema as built is [`schema_v1.sql`](../../crates/opentransorma-core/src/lib
 - **`library_setting`**: `key`, `value`, for per-Library settings such as which tag field feeds which Facet. Per-device settings live in `device.json`, never here.
 - **`playlist_import`**: `root_folder_id`, `rel_path` (the playlist file), `playlist_id` (null once that Playlist is deleted), fingerprint `size`, `mtime`, `content_hash` (SHA-256), `imported_at`, `changed_at` (set when the file changed on disk). **`playlist_import_unresolved`**: `import_id`, `ord`, `entry`. See [Scanning](scanning.md#playlist-import).
 - **Housekeeping Crate** tables: `crate_dismissal`, `write_failure`, `unresolved_match`. See [Housekeeping Crate](housekeeping-crate.md).
-- **FTS5** (derived): one table over folded title, artists, album, genres, styles, weighted with bm25 (title > artist > album > genre/style). Paths are excluded; the Files view filters paths itself.
+- **FTS5** (derived): `song_search`, one contentless table over folded title, artists, album, genres, styles, weighted with bm25 (title > artist > album > genre/style), with `search_doc` mapping its documents to Songs and `song_search_vocab` for "did you mean". Paths are excluded; the Files view filters paths itself. See [Search](search.md).
 
 ## Versioning
 
