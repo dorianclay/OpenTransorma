@@ -9,6 +9,8 @@ repository.workspace = true
 # This crate must never depend on Tauri or any UI crate (see docs/adr/0001-rust-core-tauri-react.md).
 # CI enforces this.
 [dependencies]
+# Local time-zone offset and calendar months for Plays.
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 cpal = "0.18.2"
 ebur128 = "0.1.11"
 lofty = "0.25.5"

@@ -10,6 +10,7 @@
 
 pub mod lease;
 pub mod migrations;
+mod plays;
 mod session;
 pub mod snapshot;
 
@@ -27,6 +28,7 @@ use crate::app_data::{AppData, AppDataError, KnownLibrary, now_ms};
 use lease::LocalLock;
 pub use lease::{HEARTBEAT_INTERVAL, Lease, LeaseState};
 use migrations::{LATEST_VERSION, MigrationError, migrate};
+pub use plays::{EVENTS_FOLDER, PLAY_EVENT_VERSION, Play, PlayStats};
 pub use session::{Heartbeat, LeaseHeld, Opened};
 pub use snapshot::{
     Divergence, DivergenceChoice, PUBLISH_INTERVAL, PublishOutcome, SnapshotFile, SnapshotMeta,
