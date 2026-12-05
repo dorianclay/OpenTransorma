@@ -13,6 +13,7 @@ pub mod migrations;
 mod plays;
 mod session;
 pub mod snapshot;
+pub mod songs;
 
 use std::fmt;
 use std::path::{Path, PathBuf};

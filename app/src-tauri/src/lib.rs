@@ -1,15 +1,64 @@
 //! The Tauri shell: a thin layer over `opentransorma-core`.
+//!
+//! - The open Library lives on its own thread ([`session`]); commands talk to it
+//!   through a [`LibraryHandle`] and never block the UI thread.
+//! - The Queue ([`QueueController`]) drives the audio engine; player events are fed
+//!   back to it, and its own events are forwarded to the UI as `queue-event`.
+//! - Quitting saves the Queue, then publishes the Library and releases its lease.
+
+mod schedule;
+mod session;
+mod song_files;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use opentransorma_core::playback::{AudioEngine, OutputDevice, Player, PlayerStatus};
-use opentransorma_core::scan::{self, SongEntry};
-use tauri::{Emitter, State};
+use opentransorma_core::app_data::AppData;
+use opentransorma_core::library::songs::SongRow;
+use opentransorma_core::playback::{
+    AudioEngine, AudioSettings, OutputDevice, Player, PlayerEvent, PlayerStatus,
+};
+use opentransorma_core::plays::{Moment, PlayTracker};
+use opentransorma_core::queue::{
+    EntryId, QueueController, QueueEntry, QueueSource, QueueStatus, QueueStore, Repeat, ShuffleRng,
+    SongFiles, SongId,
+};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
-/// The player, behind its trait so another engine can slot in.
-type SharedPlayer = Arc<dyn Player>;
+use session::{
+    DivergenceAnswer, FolderListing, LeaseChoice, LibraryHandle, LibraryStatus, SessionEvent,
+    SharedPlays,
+};
+use song_files::{LibraryPlayer, LibrarySongFiles, SongLookup};
+
+type SharedQueue = Arc<Mutex<Option<QueueController>>>;
+
+struct AppState {
+    library: LibraryHandle,
+    /// The engine itself, for volume, seeking and output devices.
+    engine: Arc<dyn Player>,
+    queue: SharedQueue,
+    /// Set once quitting has started.
+    quitting: AtomicBool,
+    /// Set once the Library is closed and the app may exit.
+    quit_done: AtomicBool,
+}
+
+type Shared<'a> = State<'a, Arc<AppState>>;
+
+fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+
+/// Runs `f` off the UI thread.
+async fn blocking<R: Send + 'static>(
+    f: impl FnOnce() -> Result<R, String> + Send + 'static,
+) -> Result<R, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
+}
 
 /// Reports the core crate's version, proving the UI ↔ core wiring.
 #[tauri::command]
@@ -17,87 +66,517 @@ fn core_version() -> &'static str {
     opentransorma_core::version()
 }
 
-/// Lists the audio files under `folder` with their title and artist.
+// ---- The Library -------------------------------------------------------------------
+
 #[tauri::command]
-async fn list_songs(folder: PathBuf) -> Result<Vec<SongEntry>, String> {
-    tauri::async_runtime::spawn_blocking(move || scan::list_songs(&folder))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+fn library_status(state: Shared<'_>) -> LibraryStatus {
+    state.library.status()
 }
 
-/// Opening a Cloud-only Song waits for its download, so this runs off the main thread.
+/// Opens the Library in a Root Folder, creating it if the folder holds none. Returns at
+/// once; progress and prompts arrive as `library-status` events.
 #[tauri::command]
-async fn play(path: PathBuf, player: State<'_, SharedPlayer>) -> Result<PlayerStatus, String> {
-    let player = Arc::clone(&player);
-    tauri::async_runtime::spawn_blocking(move || {
-        player.play(&path).map_err(|e| e.to_string())?;
-        Ok(player.status())
+fn open_library_folder(path: PathBuf, state: Shared<'_>) -> Result<(), String> {
+    state.library.open_folder(path).map_err(err)
+}
+
+#[tauri::command]
+fn answer_lease(choice: LeaseChoice, state: Shared<'_>) -> Result<(), String> {
+    state.library.answer_lease(choice).map_err(err)
+}
+
+#[tauri::command]
+fn answer_divergence(answer: DivergenceAnswer, state: Shared<'_>) -> Result<(), String> {
+    state.library.answer_divergence(answer).map_err(err)
+}
+
+#[tauri::command]
+fn rescan(state: Shared<'_>) -> Result<(), String> {
+    state.library.rescan().map_err(err)
+}
+
+/// A folder of the Files view (root-relative, `""` for the Root Folder).
+#[tauri::command]
+async fn folder_listing(folder: String, state: Shared<'_>) -> Result<FolderListing, String> {
+    let library = state.library.clone();
+    blocking(move || library.folder_listing(folder).map_err(err)).await
+}
+
+#[tauri::command]
+async fn folder_page(
+    folder: String,
+    offset: usize,
+    limit: usize,
+    state: Shared<'_>,
+) -> Result<Vec<SongRow>, String> {
+    let library = state.library.clone();
+    blocking(move || library.folder_page(folder, offset, limit).map_err(err)).await
+}
+
+#[tauri::command]
+async fn songs_by_id(ids: Vec<SongId>, state: Shared<'_>) -> Result<Vec<SongRow>, String> {
+    let library = state.library.clone();
+    blocking(move || library.songs_by_id(ids).map_err(err)).await
+}
+
+// ---- The Queue ---------------------------------------------------------------------
+
+/// The Queue as the UI shows it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueView {
+    entries: Vec<QueueEntry>,
+    current_index: Option<usize>,
+    repeat: Repeat,
+    shuffle: bool,
+    can_undo: bool,
+    status: QueueStatus,
+    position_ms: u64,
+    /// The current Song's details.
+    current: Option<SongRow>,
+}
+
+fn queue_view(state: &AppState) -> Result<QueueView, String> {
+    let (mut view, current) = {
+        let guard = state.queue.lock().unwrap();
+        let Some(controller) = guard.as_ref() else {
+            return Ok(QueueView {
+                entries: Vec::new(),
+                current_index: None,
+                repeat: Repeat::Off,
+                shuffle: false,
+                can_undo: false,
+                status: QueueStatus::Stopped,
+                position_ms: 0,
+                current: None,
+            });
+        };
+        let queue = controller.queue();
+        let view = QueueView {
+            entries: queue.entries().to_vec(),
+            current_index: queue.current_index(),
+            repeat: queue.repeat(),
+            shuffle: queue.shuffle(),
+            can_undo: queue.can_undo(),
+            status: controller.status(),
+            position_ms: controller.position_ms(),
+            current: None,
+        };
+        (view, queue.current().map(|e| e.song))
+    };
+    if let Some(song) = current {
+        view.current = state
+            .library
+            .songs_by_id(vec![song])
+            .ok()
+            .and_then(|mut r| r.pop());
+    }
+    Ok(view)
+}
+
+/// Runs `f` on the Queue off the UI thread, then returns the Queue.
+async fn with_queue(
+    state: Arc<AppState>,
+    f: impl FnOnce(&LibraryHandle, &mut QueueController) -> Result<(), String> + Send + 'static,
+) -> Result<QueueView, String> {
+    blocking(move || {
+        {
+            let mut guard = state.queue.lock().unwrap();
+            let controller = guard.as_mut().ok_or("no Library is open")?;
+            f(&state.library, controller)?;
+        }
+        queue_view(&state)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn pause(player: State<'_, SharedPlayer>) -> PlayerStatus {
-    player.pause();
-    player.status()
+async fn queue_state(state: Shared<'_>) -> Result<QueueView, String> {
+    let state = Arc::clone(&state);
+    blocking(move || queue_view(&state)).await
+}
+
+/// Play from the Files view: replaces the Queue with every Song in `folder`, in the
+/// order shown, starting at `index`.
+#[tauri::command]
+async fn queue_play_folder(
+    folder: String,
+    index: usize,
+    state: Shared<'_>,
+) -> Result<QueueView, String> {
+    let library = state.library.clone();
+    let path = folder.clone();
+    let songs = blocking(move || library.folder_songs(folder).map_err(err)).await?;
+    with_queue(Arc::clone(&state), move |_, q| {
+        q.play(songs, index, QueueSource::Folder { path });
+        Ok(())
+    })
+    .await
+}
+
+/// Play: replaces the Queue with `songs`, starting at `start`.
+#[tauri::command]
+async fn queue_play(
+    songs: Vec<SongId>,
+    start: usize,
+    source: QueueSource,
+    state: Shared<'_>,
+) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), move |library, q| {
+        let songs = library.queue_songs(songs).map_err(err)?;
+        q.play(songs, start, source);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-fn resume(player: State<'_, SharedPlayer>) -> Result<PlayerStatus, String> {
-    player.resume().map_err(|e| e.to_string())?;
-    Ok(player.status())
+async fn queue_play_next(songs: Vec<SongId>, state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), move |library, q| {
+        q.play_next(library.queue_songs(songs).map_err(err)?);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-fn stop(player: State<'_, SharedPlayer>) -> PlayerStatus {
-    player.stop();
-    player.status()
+async fn queue_add(songs: Vec<SongId>, state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), move |library, q| {
+        q.add_to_queue(library.queue_songs(songs).map_err(err)?);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-fn seek(position_ms: u64, player: State<'_, SharedPlayer>) -> Result<PlayerStatus, String> {
-    player
+async fn queue_next(state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), |_, q| {
+        q.next();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn queue_previous(state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), |_, q| {
+        q.previous();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn queue_pause(state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), |_, q| {
+        q.pause();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn queue_resume(state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), |_, q| {
+        q.resume();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn queue_set_shuffle(on: bool, state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), move |_, q| {
+        q.set_shuffle(on);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn queue_set_repeat(repeat: Repeat, state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), move |_, q| {
+        q.set_repeat(repeat);
+        Ok(())
+    })
+    .await
+}
+
+/// Undo "Queue replaced".
+#[tauri::command]
+async fn queue_undo(state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), |_, q| {
+        q.undo_replace();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn queue_jump_to(entry: EntryId, state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), move |_, q| {
+        q.jump_to(entry);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn queue_remove(entry: EntryId, state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), move |_, q| {
+        q.remove(entry);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn queue_move(entry: EntryId, to: usize, state: Shared<'_>) -> Result<QueueView, String> {
+    with_queue(Arc::clone(&state), move |_, q| {
+        q.move_entry(entry, to);
+        Ok(())
+    })
+    .await
+}
+
+// ---- The player --------------------------------------------------------------------
+
+#[tauri::command]
+fn seek(position_ms: u64, state: Shared<'_>) -> Result<PlayerStatus, String> {
+    state
+        .engine
         .seek(Duration::from_millis(position_ms))
-        .map_err(|e| e.to_string())?;
-    Ok(player.status())
+        .map_err(err)?;
+    Ok(state.engine.status())
 }
 
 #[tauri::command]
-fn set_volume(volume: f32, player: State<'_, SharedPlayer>) -> PlayerStatus {
-    player.set_volume(volume);
-    player.status()
+fn set_volume(volume: f32, state: Shared<'_>) -> PlayerStatus {
+    state.engine.set_volume(volume);
+    state.engine.status()
 }
 
 #[tauri::command]
-fn output_devices(player: State<'_, SharedPlayer>) -> Result<Vec<OutputDevice>, String> {
-    player.output_devices().map_err(|e| e.to_string())
+fn output_devices(state: Shared<'_>) -> Result<Vec<OutputDevice>, String> {
+    state.engine.output_devices().map_err(err)
 }
 
 #[tauri::command]
-fn set_output_device(
-    id: Option<String>,
-    player: State<'_, SharedPlayer>,
-) -> Result<PlayerStatus, String> {
-    player
-        .set_output_device(id.as_deref())
-        .map_err(|e| e.to_string())?;
-    Ok(player.status())
+fn set_output_device(id: Option<String>, state: Shared<'_>) -> Result<PlayerStatus, String> {
+    state.engine.set_output_device(id.as_deref()).map_err(err)?;
+    Ok(state.engine.status())
 }
 
 #[tauri::command]
-fn player_status(player: State<'_, SharedPlayer>) -> PlayerStatus {
-    player.status()
+fn player_status(state: Shared<'_>) -> PlayerStatus {
+    state.engine.status()
+}
+
+// ---- Wiring ------------------------------------------------------------------------
+
+/// `<app-data>/OpenTransorma` (docs/spec/library-database.md, "Where it lives").
+fn app_data(app: &AppHandle) -> tauri::Result<AppData> {
+    let dir = app.path().data_dir()?.join("OpenTransorma");
+    let data = AppData::at(dir);
+    Ok(match computer_name() {
+        Some(name) => data.with_device_name(name),
+        None => data,
+    })
+}
+
+/// The name other devices see in this device's lease.
+fn computer_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+            .ok()?;
+        let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+        (out.status.success() && !name.is_empty()).then_some(name)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let data = app_data(app)?;
+    let engine: Arc<dyn Player> = Arc::new(AudioEngine::new());
+    match AudioSettings::load(&data) {
+        Ok(settings) => settings.apply(&*engine),
+        Err(e) => log::warn!("couldn't read the audio settings: {e}"),
+    }
+
+    let (session_tx, session_rx) = mpsc::channel();
+    let plays: SharedPlays = Arc::default();
+    let library = session::start(data.clone(), session_tx, Arc::clone(&plays));
+    let lookup: Arc<dyn SongLookup> = Arc::new(library.clone());
+    let player: Arc<dyn Player> =
+        Arc::new(LibraryPlayer::new(Arc::clone(&engine), Arc::clone(&lookup)));
+    let (fetch_tx, fetch_rx) = mpsc::channel();
+    let files = Arc::new(LibrarySongFiles::new(lookup, fetch_tx));
+    let queue: SharedQueue = Arc::default();
+    let state = Arc::new(AppState {
+        library: library.clone(),
+        engine: Arc::clone(&engine),
+        queue: Arc::clone(&queue),
+        quitting: AtomicBool::new(false),
+        quit_done: AtomicBool::new(false),
+    });
+    app.manage(Arc::clone(&state));
+
+    // Library events: tell the UI, and give each opened Library its own Queue.
+    let handle = app.clone();
+    let (q, f) = (Arc::clone(&queue), Arc::clone(&files));
+    std::thread::Builder::new()
+        .name("library-events".into())
+        .spawn(move || {
+            for event in session_rx {
+                match event {
+                    SessionEvent::Status(status) => {
+                        let _ = handle.emit("library-status", status);
+                    }
+                    SessionEvent::TagProgress(progress) => {
+                        let _ = handle.emit("tag-progress", progress);
+                    }
+                    SessionEvent::SongsChanged => {
+                        let _ = handle.emit("songs-changed", ());
+                    }
+                    SessionEvent::Opened(id) => {
+                        let files: Arc<dyn SongFiles> = f.clone();
+                        let mut controller = QueueController::new(
+                            Arc::clone(&player),
+                            files,
+                            ShuffleRng::from_entropy(),
+                            Some(QueueStore::for_library(&data, id)),
+                        );
+                        forward_queue_events(&handle, controller.subscribe());
+                        replace_queue(&q, Some(controller));
+                        let _ =
+                            handle.emit("queue-event", serde_json::json!({ "type": "changed" }));
+                    }
+                    SessionEvent::Closed => replace_queue(&q, None),
+                }
+            }
+        })?;
+
+    // Player events: tell the UI, count listening time and move the Queue on.
+    let handle = app.clone();
+    let player_events = engine.subscribe();
+    let q = Arc::clone(&queue);
+    let (plays_tx, plays_rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("player-events".into())
+        .spawn(move || {
+            for event in player_events {
+                let _ = handle.emit("player-event", &event);
+                let _ = plays_tx.send(event.clone());
+                if let Some(controller) = q.lock().unwrap().as_mut() {
+                    controller.handle_player_event(&event);
+                }
+            }
+        })?;
+    count_plays(plays, plays_rx, Arc::clone(&engine), library.clone())?;
+
+    // Downloads of Cloud-only Songs finishing.
+    let q = Arc::clone(&queue);
+    std::thread::Builder::new()
+        .name("fetch-results".into())
+        .spawn(move || {
+            for (song, result) in fetch_rx {
+                song_files::fetch_drained(&files, song);
+                if let Some(controller) = q.lock().unwrap().as_mut() {
+                    controller.fetch_finished(song, result);
+                }
+            }
+        })?;
+
+    library.open_last()?;
+    Ok(())
+}
+
+/// Feeds the player's events and, every [`PlayTracker::TICK_INTERVAL`], its status to
+/// the [`PlayTracker`], and records each listening that counts as a Play.
+fn count_plays(
+    plays: SharedPlays,
+    events: mpsc::Receiver<PlayerEvent>,
+    engine: Arc<dyn Player>,
+    library: LibraryHandle,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("plays".into())
+        .spawn(move || {
+            loop {
+                let first = match events.recv_timeout(PlayTracker::TICK_INTERVAL) {
+                    Ok(event) => Some(event),
+                    Err(mpsc::RecvTimeoutError::Timeout) => None,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                };
+                let mut heard = Vec::new();
+                {
+                    let mut tracker = plays.lock().unwrap();
+                    // Events first, then the status, as the tracker expects.
+                    for event in first.into_iter().chain(events.try_iter()) {
+                        heard.extend(tracker.on_event(&event, Moment::now()));
+                    }
+                    heard.extend(tracker.tick(&engine.status(), Moment::now()));
+                }
+                for play in heard {
+                    if library.send(move |s| s.record_play(&play)).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .map(|_| ())
+}
+
+fn forward_queue_events(
+    handle: &AppHandle,
+    events: mpsc::Receiver<opentransorma_core::queue::QueueEvent>,
+) {
+    let handle = handle.clone();
+    let spawned = std::thread::Builder::new()
+        .name("queue-events".into())
+        .spawn(move || {
+            for event in events {
+                let _ = handle.emit("queue-event", event);
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("couldn't forward Queue events: {e}");
+    }
+}
+
+/// Swaps the Queue, saving and stopping the old one.
+fn replace_queue(queue: &SharedQueue, new: Option<QueueController>) {
+    let old = std::mem::replace(&mut *queue.lock().unwrap(), new);
+    if let Some(mut old) = old {
+        old.pause();
+        if let Err(e) = old.save() {
+            log::warn!("couldn't save the Queue: {e}");
+        }
+    }
+}
+
+/// Saves the Queue, then closes the Library: publishes it and releases the lease.
+/// Runs once.
+fn shut_down(state: &AppState) {
+    if state.quitting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    replace_queue(&state.queue, None);
+    state.engine.stop();
+    state.library.shutdown();
+    state.quit_done.store(true, Ordering::SeqCst);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let player: SharedPlayer = Arc::new(AudioEngine::new());
-    let events = player.subscribe();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(player)
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -106,28 +585,66 @@ pub fn run() {
                         .build(),
                 )?;
             }
-            // Forward player events (a Song ending, the output device changing) to the UI.
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                for event in events {
-                    let _ = handle.emit("player-event", event);
-                }
-            });
-            Ok(())
+            setup(app.handle())
         })
         .invoke_handler(tauri::generate_handler![
             core_version,
-            list_songs,
-            play,
-            pause,
-            resume,
-            stop,
+            library_status,
+            open_library_folder,
+            answer_lease,
+            answer_divergence,
+            rescan,
+            folder_listing,
+            folder_page,
+            songs_by_id,
+            queue_state,
+            queue_play_folder,
+            queue_play,
+            queue_play_next,
+            queue_add,
+            queue_next,
+            queue_previous,
+            queue_pause,
+            queue_resume,
+            queue_set_shuffle,
+            queue_set_repeat,
+            queue_undo,
+            queue_jump_to,
+            queue_remove,
+            queue_move,
             seek,
             set_volume,
             output_devices,
             set_output_device,
             player_status
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running OpenTransorma");
+        .build(tauri::generate_context!())
+        .expect("error while building OpenTransorma");
+
+    // Quitting publishes the Library, which can take a moment: keep the process alive
+    // (off the UI thread) until it is done, then exit. Tauri doesn't report system
+    // suspend, so the ~10-minute publish timer covers it.
+    app.run(|handle, event| match event {
+        RunEvent::ExitRequested { api, .. } => {
+            let state = handle.state::<Arc<AppState>>().inner().clone();
+            if state.quit_done.load(Ordering::SeqCst) {
+                return;
+            }
+            api.prevent_exit();
+            if !state.quitting.load(Ordering::SeqCst) {
+                let handle = handle.clone();
+                std::thread::spawn(move || {
+                    shut_down(&state);
+                    handle.exit(0);
+                });
+            }
+        }
+        RunEvent::Exit => {
+            // Reached without ExitRequested (e.g. some platform quit paths).
+            if let Some(state) = handle.try_state::<Arc<AppState>>() {
+                shut_down(&state);
+            }
+        }
+        _ => {}
+    });
 }
