@@ -28,6 +28,8 @@ type Reply<T> = mpsc::Sender<T>;
 
 enum Command {
     Play(PathBuf, Reply<Result<(), PlayerError>>),
+    /// The next Song, already open.
+    SetNext(Option<Box<Song>>, Reply<Result<(), PlayerError>>),
     Pause(Reply<()>),
     Resume(Reply<Result<(), PlayerError>>),
     Stop(Reply<()>),
@@ -90,6 +92,16 @@ impl Default for AudioEngine {
 impl Player for AudioEngine {
     fn play(&self, path: &Path) -> Result<(), PlayerError> {
         self.request(|r| Command::Play(path.to_owned(), r))?
+    }
+
+    fn set_next(&self, path: Option<&Path>) -> Result<(), PlayerError> {
+        // Open here, not on the engine thread, which must keep feeding the device
+        // while a Cloud-only Song downloads.
+        let song = match path {
+            Some(path) => Some(Box::new(Song::new(path.to_owned(), Decoder::open(path)?))),
+            None => None,
+        };
+        self.request(|r| Command::SetNext(song, r))?
     }
 
     fn pause(&self) {
@@ -243,10 +255,11 @@ impl Output {
     }
 }
 
-/// The Song being played.
+/// A Song being played, or lined up to play next.
 ///
-/// Gapless playback (#32) adds a second, preloaded Song here, whose audio is written
-/// to the ring buffer right after this one's instead of waiting for it to drain.
+/// For a gapless change of Song, the next Song's audio is written to the ring buffer
+/// right after the current one's, through the same converter when the sample rates
+/// match, so the resampler (if any) runs on as one unbroken stream.
 struct Song {
     path: PathBuf,
     decoder: Decoder,
@@ -257,6 +270,9 @@ struct Song {
     pending_pos: usize,
     /// The decoder has reached the end; only `pending` is left.
     decoded_all: bool,
+    /// The converter's held-back tail has been flushed into `pending`, or handed on
+    /// to the next Song.
+    flushed: bool,
 }
 
 impl Song {
@@ -269,6 +285,7 @@ impl Song {
             pending: Vec::new(),
             pending_pos: 0,
             decoded_all: false,
+            flushed: false,
         }
     }
 
@@ -283,7 +300,34 @@ impl Song {
         self.pending.clear();
         self.pending_pos = 0;
         self.decoded_all = at_end;
+        self.flushed = false;
         Ok(())
+    }
+
+    /// Back to the start, with no converter (the next Song gets the current one's).
+    fn rewind(&mut self) -> Result<(), PlayerError> {
+        self.converter = None;
+        self.seek(Duration::ZERO)
+    }
+
+    /// Everything decoded has been written; the converter's tail may remain.
+    fn written_all(&self) -> bool {
+        self.decoded_all && self.pending_pos >= self.pending.len()
+    }
+
+    /// Every sample of the Song has been written to the ring buffer (or handed on).
+    fn done(&self) -> bool {
+        self.written_all() && self.flushed
+    }
+
+    /// Flushes the converter's tail, at the end of the Song with nothing after it.
+    fn flush(&mut self) {
+        self.pending.clear();
+        self.pending_pos = 0;
+        if let Some(c) = &mut self.converter {
+            c.finish(&mut self.pending);
+        }
+        self.flushed = true;
     }
 
     /// Moves audio towards the device. Returns false when it can't make progress now
@@ -303,25 +347,20 @@ impl Song {
         match self.decoder.next_chunk(&mut self.decoded)? {
             Some(format) => {
                 let to = output.format;
-                let converter = match &mut self.converter {
-                    Some(c) if c.from() == format => c,
-                    slot => {
-                        // A format change mid-Song (rare): play out what the old
-                        // converter holds, then start a new one.
-                        if let Some(old) = slot.as_mut() {
-                            old.finish(&mut self.pending);
-                        }
-                        slot.insert(Converter::new(format, to))
+                let slot = &mut self.converter;
+                if !slot.as_mut().is_some_and(|c| c.continue_with(format)) {
+                    // A different sample rate, from the previous Song or mid-Song: play
+                    // out what the old converter holds, then start a new one.
+                    if let Some(old) = slot {
+                        old.finish(&mut self.pending);
                     }
-                };
+                    *slot = Some(Converter::new(format, to));
+                }
+                let converter = slot.as_mut().expect("a converter for this format");
                 converter.process(&self.decoded, &mut self.pending);
             }
-            None => {
-                if let Some(c) = &mut self.converter {
-                    c.finish(&mut self.pending);
-                }
-                self.decoded_all = true;
-            }
+            // The converter's tail waits: it may carry on into the next Song.
+            None => self.decoded_all = true,
         }
         Ok(true)
     }
@@ -334,7 +373,13 @@ struct Engine {
     /// The user's chosen output device; `None` follows the system default.
     device: Option<String>,
     output: Option<Output>,
+    /// The Song heard now.
     song: Option<Song>,
+    /// The Song to carry on into ([`Player::set_next`]).
+    next: Option<Song>,
+    /// Once `song` has been written in full and `next` follows it in the ring buffer:
+    /// the sample count (in [`Output::written`] terms) where `next` begins.
+    boundary: Option<u64>,
     paused_since: Option<Instant>,
 }
 
@@ -347,6 +392,8 @@ impl Engine {
             device: None,
             output: None,
             song: None,
+            next: None,
+            boundary: None,
             paused_since: None,
         }
     }
@@ -382,6 +429,9 @@ impl Engine {
         match command {
             Command::Play(path, reply) => {
                 let _ = reply.send(self.play(path));
+            }
+            Command::SetNext(song, reply) => {
+                let _ = reply.send(self.set_next(song));
             }
             Command::Pause(reply) => {
                 self.pause();
@@ -425,6 +475,8 @@ impl Engine {
         };
         let duration = decoder.duration();
         self.song = Some(Song::new(path.clone(), decoder));
+        self.next = None;
+        self.boundary = None;
         self.controls.set_paused(false);
         self.paused_since = None;
         if let Err(e) = self.ensure_output() {
@@ -452,6 +504,31 @@ impl Engine {
         });
         self.shared.emit(PlayerEvent::Started { path });
         Ok(())
+    }
+
+    fn set_next(&mut self, song: Option<Box<Song>>) -> Result<(), PlayerError> {
+        if self.song.is_none() {
+            return Ok(());
+        }
+        if self.boundary.is_some() {
+            // The old next Song is already buffered behind this one: take it back by
+            // picking this one up again where it is heard.
+            self.seek(self.position())?;
+        }
+        self.next = song.map(|s| *s);
+        Ok(())
+    }
+
+    /// Takes back a next Song already written after the current one, so the current
+    /// one can be written again from somewhere else.
+    fn unwrite_next(&mut self) {
+        if self.boundary.take().is_some()
+            && let Some(next) = &mut self.next
+            && let Err(e) = next.rewind()
+        {
+            log::warn!("forgetting the next Song, {}: {e}", next.path.display());
+            self.next = None;
+        }
     }
 
     fn pause(&mut self) {
@@ -484,6 +561,8 @@ impl Engine {
 
     fn stop(&mut self) {
         self.song = None;
+        self.next = None;
+        self.boundary = None;
         self.output = None;
         self.paused_since = None;
         self.controls.set_paused(false);
@@ -505,6 +584,7 @@ impl Engine {
             .duration()
             .map_or(position, |d| position.min(d));
         song.seek(position)?;
+        self.unwrite_next();
         if let Some(output) = &mut self.output {
             output.flush();
             let clock = Clock {
@@ -642,6 +722,7 @@ impl Engine {
             song.converter = None;
             song.seek(position)?;
         }
+        self.unwrite_next();
         self.shared.update(|p| p.clock = Some(clock));
         if old.as_ref() != Some(&device) {
             self.shared.emit(PlayerEvent::OutputChanged { device });
@@ -649,48 +730,76 @@ impl Engine {
         Ok(())
     }
 
+    /// The Song whose audio is being written: the next one once the current one has
+    /// been written in full.
+    fn writing(&self) -> Option<&Song> {
+        if self.boundary.is_some() {
+            self.next.as_ref()
+        } else {
+            self.song.as_ref()
+        }
+    }
+
     fn can_pump(&self) -> bool {
-        let Some(song) = &self.song else {
+        let Some(song) = self.writing() else {
             return false;
         };
         let Some(output) = &self.output else {
             return false;
         };
-        let has_audio = !song.decoded_all || song.pending_pos < song.pending.len();
+        // The current Song, written in full, still has its converter's tail to flush or
+        // hand on; the next one's waits until it is the current one.
+        let has_audio = if self.boundary.is_some() {
+            !song.written_all()
+        } else {
+            !song.done()
+        };
         has_audio && output.producer.slots() >= output.format.channels
     }
 
     fn tick(&mut self) {
         self.check_output();
+        self.advance_if_heard();
+        self.line_up_next();
 
-        let (Some(song), Some(output)) = (&mut self.song, &mut self.output) else {
+        let Some(output) = &mut self.output else {
             return;
         };
+        let writing = if self.boundary.is_some() {
+            self.next.as_mut()
+        } else {
+            self.song.as_mut()
+        };
+        let Some(writing) = writing else { return };
         let mut failure = None;
         for _ in 0..PACKETS_PER_TURN {
-            match song.pump(output) {
+            match writing.pump(output) {
                 Ok(true) => continue,
                 Ok(false) => break,
                 Err(e) => {
-                    failure = Some(e);
+                    failure = Some((writing.path.clone(), e));
                     break;
                 }
             }
         }
-        let finished = song.decoded_all && song.pending_pos >= song.pending.len();
-        let path = song.path.clone();
+        let ended = self
+            .song
+            .as_ref()
+            .filter(|s| s.done() && self.next.is_none() && output.drained())
+            .map(|s| s.path.clone());
 
-        if let Some(e) = failure {
+        // The event goes out before the status says stopped, so anyone who sees the
+        // player stopped also finds the event waiting.
+        if let Some((path, e)) = failure {
             log::warn!("stopping {}: {e}", path.display());
-            self.stop();
             self.shared.emit(PlayerEvent::Failed {
                 path,
                 message: e.to_string(),
             });
-        } else if finished && output.drained() {
-            // Gapless playback (#32) starts the next Song before this point.
             self.stop();
+        } else if let Some(path) = ended {
             self.shared.emit(PlayerEvent::Ended { path });
+            self.stop();
         } else if let Some(since) = self.paused_since
             && output.running
             && since.elapsed() >= IDLE_AFTER
@@ -698,6 +807,62 @@ impl Engine {
             output.stream.set_running(false);
             output.running = false;
         }
+    }
+
+    /// Once the current Song has been written in full: lines the next one up behind
+    /// it, handing it the converter so the audio runs on unbroken, or (with no next
+    /// Song) flushes the converter's tail.
+    fn line_up_next(&mut self) {
+        let (Some(song), Some(output)) = (&mut self.song, &self.output) else {
+            return;
+        };
+        if self.boundary.is_some() || !song.written_all() {
+            return;
+        }
+        match &mut self.next {
+            Some(next) => {
+                // What the converter still holds of this Song comes out first, ahead
+                // of the next Song's audio.
+                let held = song.converter.as_ref().map_or(0, Converter::held_back);
+                next.converter = song.converter.take();
+                song.flushed = true;
+                self.boundary = Some(output.written + held * output.format.channels as u64);
+            }
+            None if !song.flushed => song.flush(),
+            None => {}
+        }
+    }
+
+    /// Makes the next Song the current one once its first sample has been heard.
+    fn advance_if_heard(&mut self) {
+        let (Some(boundary), Some(output)) = (self.boundary, &self.output) else {
+            return;
+        };
+        if output.state.read() < boundary {
+            return;
+        }
+        let clock = Clock {
+            base: Duration::ZERO,
+            mark: boundary,
+            format: output.format,
+            state: Arc::clone(&output.state),
+        };
+        self.boundary = None;
+        // A boundary is only set with both Songs present.
+        let (Some(song), Some(previous)) = (self.next.take(), self.song.take()) else {
+            return;
+        };
+        let from = previous.path;
+        let path = song.path.clone();
+        let duration = song.decoder.duration();
+        self.song = Some(song);
+        self.shared.update(|p| {
+            p.status.path = Some(path.clone());
+            p.status.duration_ms = duration.map(|d| d.as_millis() as u64);
+            p.status.position_ms = 0;
+            p.clock = Some(clock);
+        });
+        self.shared.emit(PlayerEvent::Advanced { from, path });
     }
 
     /// Reacts to the output device going away or being rerouted by the OS.
@@ -745,7 +910,10 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::playback::decode::tests::{FIXTURE_AMPLITUDE, FIXTURES, fixture};
+    use crate::playback::decode::tests::{
+        FIXTURE_AMPLITUDE, FIXTURES, GAPLESS_PAIRS, GAPLESS_SPLIT, assert_rejoins, fixture,
+        gapless_sine,
+    };
     use crate::playback::output::fake::FakeBackend;
     use crate::playback::test_support::write_wav;
 
@@ -1099,6 +1267,231 @@ mod tests {
         player.seek(Duration::from_secs(1)).unwrap();
         player.resume().unwrap();
         assert_eq!(player.status().state, PlayState::Stopped);
+    }
+
+    /// Pulls audio like a device would, but only once the engine has buffered all it
+    /// can, so slow decoding in debug builds never underruns into false gaps.
+    fn play_steadily_to_the_end(player: &AudioEngine, fake: &FakeBackend) -> Vec<f32> {
+        let mut heard = Vec::new();
+        let start = Instant::now();
+        while player.status().state != PlayState::Stopped {
+            assert!(start.elapsed() < Duration::from_secs(20), "timed out");
+            buffered(player);
+            heard.extend(fake.pull(512));
+        }
+        heard
+    }
+
+    fn left_channel(samples: &[f32]) -> Vec<f32> {
+        samples.iter().step_by(2).copied().collect()
+    }
+
+    #[test]
+    fn plays_split_songs_as_one_unbroken_sine() {
+        // At the Songs' own rate, and resampled to 48 kHz.
+        for device in [CD, DAT] {
+            for (a, b, tolerance) in GAPLESS_PAIRS {
+                let (a, b) = (fixture(a), fixture(b));
+                let (player, fake) = engine(&[("speakers", device)]);
+                let events = player.subscribe();
+                player.play(&a).unwrap();
+                player.set_next(Some(&b)).unwrap();
+
+                let heard = left_channel(&play_steadily_to_the_end(&player, &fake));
+                let name = format!("{} at {} Hz", a.display(), device.rate);
+                let join = GAPLESS_SPLIT * device.rate as usize / 44_100;
+                assert_rejoins(&name, &heard, device.rate, join, *tolerance);
+
+                let events: Vec<_> = events.try_iter().collect();
+                assert_eq!(
+                    events,
+                    [
+                        PlayerEvent::Started { path: a.clone() },
+                        PlayerEvent::Advanced {
+                            from: a,
+                            path: b.clone()
+                        },
+                        PlayerEvent::Ended { path: b },
+                    ],
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reports_the_next_songs_position_from_its_first_sample_heard() {
+        let (a, b) = (fixture("gapless-a.flac"), fixture("gapless-b.flac"));
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&a).unwrap();
+        player.set_next(Some(&b)).unwrap();
+        buffered(&player);
+
+        // 10 ms before the join: still the first Song.
+        fake.pull(GAPLESS_SPLIT - 441);
+        let status = player.status();
+        assert_eq!(status.path.as_deref(), Some(a.as_path()));
+        assert_eq!(status.position_ms, 592);
+        assert_eq!(status.duration_ms, Some(602));
+
+        // Past the join: the next Song, from its start.
+        fake.pull(441 + 4410);
+        eventually("the player advances", || {
+            player.status().path.as_deref() == Some(b.as_path())
+        });
+        let status = player.status();
+        assert_eq!(status.state, PlayState::Playing);
+        assert_eq!(status.position_ms, 100);
+        assert_eq!(status.duration_ms, Some(397));
+    }
+
+    #[test]
+    fn songs_at_different_rates_follow_without_a_gap() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
+        write_wav(&a, 44_100, 2, 0.5);
+        write_wav(&b, 48_000, 1, 0.5);
+        let (player, fake) = engine(&[("speakers", DAT)]);
+        let events = player.subscribe();
+        player.play(&a).unwrap();
+        player.set_next(Some(&b)).unwrap();
+
+        let heard = play_steadily_to_the_end(&player, &fake);
+        // Both halves of a second, at 48 kHz, and nothing more: the resampler's tail
+        // comes out between them, not after a pause.
+        let frames = tone_frames(&heard, 2, 0.5);
+        assert!(
+            (47_000..=48_100).contains(&frames),
+            "{frames} frames of tone"
+        );
+        let left = left_channel(&heard);
+        let join = 24_000;
+        let longest_silence = left[join - 2000..join + 2000]
+            .split(|s| s.abs() >= 1e-3)
+            .map(<[f32]>::len)
+            .max()
+            .unwrap();
+        assert!(longest_silence <= 2, "{longest_silence} silent frames");
+        assert!(
+            events
+                .try_iter()
+                .any(|e| matches!(e, PlayerEvent::Advanced { .. }))
+        );
+    }
+
+    #[test]
+    fn seeking_after_the_next_song_is_buffered_plays_both_from_there() {
+        let (a, b) = (fixture("gapless-a.flac"), fixture("gapless-b.flac"));
+        let (player, fake) = engine(&[("speakers", CD)]);
+        let events = player.subscribe();
+        player.play(&a).unwrap();
+        player.set_next(Some(&b)).unwrap();
+        buffered(&player); // the next Song is buffered behind the first by now
+
+        player.seek(Duration::from_millis(500)).unwrap();
+        let heard = play_steadily_to_the_end(&player, &fake);
+        // The rest of the first Song, then all of the next, rejoining as before. Line
+        // the audio up with the sine it was cut from: it starts 500 ms in, after
+        // whatever silence the device played before the engine caught up with the
+        // seek (the buffer was full of audio to discard). One shift has to fit both
+        // sides of the join.
+        let left = left_channel(&heard);
+        let start = (0..2048)
+            .min_by_key(|&s| {
+                let error: f32 = (1000..2000)
+                    .map(|i| (left[s + i] - gapless_sine(22_050 + i, 44_100)).abs())
+                    .sum();
+                (error * 1e6) as u64
+            })
+            .unwrap();
+        let lined_up = [vec![0.0; 22_050], left[start..].to_vec()].concat();
+        assert_rejoins("after a seek", &lined_up, 44_100, GAPLESS_SPLIT, 0.02);
+        let expected = 44_100 - 22_050;
+        // Less the fade-in after the seek.
+        let frames = tone_frames(&heard, 2, 0.125);
+        assert!(frames.abs_diff(expected) < 400, "{frames} frames of tone");
+        assert!(events.try_iter().any(|e| e
+            == PlayerEvent::Advanced {
+                from: a.clone(),
+                path: b.clone()
+            }));
+    }
+
+    #[test]
+    fn the_next_song_can_be_replaced_or_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, c) = (
+            dir.path().join("a.wav"),
+            dir.path().join("b.wav"),
+            dir.path().join("c.wav"),
+        );
+        for path in [&a, &b, &c] {
+            write_wav(path, 44_100, 2, 0.3);
+        }
+        let (player, fake) = engine(&[("speakers", CD)]);
+        let events = player.subscribe();
+        player.play(&a).unwrap();
+        player.set_next(Some(&b)).unwrap();
+        buffered(&player); // b is buffered behind a by now
+        player.set_next(Some(&c)).unwrap();
+        play_steadily_to_the_end(&player, &fake);
+        let events: Vec<_> = events.try_iter().collect();
+        assert_eq!(
+            events[1..],
+            [
+                PlayerEvent::Advanced {
+                    from: a.clone(),
+                    path: c.clone()
+                },
+                PlayerEvent::Ended { path: c.clone() }
+            ]
+        );
+
+        let events = player.subscribe();
+        player.play(&a).unwrap();
+        player.set_next(Some(&b)).unwrap();
+        buffered(&player);
+        player.set_next(None).unwrap();
+        play_steadily_to_the_end(&player, &fake);
+        let events: Vec<_> = events.try_iter().collect();
+        assert_eq!(events[1..], [PlayerEvent::Ended { path: a.clone() }]);
+    }
+
+    #[test]
+    fn set_next_rejects_an_unplayable_song_and_does_nothing_when_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = tone(dir.path(), 1.0);
+        let bad = dir.path().join("bad.mp3");
+        std::fs::write(&bad, b"not audio").unwrap();
+        let (player, _fake) = engine(&[("speakers", CD)]);
+
+        player.set_next(Some(&good)).unwrap();
+        assert_eq!(player.status().state, PlayState::Stopped);
+
+        player.play(&good).unwrap();
+        assert!(matches!(
+            player.set_next(Some(&bad)),
+            Err(PlayerError::Unsupported(_))
+        ));
+        assert_eq!(player.status().state, PlayState::Playing);
+    }
+
+    #[test]
+    fn play_forgets_the_next_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
+        write_wav(&a, 44_100, 2, 0.2);
+        write_wav(&b, 44_100, 2, 0.2);
+        let (player, fake) = engine(&[("speakers", CD)]);
+        player.play(&a).unwrap();
+        player.set_next(Some(&b)).unwrap();
+        player.play(&a).unwrap();
+        let events = player.subscribe();
+        play_steadily_to_the_end(&player, &fake);
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [PlayerEvent::Ended { path: a }]
+        );
     }
 
     #[test]

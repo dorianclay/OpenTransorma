@@ -2,9 +2,10 @@
 //! channel count, with sample-accurate seeking.
 //!
 //! Symphonia does the work, plus libopus (through `symphonia-adapter-libopus`) for Opus,
-//! which Symphonia doesn't decode itself. Encoder delay and padding are trimmed by the
-//! decoders where the container says how much there is (MP3, Vorbis, Opus); m4a's
-//! `iTunSMPB` and edit lists are left for gapless playback (#32).
+//! which Symphonia doesn't decode itself. Encoder delay and padding are trimmed, so that
+//! consecutive Songs of an album join without a gap: Symphonia trims MP3 (from the
+//! LAME/Xing header), Vorbis and Opus itself; for m4a we read `iTunSMPB` or the edit
+//! list ourselves (see [`super::gapless`]) and trim here.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -20,6 +21,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase};
 
 use super::PlayerError;
+use super::gapless;
 
 /// Every decoder Symphonia was built with, plus libopus for Opus.
 fn codecs() -> &'static CodecRegistry {
@@ -53,8 +55,17 @@ pub(crate) struct Decoder {
     duration: Option<Duration>,
     /// After a seek: how much decoded audio before the requested position to drop.
     skip: Duration,
-    /// The reader has reached the end of the file.
-    at_end: bool,
+    /// Encoder delay and real length in decoded frames, when the decoder doesn't trim
+    /// them itself (m4a).
+    trim_delay: u64,
+    trim_length: Option<u64>,
+    /// The sample rate `trim_delay` and `trim_length` are counted in.
+    trim_rate: u32,
+    /// Encoder delay frames still to drop from the front.
+    drop_front: u64,
+    /// Frames of real audio still to come, when the file says how many (m4a); the rest
+    /// is encoder padding.
+    left: Option<u64>,
 }
 
 impl Decoder {
@@ -97,6 +108,19 @@ impl Decoder {
             .filter(|secs| secs.is_finite() && *secs >= 0.0)
             .map(Duration::from_secs_f64);
         let track_id = track.id;
+
+        let is_mp4 = format.format_info().short_name == "isomp4";
+        let trim = match params.sample_rate {
+            Some(rate) if is_mp4 => mp4_trim(path).map(|t| (rate, t.in_frames(rate))),
+            _ => None,
+        };
+        let (trim_rate, (trim_delay, trim_length)) = trim.unwrap_or((1, (0, None)));
+        let duration = match trim_length {
+            Some(frames) => Some(Duration::from_secs_f64(
+                frames as f64 / f64::from(trim_rate),
+            )),
+            None => duration,
+        };
         Ok(Self {
             path: path.to_owned(),
             format,
@@ -105,7 +129,11 @@ impl Decoder {
             time_base,
             duration,
             skip: Duration::ZERO,
-            at_end: false,
+            trim_delay,
+            trim_length,
+            trim_rate,
+            drop_front: trim_delay,
+            left: trim_length,
         })
     }
 
@@ -120,6 +148,10 @@ impl Decoder {
     /// Corrupt packets are skipped. An error means the rest of the Song can't be read.
     pub fn next_chunk(&mut self, out: &mut Vec<f32>) -> Result<Option<Format>, PlayerError> {
         loop {
+            if self.left == Some(0) {
+                // The rest is encoder padding.
+                return self.end();
+            }
             let packet = match self.format.next_packet() {
                 Ok(Some(p)) => p,
                 Ok(None) => return self.end(),
@@ -156,11 +188,15 @@ impl Decoder {
                 continue;
             }
 
+            // Drop the encoder's delay.
+            let front = self.drop_front.min(frames as u64) as usize;
+            self.drop_front -= front as u64;
+
             // Drop what precedes a seek target, so the Song resumes exactly there.
             let mut skip_frames = 0;
             if !self.skip.is_zero() {
                 let wanted = (self.skip.as_secs_f64() * f64::from(format.rate)).round() as usize;
-                skip_frames = wanted.min(frames);
+                skip_frames = wanted.min(frames - front);
                 self.skip = self.skip.saturating_sub(Duration::from_secs_f64(
                     skip_frames as f64 / f64::from(format.rate),
                 ));
@@ -168,32 +204,46 @@ impl Decoder {
                     self.skip = Duration::ZERO;
                 }
             }
-            if skip_frames == frames {
+            let drop = front + skip_frames;
+
+            // Keep only real audio, not the encoder's padding.
+            let mut keep = frames - drop;
+            if let Some(left) = &mut self.left {
+                keep = keep.min(usize::try_from(*left).unwrap_or(usize::MAX));
+                *left -= keep as u64;
+            }
+            if keep == 0 {
                 continue;
             }
 
             let start = out.len();
             out.resize(start + buffer.samples_interleaved(), 0.0);
             buffer.copy_to_slice_interleaved(&mut out[start..]);
-            out.drain(start..start + skip_frames * format.channels);
+            out.truncate(start + (drop + keep) * format.channels);
+            out.drain(start..start + drop * format.channels);
             return Ok(Some(format));
         }
     }
 
-    fn end(&mut self) -> Result<Option<Format>, PlayerError> {
-        self.at_end = true;
+    fn end(&self) -> Result<Option<Format>, PlayerError> {
         Ok(None)
     }
 
     /// Moves to `position` (clamped to the Song). The next chunk starts exactly there.
     pub fn seek(&mut self, position: Duration) -> Result<(), PlayerError> {
-        if self.at_end {
-            // Symphonia's MP4 reader can't seek once it has read to the end of the file
-            // ("no atom pending read"), so start over from a fresh reader.
-            *self = Self::open(&self.path)?;
+        // Start over from a fresh reader: Symphonia's readers don't reliably seek back
+        // over audio already read (MP4 can't once it has read to the end of the file,
+        // "no atom pending read"; FLAC can land far past the target). The start needs
+        // no seek at all, which also keeps the encoder delay trimmed exactly.
+        *self = Self::open(&self.path)?;
+        if position.is_zero() {
+            return Ok(());
         }
         let position = self.duration.map_or(position, |d| position.min(d));
-        let time = Time::try_from_secs_f64(position.as_secs_f64())
+        // The container's timestamps count the encoder delay that we trim.
+        let rate = f64::from(self.trim_rate);
+        let delay = self.trim_delay as f64 / rate;
+        let time = Time::try_from_secs_f64(position.as_secs_f64() + delay)
             .ok_or_else(|| PlayerError::Seek("position out of range".into()))?;
         let seeked = self
             .format
@@ -214,7 +264,22 @@ impl Decoder {
                 .unwrap_or_default(),
             _ => Duration::ZERO,
         };
+        self.drop_front = 0;
+        let done = (position.as_secs_f64() * rate).round() as u64;
+        self.left = self.trim_length.map(|l| l.saturating_sub(done));
         Ok(())
+    }
+}
+
+/// An m4a file's encoder delay and padding. Failing to read them only costs a gap.
+fn mp4_trim(path: &Path) -> Option<gapless::Trim> {
+    let file = std::fs::File::open(path).ok()?;
+    match gapless::mp4_trim(&mut std::io::BufReader::new(file)) {
+        Ok(trim) => trim,
+        Err(e) => {
+            log::debug!("no gapless info in {}: {e}", path.display());
+            None
+        }
     }
 }
 
@@ -287,7 +352,6 @@ pub(crate) mod tests {
             let (samples, format) = decode_all(&mut decoder);
             assert_eq!(format.channels, 2, "{name}");
             let seconds = samples.len() as f64 / 2.0 / f64::from(format.rate);
-            // m4a keeps the AAC encoder's priming frames until gapless playback (#32).
             assert!((seconds - 0.5).abs() < 0.06, "{name}: decoded {seconds} s");
             let hz = frequency(&samples, format);
             assert!((hz - 440.0).abs() < 15.0, "{name}: {hz} Hz");
@@ -324,6 +388,134 @@ pub(crate) mod tests {
             let (rest, format) = decode_all(&mut decoder);
             let seconds = rest.len() as f64 / 2.0 / f64::from(format.rate);
             assert!(seconds > 0.35, "{name}: {seconds} s after seeking back");
+        }
+    }
+
+    /// Pairs of Songs that split one second of a mono 440 Hz sine at frame
+    /// [`GAPLESS_SPLIT`] (see make.sh), by how the format marks its delay and padding,
+    /// with how far from the sine the audio may stray around the join.
+    pub const GAPLESS_PAIRS: &[(&str, &str, f32)] = &[
+        // LAME/Xing header, trimmed by Symphonia.
+        ("gapless-a.mp3", "gapless-b.mp3", 0.02),
+        // An edit list (ffmpeg). ffmpeg's own AAC encoder starts every file with a
+        // short transient that its own decoder reproduces too (about 0.11 here), so
+        // only alignment and continuity are checked tightly for this pair.
+        ("gapless-a.m4a", "gapless-b.m4a", 0.15),
+        // iTunSMPB (Apple's encoder).
+        ("gapless-itunes-a.m4a", "gapless-itunes-b.m4a", 0.02),
+        // Nothing to trim.
+        ("gapless-a.flac", "gapless-b.flac", 0.02),
+    ];
+    pub const GAPLESS_SPLIT: usize = 26_583;
+
+    /// Frame `i` of the sine the gapless pairs were cut from, at `rate`.
+    pub fn gapless_sine(i: usize, rate: u32) -> f32 {
+        (0.125 * (i as f64 / f64::from(rate) * 440.0 * std::f64::consts::TAU).sin()) as f32
+    }
+
+    /// The largest difference between `mono` shifted by `shift` frames and the sine,
+    /// over `range`.
+    fn worst_error(mono: &[f32], rate: u32, range: std::ops::Range<usize>, shift: i64) -> f32 {
+        range
+            .map(|i| (mono[i] - gapless_sine((i as i64 + shift) as usize, rate)).abs())
+            .fold(0.0, f32::max)
+    }
+
+    /// Checks that `mono`, whose frame `i` should be frame `i` of the sine at `rate`,
+    /// carries on across the join at frame `join`: nothing inserted or lost (the sine
+    /// stays in phase on both sides), no run of silence, and no jump beyond `tolerance`.
+    pub fn assert_rejoins(name: &str, mono: &[f32], rate: u32, join: usize, tolerance: f32) {
+        // A frame of misalignment shows as an error of about 0.008 (the sine's step).
+        for side in [join - 2000..join - 1000, join + 1000..join + 2000] {
+            let aligned = worst_error(mono, rate, side.clone(), 0);
+            assert!(aligned < 0.01, "{name}: error {aligned} in {side:?}");
+            for shift in [-2, -1, 1, 2] {
+                let shifted = worst_error(mono, rate, side.clone(), shift);
+                assert!(shifted > aligned, "{name}: {shift} frames off in {side:?}");
+            }
+        }
+        let near = join - 2000..join + 2000;
+        let longest_silence = mono[near.clone()]
+            .split(|s| s.abs() >= 1e-3)
+            .map(<[f32]>::len)
+            .max()
+            .unwrap_or(0);
+        assert!(
+            longest_silence <= 2,
+            "{name}: {longest_silence} silent frames"
+        );
+        let jump = worst_error(mono, rate, near, 0);
+        assert!(jump < tolerance, "{name}: error {jump} at the join");
+    }
+
+    #[test]
+    fn trims_delay_and_padding_so_split_songs_rejoin() {
+        for (a, b, tolerance) in GAPLESS_PAIRS {
+            let (first, format) = decode_all(&mut Decoder::open(&fixture(a)).unwrap());
+            let (second, _) = decode_all(&mut Decoder::open(&fixture(b)).unwrap());
+            assert_eq!((format.rate, format.channels), (44_100, 1), "{a}");
+            assert_eq!(first.len(), GAPLESS_SPLIT, "{a}: frames");
+            assert_eq!(second.len(), 44_100 - GAPLESS_SPLIT, "{b}: frames");
+
+            let joined = [first, second].concat();
+            assert_rejoins(a, &joined, 44_100, GAPLESS_SPLIT, *tolerance);
+            let inside = worst_error(&joined, 44_100, 2000..GAPLESS_SPLIT - 2000, 0);
+            assert!(inside < 0.01, "{a}: error {inside} inside the Song");
+        }
+    }
+
+    #[test]
+    fn seeks_from_after_the_encoder_delay() {
+        for name in [
+            "gapless-b.m4a",
+            "gapless-itunes-b.m4a",
+            "gapless-b.flac",
+            "gapless-b.mp3",
+        ] {
+            let mut decoder = Decoder::open(&fixture(name)).unwrap();
+            let length = 44_100 - GAPLESS_SPLIT;
+            let duration = decoder.duration().unwrap().as_secs_f64();
+            assert!((duration - length as f64 / 44_100.0).abs() < 1e-6, "{name}");
+
+            decoder.seek(Duration::from_millis(100)).unwrap();
+            let (rest, _) = decode_all(&mut decoder);
+            assert_eq!(rest.len(), length - 4410, "{name}: frames after the seek");
+            // In phase with the sine at the same point.
+            let offset = GAPLESS_SPLIT + 4410;
+            let worst = (2000..rest.len() - 2000)
+                .map(|i| (rest[i] - gapless_sine(offset + i, 44_100)).abs())
+                .fold(0.0, f32::max);
+            assert!(worst < 0.01, "{name}: error {worst} after the seek");
+        }
+    }
+
+    #[test]
+    fn seeks_back_over_audio_already_read_in_every_format() {
+        let names = FIXTURES
+            .iter()
+            .chain(GAPLESS_PAIRS.iter().map(|(_, b, _)| b));
+        for name in names {
+            let (all, format) = decode_all(&mut Decoder::open(&fixture(name)).unwrap());
+            let total = all.len() / format.channels;
+            for target in [Duration::ZERO, Duration::from_millis(50)] {
+                let mut decoder = Decoder::open(&fixture(name)).unwrap();
+                for _ in 0..4 {
+                    decoder.next_chunk(&mut Vec::new()).unwrap();
+                }
+                decoder.seek(target).unwrap();
+                let (rest, _) = decode_all(&mut decoder);
+                let left = rest.len() / format.channels;
+                let expected = total - (target.as_secs_f64() * f64::from(format.rate)) as usize;
+                if target.is_zero() {
+                    assert_eq!(left, total, "{name}: back to the start");
+                } else {
+                    let error = left.abs_diff(expected) as f64 / f64::from(format.rate);
+                    assert!(
+                        error < 0.03,
+                        "{name}: {left} frames left, expected {expected}"
+                    );
+                }
+            }
         }
     }
 
