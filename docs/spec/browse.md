@@ -1,0 +1,40 @@
+# Browse views and entity pages
+
+How the Library is browsed: the Home, Artists, Albums, Genres and Styles tabs, and the Artist, Album, Genre, Style and Song pages. The direction comes from the decision on [Navigation and look](https://github.com/dorianclay/OpenTransorma/issues/7); this page records what was built and the choices the decision left open. Code: `crates/opentransorma-core/src/browse/` (queries), `app/src-tauri/src/browse.rs` (commands), `app/src/browse/` (views).
+
+## What every view shares
+
+- **Read from the Library Database only.** Views never open files, except to show the artwork embedded in a local Song (never a cloud-only or Missing one: reading it would download it).
+- **Fast on a 100k-Song Library.** The grids and a Genre's or Style's Songs are read 200 at a time and drawn only while in view, like the Files tab. Measured on a generated 100k-Song Library (10k Albums, 8k Artists; release build, macOS): every grid page, page header and Home under 50 ms; playing a 20k-Song Genre about 135 ms. The benchmark is the ignored test `browses_100k_songs_quickly`.
+- **Up to date.** Views read again when Songs change (the `songs-changed` event), at most once a second.
+- **Addressed by name.** Pages are opened by jump-links, which name an Artist, Genre or Style, or an Album by Album Artist and title; names are compared folded, like the Facet keys. A link made from a whole Artist Tag (`A, B`, as the Song table shows it) opens its first Artist when no Artist has the whole name.
+- **Play and Shuffle play** start the Queue from the page (an Album, Artist, Genre or Style source), so album gain applies on an Album page. Clicking a Song plays the page in the order shown, from that Song. The row menu offers **Show Song** and **Add to Playlist…**.
+
+## Cloud-only Songs that haven't been read
+
+Their Tags aren't known, so they belong to no Artist, Album, Genre or Style: they never appear in a Facet view, on Home, or in what an Album, Artist, Genre or Style page plays. Every view checks this itself (`tags_state <> 'pending'`), not only through the derived Facet rows. They appear in **Files** (which, from the Root Folder, is the list of every Song: there is no separate Songs tab) with a **Cloud-only** badge and their file name as the title, and they have a Song page. Song counts on tiles are taken from the Facet rows alone, which only exist once a Song's Tags are known.
+
+## Home
+
+Shelves of tiles, each hidden when empty (except Recently played, which says what will appear there):
+
+- **Recently added:** the 12 Albums with the most recently found Songs. Song ids are UUID v7, so the newest Songs are read in id order; only the newest 5,000 are looked at.
+- **Recently played:** the 12 Albums played most recently (from the newest 5,000 Plays).
+- **Genres:** the 12 Genres with the most Songs.
+
+## Grids
+
+Artists, Genres and Styles are sorted by name; Albums by title, then Album Artist. A tile shows the name and a Song count (Albums: Album Artist and year). Album tiles show the embedded artwork of the Album's first local Song (by disc and track); other tiles, and Albums without artwork, show initials. Artist, Genre and Style tiles are round, Album tiles square.
+
+## Entity pages
+
+Each opens with a full-width header: artwork or initials, kind, name, a summary line, and its buttons. A page whose entity has no Songs (a stale link) keeps its header and says so.
+
+- **Artist:** **Albums** (whose Album Artist they are), then **Appears on** (other Albums with Songs of theirs: compilations, guest spots), both by year (undated last) then title; then **Singles & Loose Tracks** (their Songs with no Album), by title. An Artist's Songs are those where they are an Artist or Album Artist, plus every Song on an Album whose Album Artist they are. Play order is the page's: their Albums' Songs, their own Songs on the Albums they appear on, then Singles & Loose Tracks. "Various Artists" has a page through its compilations.
+- **Album:** Album Artist (a jump-link), year, Song count and total time; its Songs by disc, track, then title. Compilations are labelled so.
+- **Genre and Style:** the 24 Artists with the most Songs in it as chips, then every Song, Album by Album (by Album key, disc, track), then Songs with no Album.
+- **Song:** its Artists and Album as jump-links and its duration; **Play next**, **Add to Queue**, **Add to Playlist…**; **Appears on** (every Album its Recording is on, its own first); its Genres, Styles, file location (a jump-link to its folder in Files) and status; the other copies of its Recording; and every cached Tag. A Song page opens from a Song row's menu or from the title in the now-playing panel.
+
+## Files
+
+Unchanged by this work: breadcrumbs from the Root Folder, subfolder chips, and every Song in the folder (subfolders included), with the Cloud-only badge.

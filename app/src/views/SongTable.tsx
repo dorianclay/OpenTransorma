@@ -57,6 +57,15 @@ const STATUS_LABEL: Record<SongRow['status'], string> = {
   unimportable: 'Unimportable',
 }
 
+/** Marks a cloud-only Song (docs/spec/scanning.md, "Cloud-only Songs"). */
+export function CloudBadge() {
+  return (
+    <span className="badge" title="Stored only in the cloud until it is played or downloaded">
+      Cloud-only
+    </span>
+  )
+}
+
 function fileName(relPath: string): string {
   return relPath.slice(relPath.lastIndexOf('/') + 1)
 }
@@ -273,7 +282,7 @@ export function SongTable({
               >
                 <span role="cell" className="ell">
                   {song.title ?? fileName(song.relPath)}
-                  {song.cloudOnly && <span className="muted"> (cloud-only)</span>}
+                  {song.cloudOnly && <CloudBadge />}
                   {status && <span className="muted"> ({status})</span>}
                 </span>
                 <span role="cell" className="ell">
