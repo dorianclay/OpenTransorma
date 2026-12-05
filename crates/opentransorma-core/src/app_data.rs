@@ -109,6 +109,31 @@ impl AppData {
         Ok(device)
     }
 
+    /// One device setting from `device.json`. `None` when it isn't set, or can't be
+    /// read as a `T` (for example, written by a newer app); it is then left alone.
+    pub fn device_setting<T: for<'de> Deserialize<'de>>(
+        &self,
+        key: &str,
+    ) -> Result<Option<T>, AppDataError> {
+        let device = self.device()?;
+        Ok(device
+            .settings
+            .get(key)
+            .and_then(|v| serde_json::from_value(v.clone()).ok()))
+    }
+
+    /// Sets one device setting in `device.json`, keeping everything else.
+    pub fn set_device_setting<T: Serialize>(
+        &self,
+        key: &str,
+        value: &T,
+    ) -> Result<(), AppDataError> {
+        let mut device = self.device()?;
+        let value = serde_json::to_value(value).expect("settings always serialise");
+        device.settings.insert(key.to_owned(), value);
+        write_json_atomic(&self.dir.join("device.json"), &device)
+    }
+
     /// The Libraries this device knows, most recently opened first.
     pub fn libraries(&self) -> Result<Vec<KnownLibrary>, AppDataError> {
         let mut libraries = self.read_libraries()?.libraries;

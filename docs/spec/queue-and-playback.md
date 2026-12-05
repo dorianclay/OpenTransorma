@@ -30,7 +30,7 @@ Every Queue entry records its **origin**: `user` (Play next / Add to Queue) or `
 
 - **Gapless** between consecutive Songs, always. That includes m4a, by reading `iTunSMPB` and edit lists; this is known engine work.
 - **No crossfade in v1**. It may come later as an opt-in setting.
-- **Normalization, on by default:**
+- **Normalization, on by default,** to -18 LUFS (the ReplayGain 2.0 reference level, so tagged and measured Songs match):
   1. Use the file's **ReplayGain** tags when present. Ignore `iTunNORM`.
   2. Otherwise, measure loudness with **EBU R128** in the background and store it in the Library Database (`song.loudness_lufs`, `song.true_peak`). Never write it to the file, because the file may carry DJ Data. Writing ReplayGain tags may become an explicit user action later.
   3. Use **album gain** when the Queue was started from an Album and is playing in album order, and **track gain** otherwise.

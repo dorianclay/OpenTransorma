@@ -124,7 +124,10 @@ fn record(
                  size = ?2, mtime = ?3, is_cloud_only = ?4, last_seen_at = ?5,
                  status = CASE status WHEN 'missing' THEN 'present' ELSE status END,
                  tags_state = CASE WHEN ?6 AND tags_state = 'read' THEN 'stale'
-                                   ELSE tags_state END
+                                   ELSE tags_state END,
+                 -- A changed file's loudness is measured again.
+                 loudness_lufs = CASE WHEN ?6 THEN NULL ELSE loudness_lufs END,
+                 true_peak = CASE WHEN ?6 THEN NULL ELSE true_peak END
              WHERE id = ?1",
         )?;
         let mut insert = tx.prepare_cached(
@@ -322,7 +325,10 @@ mod tests {
         let id = song_id(&f.library, "a.flac");
         f.library
             .conn()
-            .execute("UPDATE song SET tags_state = 'read'", [])
+            .execute(
+                "UPDATE song SET tags_state = 'read', loudness_lufs = -9.0, true_peak = 0.5",
+                [],
+            )
             .unwrap();
 
         std::fs::write(f.music.join("a.flac"), b"longer").unwrap();
@@ -335,6 +341,15 @@ mod tests {
         assert_eq!(rows[0].size, 6);
         assert_eq!(rows[0].mtime, 1_800_000_000_000);
         assert_eq!(rows[0].tags_state, "stale");
+        let measured: Option<f64> = f
+            .library
+            .conn()
+            .query_row("SELECT loudness_lufs FROM song", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            measured, None,
+            "a changed file's loudness is measured again"
+        );
     }
 
     #[test]

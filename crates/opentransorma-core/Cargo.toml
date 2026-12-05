@@ -10,6 +10,7 @@ repository.workspace = true
 # CI enforces this.
 [dependencies]
 cpal = "0.18.2"
+ebur128 = "0.1.11"
 lofty = "0.25.5"
 log = "0.4.35"
 rtrb = "0.4.1"
@@ -28,7 +29,11 @@ libc = "0.2.191"
 
 # Per-device file IDs, read without recalling cloud-only files.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+# Lowering the loudness-measurement thread's priority.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
 
 [lints]
 workspace = true

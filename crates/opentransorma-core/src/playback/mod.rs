@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! file ─▶ decode (Symphonia + libopus) ─▶ convert (channels, band-limited resampling)
-//!   ─▶ ring buffer ─▶ DSP slot ─▶ volume fader ─▶ output device (cpal)
+//!   ─▶ ring buffer ─▶ DSP slot (Song gain, EQ, limiter) ─▶ volume fader ─▶ output (cpal)
 //! └──────────────── engine thread ─────────────┘ └──── device callback ────┘
 //! ```
 //!
@@ -18,8 +18,11 @@ mod convert;
 mod decode;
 mod dsp;
 mod engine;
+mod gain;
 mod gapless;
+mod measure;
 mod output;
+mod settings;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -27,7 +30,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+pub use dsp::{EQ_BAND_HZ, EQ_BANDS, EQ_MAX_DB, EqSettings};
 pub use engine::AudioEngine;
+pub use gain::{
+    Gain, GainMode, Loudness, MAX_BOOST_DB, MAX_CUT_DB, REFERENCE_LUFS, read_replay_gain,
+};
+pub use measure::{MeasureError, Measurement, SILENCE_LUFS, measure_loudness};
+pub use settings::AudioSettings;
 
 /// Plays Songs. Implementations are cheap to share between threads.
 pub trait Player: Send + Sync {
@@ -82,6 +91,23 @@ pub trait Player: Send + Sync {
 
     /// Events from now on, such as a Song ending.
     fn subscribe(&self) -> mpsc::Receiver<PlayerEvent>;
+
+    /// Turns normalization on or off (on by default). Takes effect immediately, with a
+    /// short ramp. Players without normalization ignore this.
+    fn set_normalization(&self, _on: bool) {}
+
+    /// Sets the EQ (flat by default). Takes effect immediately, gliding to the new
+    /// gains. Players without an EQ ignore this.
+    fn set_eq(&self, _eq: &EqSettings) {}
+
+    /// Track or album gain, for Songs started from now on. The Queue chooses
+    /// [`GainMode::Album`] when it was started from an Album and plays in album order.
+    fn set_gain_mode(&self, _mode: GainMode) {}
+
+    /// The loudness of the Song at `path` from the Library Database (its EBU R128
+    /// measurement, see [`crate::loudness::song_loudness`]), used when that Song plays
+    /// and its file has no ReplayGain tags. Call it before playing the Song.
+    fn set_loudness(&self, _path: &Path, _loudness: Loudness) {}
 }
 
 /// Why the player couldn't do something.
