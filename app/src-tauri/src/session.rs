@@ -881,6 +881,22 @@ impl Session {
         }
     }
 
+    /// Publishes now if the open Library has unpublished changes (before the computer
+    /// sleeps). `None` when nothing is open for changes or there is nothing to publish.
+    pub fn publish_pending(&mut self) -> Option<Result<PublishOutcome, LibraryError>> {
+        let State::Open { library, .. } = &mut self.state else {
+            return None;
+        };
+        if library.is_read_only() || !library.has_unpublished_changes() {
+            return None;
+        }
+        let result = library.publish();
+        if let Ok(outcome) = &result {
+            self.published(outcome.clone());
+        }
+        Some(result)
+    }
+
     fn published(&mut self, outcome: PublishOutcome) {
         match outcome {
             PublishOutcome::Published { generation } => {
