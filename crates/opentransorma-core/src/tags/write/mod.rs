@@ -100,6 +100,23 @@ pub enum CoverEdit {
     Remove,
 }
 
+/// The largest front cover written, in bytes.
+pub const MAX_COVER_BYTES: usize = 16 * 1024 * 1024;
+
+/// Checks a new front cover before anything is written: a JPEG, PNG, GIF, BMP or TIFF
+/// image of at most [`MAX_COVER_BYTES`]. [`write_tags`] checks it too; the editor
+/// checks first so a bad picture fails the save once, not once per file.
+pub fn check_cover(bytes: &[u8]) -> Result<(), WriteError> {
+    if bytes.len() > MAX_COVER_BYTES {
+        return Err(WriteError::InvalidEdit(format!(
+            "the cover is too large ({:.1} MB; at most {} MB)",
+            bytes.len() as f64 / (1024.0 * 1024.0),
+            MAX_COVER_BYTES / (1024 * 1024)
+        )));
+    }
+    apply::picture(bytes).map(|_| ())
+}
+
 /// A successful write.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
@@ -399,6 +416,9 @@ pub fn is_editable_field(name: &str) -> bool {
 }
 
 fn validate(edit: &TagEdit) -> Result<(), WriteError> {
+    if let Some(CoverEdit::Replace(bytes)) = &edit.cover {
+        check_cover(bytes)?;
+    }
     let mut seen = BTreeSet::new();
     for f in &edit.fields {
         let name = f.field.as_str();

@@ -413,6 +413,101 @@ describe('completions', () => {
   })
 })
 
+describe('pasting a cover', () => {
+  /** A clipboard as a paste event carries it. */
+  function clipboard({ files = [], text = {} }: { files?: File[]; text?: Record<string, string> }) {
+    return {
+      files,
+      items: files.map((f) => ({ kind: 'file', type: f.type, getAsFile: () => f })),
+      types: [...Object.keys(text), ...(files.length ? ['Files'] : [])],
+      getData: (type: string) => text[type] ?? '',
+    }
+  }
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+  const png = () => new File([PNG], 'image.png', { type: 'image/png' })
+  const base64 = btoa(String.fromCharCode(...PNG))
+
+  async function saveCover() {
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls('tags_save')).toHaveLength(1))
+    return calls('tags_save')[0].cover
+  }
+
+  it('sets pasted image data as the front cover, and saves it as choosing a file does', async () => {
+    renderEditor()
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    await within(dialog).findByText('Unchanged')
+    await act(async () => {})
+    const notPrevented = fireEvent.paste(within(dialog).getByRole('button', { name: 'Replace…' }), {
+      clipboardData: clipboard({ files: [png()] }),
+    })
+
+    expect(notPrevented).toBe(false)
+    expect(await within(dialog).findByText('New: pasted PNG (1 KB)')).toBeInTheDocument()
+    expect(within(dialog).getByRole('img', { name: 'New front cover' })).toHaveAttribute(
+      'src',
+      `data:image/png;base64,${base64}`,
+    )
+    expect(await saveCover()).toEqual({ op: 'pasted', data: base64 })
+  })
+
+  it('sets a copied image file as the front cover', async () => {
+    renderEditor()
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    await within(dialog).findByText('Unchanged')
+    await act(async () => {})
+    fireEvent.paste(dialog, {
+      clipboardData: clipboard({
+        text: { 'text/uri-list': 'file:///Users/someone/Art/Front%20Cover.JPG', 'text/plain': 'Front Cover.JPG' },
+      }),
+    })
+
+    expect(await within(dialog).findByText('New: Front Cover.JPG')).toBeInTheDocument()
+    expect(await saveCover()).toEqual({ op: 'replace', path: '/Users/someone/Art/Front Cover.JPG' })
+  })
+
+  it('leaves text pastes into fields alone, and pastes an image even with a field focused', async () => {
+    renderEditor()
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    await within(dialog).findByText('Unchanged')
+    await act(async () => {})
+    const album = within(dialog).getByRole('combobox', { name: 'Album' })
+    album.focus()
+    // An image copied from a web page brings its address as text too: a text paste here.
+    expect(
+      fireEvent.paste(album, { clipboardData: clipboard({ files: [png()], text: { 'text/plain': 'https://x.test/a.png' } }) }),
+    ).toBe(true)
+    // A copied file that isn't an image isn't a cover.
+    expect(
+      fireEvent.paste(dialog, { clipboardData: clipboard({ text: { 'text/uri-list': 'file:///Users/someone/notes.txt' } }) }),
+    ).toBe(true)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(within(dialog).getByText('Unchanged')).toBeInTheDocument()
+
+    // Image data alone, with the field focused: the cover.
+    expect(fireEvent.paste(album, { clipboardData: clipboard({ files: [png()] }) })).toBe(false)
+    expect(await within(dialog).findByText('New: pasted PNG (1 KB)')).toBeInTheDocument()
+    expect(album).toHaveValue('Brat')
+  })
+
+  it('refuses images that are not a cover type or are too large, as choosing a file would', async () => {
+    renderEditor()
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    await within(dialog).findByText('Unchanged')
+    await act(async () => {})
+    fireEvent.paste(dialog, { clipboardData: clipboard({ files: [new File(['x'], 'a.webp', { type: 'image/webp' })] }) })
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      "A WEBP image can't be the cover: paste a JPEG, PNG, GIF, BMP or TIFF image.",
+    )
+
+    const huge = png()
+    Object.defineProperty(huge, 'size', { value: 17 * 1024 * 1024 })
+    fireEvent.paste(dialog, { clipboardData: clipboard({ files: [huge] }) })
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The pasted image is too large (17.0 MB; at most 16 MB).')
+    expect(within(dialog).getByText('Unchanged')).toBeInTheDocument()
+  })
+})
+
 describe('save summaries', () => {
   it('reads as the spec words them', () => {
     const failed = (reason: string) => ({ song: 'x', relPath: 'x', title: null, result: { kind: 'failed' as const, reason } })

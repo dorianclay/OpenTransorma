@@ -55,7 +55,14 @@ export type EditRequest = {
   resolutions: Resolution[]
 }
 
-export type CoverInput = { op: 'replace'; path: string } | { op: 'remove' }
+/** A new front cover: a chosen image file, a pasted image (base64, with its type and size), or none. */
+export type CoverInput =
+  | { op: 'replace'; path: string }
+  | { op: 'pasted'; data: string; type: string; size: number }
+  | { op: 'remove' }
+
+/** What `tags_save` takes: a pasted image's bytes only. */
+const coverArg = (cover: CoverInput | null) => (cover?.op === 'pasted' ? { op: 'pasted', data: cover.data } : cover)
 
 export type Conflict = { field: string; onDisk: string[]; shown: string[]; mine: string[] }
 
@@ -88,7 +95,7 @@ export const completions = (field: string, typed: string, limit: number, latestO
 export const editorView = (songs: string[]) => invoke<EditorView>('tags_editor_view', { songs })
 /** `continues`: a follow-up of the last save (conflicts answered), undone with it. */
 export const save = (request: EditRequest, cover: CoverInput | null, continues = false) =>
-  invoke<SaveSummary>('tags_save', { request, cover, continues })
+  invoke<SaveSummary>('tags_save', { request, cover: coverArg(cover), continues })
 /** How many Songs the last edit saved, if it can be undone. */
 export const lastEdit = () => invoke<number | null>('tags_last_edit')
 export const undo = () => invoke<SaveSummary>('tags_undo')
