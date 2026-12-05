@@ -12,9 +12,16 @@
 //! [`TagValue`]s; a single value such as `Charli xcx, Billie Eilish` is left whole.
 //! Splitting on Separators and deriving Facets happen on top of the `tag` table, in
 //! [`crate::facets`].
+//!
+//! Writing Tags goes through the write guard in [`write`], which checks the DJ Data
+//! [`fingerprint`](dj_fingerprint) and the audio key around every write.
 
 mod dj_data;
+mod fingerprint;
 mod native;
+pub mod write;
+
+pub use fingerprint::{DjFingerprint, DjItem, FingerprintError, dj_fingerprint};
 
 use std::fs::File;
 use std::io::{self, BufReader, Seek};
