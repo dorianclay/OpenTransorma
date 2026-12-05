@@ -39,7 +39,7 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); storage is i
   - **Ignored:** paths outside the Root Folder, hidden ones (so publishing into `.opentransorma/` triggers nothing), packages, files the scan doesn't look at, and a folder that already holds Songs (its changed files are reported on their own).
   - Changes wait while the Library is scanning or reading Tags, and are dealt with once it is idle. A Library open read-only isn't watched. If the watcher can't start, that is logged and changes show on the next open or Rescan.
   - **Rescan** is a button on the Files page, offered while the Library is open for changes and disabled while it is busy.
-  - **Deleting Songs** (today only a new Song folded into its Missing one, see [Matching](#matching-files-to-songs)) always refreshes the Artists, Genres, Styles and Albums the deleted Songs were part of, so none is left without Songs.
+  - **Deleting Songs** (a new Song folded into its Missing one, see [Matching](#matching-files-to-songs), and the Housekeeping Crate's Relink…, Swap in and Remove) always refreshes the Artists, Genres, Styles and Albums the deleted Songs were part of, so none is left without Songs.
   - Not built yet: the tag editor's field-conflict prompt, since there is no tag editor yet.
 
 ## Matching files to Songs
