@@ -2,12 +2,14 @@
 //!
 //! [`scan`] is the first scan's fast walk: a metadata-only pass that records every
 //! audio file as a Song (root-relative path, size, modified time, this device's file
-//! ID and the cloud-only flag) without reading any file. Reading Tags, the audio key,
+//! ID and the cloud-only flag) without reading any file. [`read_tags`] then reads the
+//! Tags of local Songs on background threads that never download. The audio key,
 //! matching moved files and marking Songs Missing are separate steps built on top.
 
 mod cloud;
 #[cfg(target_os = "macos")]
 mod macos;
+mod read_tags;
 pub mod rules;
 mod tracer;
 mod walk;
@@ -25,6 +27,7 @@ use crate::app_data::now_ms;
 use crate::library::Library;
 
 pub use cloud::{DownloadsForbidden, forbid_downloads_on_this_thread, is_download_refused};
+pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
 pub use rules::FileKind;
 pub use tracer::{SongEntry, list_songs};
 pub use walk::{FileId, FoundFile, Walk, WalkProblem, walk};
@@ -38,6 +41,10 @@ pub enum ScanError {
     },
     #[error("the Library has no Root Folder")]
     NoRootFolder,
+    #[error("the Library is open read-only")]
+    ReadOnly,
+    #[error("couldn't start the tag readers: {0}")]
+    Workers(String),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
 }

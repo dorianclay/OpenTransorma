@@ -7,6 +7,7 @@ pub mod app_data;
 pub mod library;
 pub mod playback;
 pub mod scan;
+pub mod tags;
 
 /// The core crate's version.
 pub fn version() -> &'static str {

@@ -145,6 +145,12 @@ pub enum PlayerEvent {
     OutputLost { message: String },
 }
 
+/// Checks that the player can decode `path`: its container and codec are supported.
+/// Reads only the file's headers. Used by scanning to find unimportable files.
+pub(crate) fn check_decodable(path: &Path) -> Result<(), PlayerError> {
+    decode::Decoder::open(path).map(drop)
+}
+
 #[cfg(test)]
 pub(crate) mod test_support {
     use std::io::Write;
