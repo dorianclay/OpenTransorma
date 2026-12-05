@@ -237,6 +237,39 @@ fn a_cover_that_is_not_a_picture_is_refused() {
 }
 
 #[test]
+fn a_cover_is_checked_before_anything_is_written() {
+    let png = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/icons/32x32.png"),
+    )
+    .unwrap();
+    assert!(check_cover(&png).is_ok());
+
+    assert!(matches!(
+        check_cover(b"not a picture at all"),
+        Err(WriteError::InvalidEdit(_))
+    ));
+    // A WebP: a picture, but not one every player shows.
+    let webp = b"RIFF\x1a\0\0\0WEBPVP8 \x0e\0\0\0\x30\x01\0\x9d\x01\x2a\x01\0\x01\0\x02\0\x34\x25";
+    assert!(matches!(check_cover(webp), Err(WriteError::InvalidEdit(_))));
+
+    let mut huge = png.clone();
+    huge.resize(MAX_COVER_BYTES + 1, 0);
+    let refused = check_cover(&huge).unwrap_err();
+    assert!(refused.to_string().contains("too large"), "{refused}");
+    // write_tags refuses it too.
+    let dir = tempfile::tempdir().unwrap();
+    let path = flac_with_serato(dir.path(), "a.flac");
+    let edit = TagEdit {
+        fields: vec![],
+        cover: Some(CoverEdit::Replace(huge)),
+    };
+    assert!(matches!(
+        write_tags(&path, &edit),
+        Err(WriteError::InvalidEdit(_))
+    ));
+}
+
+#[test]
 fn an_unsupported_format_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.txt");

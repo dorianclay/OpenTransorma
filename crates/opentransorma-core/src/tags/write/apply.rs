@@ -26,7 +26,7 @@ use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::mpeg::MpegFile;
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OggPictureStorage, OpusFile, SpeexFile, VorbisFile};
-use lofty::picture::{Picture, PictureType};
+use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::prelude::*;
 use lofty::tag::items::{Lang, Timestamp};
 use lofty::tag::{Tag, TagType};
@@ -167,11 +167,24 @@ fn cover_picture(cover: &CoverEdit) -> Result<Option<Picture>, WriteError> {
     match cover {
         CoverEdit::Remove => Ok(None),
         CoverEdit::Replace(bytes) => {
-            let mut picture = Picture::from_reader(&mut bytes.as_slice())
-                .map_err(|e| invalid(format!("the cover isn't a picture: {e}")))?;
+            let mut picture = picture(bytes)?;
             picture.set_pic_type(PictureType::CoverFront);
             Ok(Some(picture))
         }
+    }
+}
+
+/// `bytes` as a picture, if they are a JPEG, PNG, GIF, BMP or TIFF image.
+pub(super) fn picture(bytes: &[u8]) -> Result<Picture, WriteError> {
+    let picture = Picture::from_reader(&mut &bytes[..])
+        .map_err(|e| invalid(format!("the cover isn't a picture: {e}")))?;
+    match picture.mime_type() {
+        Some(MimeType::Jpeg | MimeType::Png | MimeType::Gif | MimeType::Bmp | MimeType::Tiff) => {
+            Ok(picture)
+        }
+        _ => Err(invalid(
+            "the cover isn't a JPEG, PNG, GIF, BMP or TIFF image",
+        )),
     }
 }
 

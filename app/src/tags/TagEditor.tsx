@@ -3,7 +3,7 @@
 // alone unless typed over; multi-value fields are chips. Saving writes file by file,
 // asks before downloading cloud-only files, asks which value wins where a file changed
 // on disk meanwhile, and ends with a summary (with Undo) in the toast.
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { forgetArtwork, useArtwork } from '../browse/artwork'
@@ -11,12 +11,13 @@ import { Prompt } from '../playlists/Overlays'
 import { showToast } from '../playlists/store'
 import * as tags from './api'
 import { CompletingInput } from './Completions'
+import { COVER_EXTENSIONS, COVER_TYPES, pastedCover } from './paste'
 import type { CoverInput, EditorField, EditorView, Keep, SaveSummary, SongReport } from './api'
 import { ALBUM_FIELDS, LABELS, NO_EDITS, changesFor, fieldName, shownValues, withValue, withoutValue } from './edits'
 import type { Edits, FieldEdit } from './edits'
 import './tags.css'
 
-const IMAGES = [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff'] }]
+const IMAGES = [{ name: 'Images', extensions: COVER_EXTENSIONS }]
 
 type Phase =
   | { step: 'edit' }
@@ -57,6 +58,28 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
     tags.editorView(songs).then(setView, (e) => setError(String(e)))
   }, [songs])
   useEffect(load, [load])
+
+  // Pasting an image anywhere in the editor (but text into a text field) sets the cover.
+  const editing = useRef(false)
+  useEffect(() => {
+    editing.current = phase.step === 'edit' && view !== null
+  })
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (!editing.current) return
+      const pasted = pastedCover(e.clipboardData, e.target)
+      if (!pasted) return
+      e.preventDefault()
+      void pasted.then((p) => {
+        if ('cover' in p) {
+          setCover(p.cover)
+          setError(null)
+        } else setError(p.problem)
+      })
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [])
 
   const one = view?.songs.length === 1 ? view.songs[0] : null
   const title = album ? 'Edit album' : one ? 'Edit tags' : `Edit tags · ${songs.length} Songs`
@@ -646,12 +669,18 @@ function CoverField({
   return (
     <section aria-label="Cover art" className="te-cover">
       <h3>Front cover</h3>
+      <p className="muted small">Choose an image file, or paste an image or a copied image file.</p>
       <div className="te-inline">
         {one && current && !cover && <img className="te-cover-art" src={current} alt="Current front cover" />}
+        {cover?.op === 'pasted' && (
+          <img className="te-cover-art" src={`data:${cover.type};base64,${cover.data}`} alt="New front cover" />
+        )}
         <span className="muted">
           {cover?.op === 'replace'
             ? `New: ${cover.path.split(/[\\/]/).pop()}`
-            : cover?.op === 'remove'
+            : cover?.op === 'pasted'
+              ? `New: pasted ${COVER_TYPES[cover.type] ?? 'image'} (${Math.max(1, Math.round(cover.size / 1024))} KB)`
+              : cover?.op === 'remove'
               ? 'Will be removed'
               : 'Unchanged'}
         </span>
