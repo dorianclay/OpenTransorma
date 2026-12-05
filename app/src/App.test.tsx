@@ -115,6 +115,8 @@ beforeEach(() => {
         return queue
       case 'player_status':
         return { state: 'stopped', path: null, positionMs: 0, durationMs: null, volume: 1, outputDevice: null }
+      case 'search_library':
+        return { songs: [], moreSongs: false, artists: { items: [], more: false }, albums: { items: [], more: false }, suggestion: null }
     }
   })
 })

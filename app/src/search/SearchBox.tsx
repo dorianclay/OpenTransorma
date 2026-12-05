@@ -1,0 +1,312 @@
+// The search box in the top bar. As the user types, a drop-down lists the best
+// Artists, Albums and Songs; Enter (with nothing picked) opens the full results
+// page. When nothing matches, it offers "Did you mean …?". `/` (or Cmd/Ctrl+F)
+// focuses it from anywhere.
+//
+// It is a searchbox with a listbox of options (aria-activedescendant): focus
+// stays in the box while Up/Down move through the options.
+import { useEffect, useId, useRef, useState } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
+import type { SongRow } from '../api'
+import { isEditable } from '../keys'
+import { songName } from '../player'
+import { useRouter } from '../routes'
+import { Icon } from '../shell/Icon'
+import type { AlbumMatch, ArtistMatch, Limits, SearchView } from './api'
+import { playSearch } from './api'
+import { useSearch } from './useSearch'
+import './search.css'
+
+/** How many of each kind the drop-down shows. */
+const DROPDOWN_LIMITS: Limits = { songs: 6, artists: 4, albums: 4 }
+
+type Option =
+  | { kind: 'artist'; artist: ArtistMatch }
+  | { kind: 'album'; album: AlbumMatch }
+  | { kind: 'song'; index: number; song: SongRow }
+  | { kind: 'all' }
+  | { kind: 'suggestion'; text: string }
+
+function optionsOf(view: SearchView): Option[] {
+  const options: Option[] = [
+    ...view.artists.items.map((artist): Option => ({ kind: 'artist', artist })),
+    ...view.albums.items.map((album): Option => ({ kind: 'album', album })),
+    ...view.songs.map((song, index): Option => ({ kind: 'song', index, song })),
+  ]
+  if (options.length > 0) options.push({ kind: 'all' })
+  else if (view.suggestion) options.push({ kind: 'suggestion', text: view.suggestion })
+  return options
+}
+
+export function SearchBox() {
+  const { navigate } = useRouter()
+  const [query, setQuery] = useState('')
+  const [focused, setFocused] = useState(false)
+  // Closed with Escape or by choosing something, until the query changes.
+  const [dismissed, setDismissed] = useState(false)
+  const [active, setActive] = useState(-1)
+  const [error, setError] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const id = useId()
+  const listId = `${id}-results`
+  const optionId = (i: number) => `${id}-option-${i}`
+
+  const found = useSearch(query, DROPDOWN_LIMITS, { latestOnly: true })
+  const options = found.view ? optionsOf(found.view) : []
+  const open = focused && !dismissed && query.trim() !== '' && (found.view !== null || found.error !== null)
+  const current = active < options.length ? active : -1
+
+  // "/" (or Cmd/Ctrl+F) jumps to search from anywhere.
+  useEffect(() => {
+    function onKey(e: globalThis.KeyboardEvent) {
+      const find = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f'
+      const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(e.target)
+      if (find || slash) {
+        e.preventDefault()
+        input.current?.focus()
+        input.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  function changeQuery(text: string) {
+    setQuery(text)
+    setDismissed(false)
+    setActive(-1)
+    setError(null)
+  }
+
+  function showAll() {
+    const q = query.trim()
+    if (!q) return
+    setDismissed(true)
+    navigate({ view: 'search', query: q })
+  }
+
+  async function choose(option: Option) {
+    switch (option.kind) {
+      case 'artist':
+        setDismissed(true)
+        navigate({ view: 'artist', name: option.artist.name })
+        return
+      case 'album':
+        setDismissed(true)
+        navigate({ view: 'album', artist: option.album.albumArtist, title: option.album.title })
+        return
+      case 'all':
+        showAll()
+        return
+      case 'suggestion':
+        changeQuery(option.text)
+        return
+      case 'song': {
+        // Play the drop-down's Songs from this one, as a Queue started from the search.
+        const songs = found.view?.songs.map((s) => s.id) ?? []
+        try {
+          await playSearch(songs, option.index, found.query)
+          setDismissed(true)
+        } catch (e) {
+          setError(`Couldn't play ${songName(option.song)}: ${e}`)
+        }
+      }
+    }
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (open && current >= 0) void choose(options[current])
+    else showAll()
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Escape') {
+      if (open) {
+        e.preventDefault()
+        setDismissed(true)
+      } else {
+        e.currentTarget.blur()
+      }
+      return
+    }
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (step === 0 || options.length === 0) return
+    e.preventDefault()
+    if (!open) {
+      setDismissed(false)
+      setActive(step > 0 ? 0 : options.length - 1)
+      return
+    }
+    // From the box, Down goes to the first option and Up to the last; past either end, back to the box.
+    const next = current + step
+    setActive(next < -1 ? options.length - 1 : next >= options.length ? -1 : next)
+  }
+
+  return (
+    <form
+      role="search"
+      className="search"
+      onSubmit={submit}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false)
+      }}
+    >
+      <Icon name="search" size={16} />
+      <input
+        ref={input}
+        type="search"
+        aria-label="Search"
+        placeholder="Search Songs, Artists, Albums, Styles…  /"
+        value={query}
+        onChange={(e) => changeQuery(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onKeyDown={onKeyDown}
+        aria-autocomplete="list"
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && current >= 0 ? optionId(current) : undefined}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      {open && (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label="Search results"
+          className="search-dropdown"
+          // Keep focus in the box, so choosing with the mouse doesn't close the list first.
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {error && (
+            <p role="alert" className="search-note error-text">
+              {error}
+            </p>
+          )}
+          {found.error ? (
+            <p className="search-note muted">{found.error}</p>
+          ) : (
+            <Dropdown
+              query={found.query}
+              options={options}
+              active={current}
+              optionId={optionId}
+              onChoose={(i) => void choose(options[i])}
+              onHover={setActive}
+            />
+          )}
+        </div>
+      )}
+    </form>
+  )
+}
+
+const GROUPS: [Option['kind'], string][] = [
+  ['artist', 'Artists'],
+  ['album', 'Albums'],
+  ['song', 'Songs'],
+]
+
+function Dropdown({
+  query,
+  options,
+  active,
+  optionId,
+  onChoose,
+  onHover,
+}: {
+  query: string
+  options: Option[]
+  active: number
+  optionId: (i: number) => string
+  onChoose: (i: number) => void
+  onHover: (i: number) => void
+}) {
+  const item = (i: number, children: ReactNode, extra?: { status?: string }) => (
+    <div
+      key={i}
+      id={optionId(i)}
+      role="option"
+      aria-selected={i === active}
+      data-status={extra?.status}
+      className="search-option"
+      onClick={() => onChoose(i)}
+      onMouseMove={() => {
+        if (i !== active) onHover(i)
+      }}
+    >
+      {children}
+    </div>
+  )
+  const indexed = options.map((option, i) => ({ option, i }))
+  const suggestion = indexed.find(({ option }) => option.kind === 'suggestion')
+  const all = indexed.find(({ option }) => option.kind === 'all')
+
+  return (
+    <>
+      {GROUPS.map(([kind, label]) => {
+        const group = indexed.filter(({ option }) => option.kind === kind)
+        if (group.length === 0) return null
+        const headingId = `${optionId(group[0].i)}-group`
+        return (
+          <div key={kind} role="group" aria-labelledby={headingId} className="search-group">
+            <div id={headingId} className="search-group-label" role="presentation">
+              {label}
+            </div>
+            {group.map(({ option, i }) => optionContent(option, i, item))}
+          </div>
+        )
+      })}
+      {suggestion?.option.kind === 'suggestion' && (
+        <>
+          <p className="search-note muted">Nothing matches “{query}”.</p>
+          {item(
+            suggestion.i,
+            <span>
+              Did you mean <strong>{suggestion.option.text}</strong>?
+            </span>,
+          )}
+        </>
+      )}
+      {!suggestion && !all && <p className="search-note muted">Nothing matches “{query}”.</p>}
+      {all && item(all.i, <span className="search-all">Show all results for “{query}”</span>)}
+    </>
+  )
+}
+
+function optionContent(
+  option: Option,
+  i: number,
+  item: (i: number, children: ReactNode, extra?: { status?: string }) => ReactNode,
+): ReactNode {
+  switch (option.kind) {
+    case 'artist':
+      return item(i, <span className="ell">{option.artist.name}</span>)
+    case 'album':
+      return item(
+        i,
+        <>
+          <span className="ell">{option.album.title}</span>
+          <span className="ell muted small">{option.album.albumArtist}</span>
+        </>,
+      )
+    case 'song': {
+      const { song } = option
+      // Marked as the Files view marks them: (Missing), (Unimportable)…
+      const status = song.status === 'present' ? '' : song.status[0].toUpperCase() + song.status.slice(1)
+      return item(
+        i,
+        <>
+          <span className="ell">
+            {songName(song)}
+            {song.cloudOnly && <span className="muted"> (cloud-only)</span>}
+            {status && <span className="muted"> ({status})</span>}
+          </span>
+          {song.artist && <span className="ell muted small">{song.artist}</span>}
+        </>,
+        { status: song.status },
+      )
+    }
+    default:
+      return null
+  }
+}

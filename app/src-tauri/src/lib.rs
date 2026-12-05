@@ -9,6 +9,7 @@
 mod now_playing;
 mod playlists;
 mod schedule;
+mod search;
 mod session;
 mod sleep;
 mod song_files;
@@ -631,6 +632,7 @@ pub fn run() {
             queue_move,
             now_playing::song_details,
             now_playing::song_artwork,
+            search::search_library,
             seek,
             set_volume,
             save_volume,

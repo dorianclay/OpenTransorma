@@ -5,6 +5,7 @@ import type { Library } from './library'
 import { usePersistentState } from './persist'
 import { PlaylistPage } from './playlists/PlaylistPage'
 import { PlaylistsPage } from './playlists/Panels'
+import { SearchPage } from './search/SearchPage'
 import { usePlayer } from './player'
 import type { Player } from './player'
 import type { Route } from './routes'
@@ -24,7 +25,6 @@ import {
   CratePage,
   FacetPage,
   HomePage,
-  SearchPage,
   SongPage,
 } from './views/Pages'
 
@@ -117,6 +117,6 @@ function View({
     case 'playlist':
       return <PlaylistPage id={route.id} player={player} />
     case 'search':
-      return <SearchPage query={route.query} />
+      return <SearchPage query={route.query} library={library} player={player} />
   }
 }
