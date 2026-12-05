@@ -6,6 +6,7 @@ Ready to be broken into build issues. Vocabulary is in [`GLOSSARY.md`](../../GLO
 
 - **[Library Database](library-database.md):** storage, Snapshot and lease, schema, versioning.
 - **[Scanning and change detection](scanning.md):** first scan, cloud-only files, staying in step, matching moved files, playlist import.
+- **[Search](search.md):** what is searched, folding, queries and ranking, "did you mean", keeping the index up to date.
 - **[Tag editing](tag-editing.md):** what can be edited, where editing happens, multi-value fields, the write guard.
 - **[Queue and playback](queue-and-playback.md):** the Queue, shuffle and repeat, gapless playback, normalization, what counts as a Play.
 - **[Playlists and Playlist folders](playlists.md)**
