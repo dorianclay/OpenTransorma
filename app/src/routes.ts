@@ -10,7 +10,7 @@ export type Route =
   | { view: 'albums' }
   | { view: 'genres' }
   | { view: 'styles' }
-  | { view: 'playlists' }
+  | { view: 'playlists'; folder?: string }
   | { view: 'files'; folder?: string }
   | { view: 'crate' }
   | { view: 'artist'; name: string }
@@ -29,6 +29,8 @@ export function routePath(route: Route): string {
   switch (route.view) {
     case 'files':
       return route.folder ? `/files/${e(route.folder)}` : '/files'
+    case 'playlists':
+      return route.folder ? `/playlists/${e(route.folder)}` : '/playlists'
     case 'artist':
     case 'genre':
     case 'style':

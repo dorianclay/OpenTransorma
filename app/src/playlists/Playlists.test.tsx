@@ -87,6 +87,8 @@ let tree: PlaylistNode[];
 let view: PlaylistView;
 /** What `playlist_add` with `ask` answers. */
 let alreadyThere: string[];
+/** Cover Songs by Playlist id, as `playlist_covers` answers. */
+let covers: Record<string, string[]>;
 const DELETED = { library: "lib-1", folders: [] };
 
 beforeEach(() => {
@@ -96,6 +98,7 @@ beforeEach(() => {
   listeners.clear();
   status = open_(false);
   alreadyThere = [];
+  covers = { "p-mix": ["c1", "c2", "c3", "c4"] };
   tree = [
     {
       type: "folder",
@@ -158,6 +161,11 @@ beforeEach(() => {
           return SONGS;
         case "playlist_tree":
           return tree;
+        case "playlist_covers":
+          return (args!.ids as string[]).map((id) => ({
+            id,
+            covers: covers[id] ?? [],
+          }));
         case "playlist_view": {
           const sort = args?.sort as {
             column: string;
@@ -452,6 +460,116 @@ describe("Playlists sidebar", () => {
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "Play" })).toBeEnabled();
     expect(screen.getByRole("menuitem", { name: "Export…" })).toBeEnabled();
+  });
+});
+
+describe("Playlists tab", () => {
+  const main = () => screen.getByRole("main");
+
+  async function openTab() {
+    render(<App />);
+    await userEvent.click(
+      within(screen.getByRole("navigation", { name: "Library" })).getByRole(
+        "link",
+        { name: "Playlists" },
+      ),
+    );
+    return within(main()).findByRole("list", { name: "Playlists" });
+  }
+
+  it("shows a card per Playlist and folder, with artwork, name and Song count", async () => {
+    const grid = await openTab();
+    const cards = within(grid).getAllByRole("listitem");
+    expect(cards.map((c) => c.textContent)).toEqual([
+      expect.stringContaining("Road trips1 Playlist · 2 Songs"),
+      expect.stringContaining("Mix3 Songs"),
+    ]);
+    // Only the Playlists in view are asked for covers, folders never.
+    await waitFor(() =>
+      expect(calls("playlist_covers")).toEqual([{ ids: ["p-mix"] }]),
+    );
+    const mix = cards[1];
+    await waitFor(() =>
+      expect(mix.querySelectorAll(".pl-collage .pl-collage-cell")).toHaveLength(
+        4,
+      ),
+    );
+    await waitFor(() =>
+      expect(calls("song_artwork")).toEqual(
+        expect.arrayContaining([{ id: "c1" }, { id: "c4" }]),
+      ),
+    );
+    expect(cards[0].querySelector(".pl-folder-art")).not.toBeNull();
+    // Laid out by the same responsive grid as the Albums grid.
+    expect(grid).toHaveClass("tile-grid");
+    expect(grid.querySelector<HTMLElement>(".tile-grid-row")!.style.gridTemplateColumns).toMatch(
+      /^repeat\(5, minmax\(0(px)?, 1fr\)\)$/,
+    );
+    // The sidebar keeps its tree.
+    expect(
+      within(sidebar()).getByRole("tree", { name: "Playlists" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows one cover alone when a Playlist has fewer than four Albums", async () => {
+    covers = { "p-mix": ["c1"] };
+    const grid = await openTab();
+    await waitFor(() => expect(calls("playlist_covers")).toHaveLength(1));
+    const mix = within(grid).getAllByRole("listitem")[1];
+    expect(mix.querySelector(".pl-collage")).toBeNull();
+    expect(mix.querySelector(".tile-art")).not.toBeNull();
+  });
+
+  it("opens a folder's cards, with a way back, and opens a Playlist from its card", async () => {
+    const grid = await openTab();
+    await userEvent.click(
+      within(grid).getByRole("link", { name: /Road trips/ }),
+    );
+    const inside = await within(main()).findByRole("list", {
+      name: "Road trips",
+    });
+    expect(
+      within(main()).getByRole("heading", { level: 1, name: "Road trips" }),
+    ).toBeInTheDocument();
+    expect(
+      within(inside)
+        .getAllByRole("listitem")
+        .map((c) => c.textContent),
+    ).toEqual([
+      expect.stringContaining("Summer"),
+      expect.stringContaining("Drive"),
+    ]);
+    await userEvent.click(
+      within(
+        within(main()).getByRole("navigation", { name: "Folders" }),
+      ).getByRole("link", { name: "Playlists" }),
+    );
+    const top = await within(main()).findByRole("list", { name: "Playlists" });
+    await userEvent.click(within(top).getByRole("link", { name: /Mix/ }));
+    expect(await screen.findByRole("table", { name: "Mix" })).toBeInTheDocument();
+  });
+
+  it("keeps each item's menu on its card, by button or right-click", async () => {
+    const grid = await openTab();
+    await userEvent.click(
+      within(grid).getByRole("button", { name: "More for Mix" }),
+    );
+    expect(
+      screen.getAllByRole("menuitem").map((m) => m.textContent),
+    ).toEqual(["Play", "Shuffle play", "Rename…", "Move to…", "Export…", "Delete"]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+    const name = screen.getByRole("textbox", { name: "Name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Mixed{Enter}");
+    expect(calls("playlist_rename")).toEqual([{ id: "p-mix", name: "Mixed" }]);
+
+    fireEvent.contextMenu(
+      within(grid).getByRole("link", { name: /Road trips/ }),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Shuffle play" }));
+    expect(calls("playlist_play_folder")).toEqual([
+      { id: "f-road", shuffle: true },
+    ]);
   });
 });
 
