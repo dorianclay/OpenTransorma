@@ -483,6 +483,7 @@ fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<(), ScanError
         let relinked = matching::relink_by_audio_key(&tx, &keyed)?;
         changed_songs.extend(relinked);
         crate::facets::derive_songs(&tx, &changed_songs)?;
+        crate::recordings::regroup_songs(&tx, &changed_songs)?;
     }
     tx.commit()?;
     Ok(())
