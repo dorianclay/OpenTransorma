@@ -5,6 +5,7 @@ import { songName } from '../player'
 import type { Route } from '../routes'
 import { Link } from '../router'
 import { useRouter } from '../routes'
+import { useOpenSong } from '../browse/openSong'
 import { CrateBadge } from '../crate/Badge'
 import { PlaylistsPanel } from '../playlists/Panels'
 import { SearchBox } from '../search/SearchBox'
@@ -117,6 +118,7 @@ export function PlaylistsSidebar({ open }: { open: boolean }) {
 
 export function PlayerBar({ player, right }: { player: Player; right: Toggle }) {
   const { queue, nowPlaying } = player
+  const openSong = useOpenSong()
   const playing = queue.status === 'playing' || queue.status === 'downloading'
   const empty = queue.entries.length === 0
   return (
@@ -124,9 +126,23 @@ export function PlayerBar({ player, right }: { player: Player; right: Toggle }) 
       <div className="player-now">
         {nowPlaying ? (
           <>
-            <div className="artwork small" aria-hidden="true" />
+            {/* The artwork and title open the Song: its Album with it highlighted, else its page. */}
+            <button
+              type="button"
+              className="artwork small player-open"
+              tabIndex={-1}
+              aria-hidden="true"
+              onClick={() => void openSong(nowPlaying.id)}
+            />
             <div className="ell">
-              <div className="ell">{songName(nowPlaying)}</div>
+              <button
+                type="button"
+                className="ell player-title"
+                title={`Show “${songName(nowPlaying)}”`}
+                onClick={() => void openSong(nowPlaying.id)}
+              >
+                {songName(nowPlaying)}
+              </button>
               {nowPlaying.artist && (
                 <div className="ell small">
                   <Link to={{ view: 'artist', name: nowPlaying.artist }} className="jump muted">

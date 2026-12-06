@@ -14,7 +14,8 @@ export type Route =
   | { view: 'files'; folder?: string }
   | { view: 'crate' }
   | { view: 'artist'; name: string }
-  | { view: 'album'; artist: string; title: string }
+  /** `song`: a Song on the Album to highlight and scroll into view. */
+  | { view: 'album'; artist: string; title: string; song?: string }
   | { view: 'genre'; name: string }
   | { view: 'style'; name: string }
   | { view: 'song'; id: string }
@@ -37,7 +38,7 @@ export function routePath(route: Route): string {
     case 'style':
       return `/${route.view}/${e(route.name)}`
     case 'album':
-      return `/album/${e(route.artist)}/${e(route.title)}`
+      return `/album/${e(route.artist)}/${e(route.title)}${route.song ? `?song=${e(route.song)}` : ''}`
     case 'song':
     case 'playlist':
       return `/${route.view}/${e(route.id)}`

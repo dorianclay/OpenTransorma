@@ -58,6 +58,29 @@
   max-width: 45%;
 }
 
+/* A Song option's Play button: choosing the option opens the Song, this plays it.
+   Shown on the option under the pointer or picked with the keyboard. */
+.search-play {
+  flex: none;
+  align-self: center;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  visibility: hidden;
+}
+
+.search-option:hover .search-play,
+.search-option[aria-selected='true'] .search-play {
+  visibility: visible;
+}
+
 .search-all {
   color: var(--accent);
 }
