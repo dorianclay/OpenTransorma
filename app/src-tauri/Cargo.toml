@@ -38,9 +38,10 @@ tempfile = "3.27.0"
 workspace = true
 
 # Reading the drag pasteboard for the paths of files dropped on the window (Import), and
-# setting the Dock icon (app icon).
+# setting the Dock icon (app icon), and leaving it for the Dock tile plug-in (CFPreferences).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFBase", "CFData", "CFDictionary", "CFNotificationCenter", "CFPreferences", "CFPropertyList", "CFString"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSApplication", "NSResponder", "NSImage"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSString", "NSURL"] }
 

@@ -23,6 +23,16 @@ Spec for v1. Stack: [ADR 0001](../adr/0001-rust-core-tauri-react.md). Prices and
   - Whether Tauri's updater replaces an unsigned `.app` cleanly, with no new quarantine prompt, is **unverified**. Check it on the first two releases.
 - **Revisit** the Apple Developer Program (about $99/yr) if either consequence becomes a real pain for users.
 
+### The Dock tile plug-in (macOS)
+
+The app bundle carries a Dock tile plug-in (#157) that shows the chosen app icon on a kept-in-Dock OpenTransorma while the app isn't running; how it works is in the [spec](README.md) (App icon).
+
+- **Source:** `app/src-tauri/docktile/` (Objective-C and the plug-in's Info.plist template).
+- **Built by `app/src-tauri/build.rs`**, only for macOS targets: `xcrun clang -bundle -fobjc-arc -arch arm64 -arch x86_64 -framework AppKit` into `app/src-tauri/gen/docktile/OpenTransormaDockTile.docktileplugin` (git-ignored), with its Info.plist checked by `plutil -lint`. It is universal whatever the Rust target, so the universal release build (`--target universal-apple-darwin`) and a plain build bundle the same plug-in. Windows and Linux builds skip it. It is rebuilt when its sources change or the built bundle is missing.
+- **Bundled** by `bundle.macOS.files` in `tauri.conf.json` into `Contents/PlugIns/`; `app/src-tauri/Info.plist` (merged into the app's by Tauri) adds `NSDockTilePlugIn = OpenTransormaDockTile.docktileplugin`.
+- **Signed:** `build.rs` ad-hoc signs the plug-in (`codesign --sign -`), because Tauri's bundler signs the app and its binaries but not what `bundle.macOS.files` adds. The app's own ad-hoc signature then seals the signed plug-in, and `codesign --verify --deep --strict` passes on the built `.app`. With a Developer ID later, sign the plug-in with the same identity.
+- **Needs** Xcode or the Command Line Tools (`xcrun clang`, `codesign`, `plutil`), as any Tauri macOS build does; GitHub's macOS runners have them.
+
 ### Windows
 
 1. Apply to **SignPath Foundation**, which signs open-source projects for free after approval.
@@ -49,6 +59,7 @@ Publishing the Snapshot before the computer sleeps uses systemd-logind's `Prepar
 - **Manual checklist before each release:**
   - **Real-Windows OneDrive test:** cloud-only files are detected and never downloaded by scanning. CI runners have no OneDrive; see [Scanning](scanning.md).
   - The macOS first-launch steps still work on the newest macOS.
+  - A kept-in-Dock OpenTransorma shows the chosen (non-default) app icon after quitting (the [Dock tile plug-in](#the-dock-tile-plug-in-macos)).
   - **Real-Windows sleep test:** with unpublished changes, putting Windows to sleep publishes the Snapshot first. Windows allows a suspend callback only about 2 seconds, so a slow Root Folder may lose the race; that is acceptable (the timer and quit still publish) but worth knowing.
   - The update from the previous release installs cleanly on each OS.
 
