@@ -263,3 +263,83 @@
 .crate-note {
   font-style: italic;
 }
+
+/* Suggested tags (online lookup's suggestions). */
+
+.crate-suggest {
+  padding: 0 16px 12px;
+}
+
+.crate-suggest > .crate-kind {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.crate-suggest-status,
+.crate-suggest-readonly {
+  margin: 0 0 8px;
+}
+
+.crate-suggest-album .crate-kind-head {
+  align-items: flex-start;
+}
+
+.crate-suggest-song {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.crate-suggest-song-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.crate-suggest-fields {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.crate-suggest-fields th,
+.crate-suggest-fields td {
+  padding: 3px 8px 3px 0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.crate-suggest-fields tbody th {
+  width: 7em;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.crate-suggest-new {
+  font-weight: 500;
+}
+
+.crate-suggest-cover {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  line-height: 0;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.crate-suggest-cover img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+}
+
+.crate-suggest-cover-large {
+  display: block;
+  max-width: min(480px, 70vw);
+  max-height: 60vh;
+  margin: 8px auto;
+  border-radius: var(--radius);
+}

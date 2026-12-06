@@ -12,7 +12,9 @@ import { showToast } from '../playlists/store'
 import * as tags from './api'
 import { CompletingInput } from './Completions'
 import { COVER_EXTENSIONS, COVER_TYPES, pastedCover } from './paste'
-import type { CoverInput, EditorField, EditorView, Keep, SaveSummary, SongReport } from './api'
+import { mergeSummaries, toastSummary } from './saveFlow'
+import { CloudPrompt, ConflictsPrompt } from './SavePrompts'
+import type { CoverInput, EditorField, EditorView, SaveSummary, SongReport } from './api'
 import { ALBUM_FIELDS, LABELS, NO_EDITS, changesFor, fieldName, shownValues, withValue, withoutValue } from './edits'
 import type { Edits, FieldEdit } from './edits'
 import './tags.css'
@@ -23,29 +25,7 @@ type Phase =
   | { step: 'edit' }
   | { step: 'cloud' }
   | { step: 'saving'; done: number; total: number }
-  | { step: 'conflicts'; reports: SongReport[]; choices: Record<string, Keep>; so_far: SaveSummary; allowDownloads: boolean }
-
-const key = (song: string, field: string) => `${song}\u001f${field}`
-
-/** Adds the counts of a follow-up save (after conflicts were answered) to a summary. */
-function merge(a: SaveSummary, b: SaveSummary): SaveSummary {
-  return {
-    saved: a.saved + b.saved,
-    unchanged: a.unchanged + b.unchanged,
-    skipped: [...a.skipped, ...b.skipped],
-    conflicts: b.conflicts,
-    failed: [...a.failed, ...b.failed],
-  }
-}
-
-/** Puts the last edit back; the result goes to the toast. */
-async function undoLastEdit() {
-  try {
-    showToast(`Undone · ${tags.summaryText(await tags.undo())}`)
-  } catch (e) {
-    showToast(`Couldn't undo: ${e}`)
-  }
-}
+  | { step: 'conflicts'; reports: SongReport[]; so_far: SaveSummary; allowDownloads: boolean }
 
 export function TagEditor({ songs, album = false, close }: { songs: string[]; album?: boolean; close: () => void }) {
   const [view, setView] = useState<EditorView | null>(null)
@@ -112,15 +92,11 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
 
   function finish(summary: SaveSummary, allowDownloads: boolean) {
     if (summary.conflicts.length > 0) {
-      const choices: Record<string, Keep> = {}
-      for (const r of summary.conflicts) {
-        if (r.result.kind === 'conflict') for (const c of r.result.conflicts) choices[key(r.song, c.field)] = 'mine'
-      }
-      setPhase({ step: 'conflicts', reports: summary.conflicts, choices, so_far: summary, allowDownloads })
+      setPhase({ step: 'conflicts', reports: summary.conflicts, so_far: summary, allowDownloads })
       return
     }
     close()
-    showToast(tags.summaryText(summary), summary.saved > 0 ? undoLastEdit : undefined)
+    toastSummary(summary)
   }
 
   async function start(allowDownloads: boolean) {
@@ -138,97 +114,38 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
     else void start(false)
   }
 
-  async function answerConflicts(p: Extract<Phase, { step: 'conflicts' }>) {
-    const resolutions = Object.entries(p.choices).map(([k, keep]) => {
-      const [song, field] = k.split('\u001f')
-      return { song, field, keep }
-    })
+  async function answerConflicts(p: Extract<Phase, { step: 'conflicts' }>, resolutions: tags.Resolution[]) {
     const summary = await save(
       p.allowDownloads,
       resolutions,
       p.reports.map((r) => r.song),
     )
-    if (summary) finish(merge(p.so_far, summary), p.allowDownloads)
+    if (summary) finish(mergeSummaries(p.so_far, summary), p.allowDownloads)
   }
 
   if (phase.step === 'cloud' && view) {
     return (
-      <Prompt
-        title="Download cloud-only files?"
-        onCancel={() => setPhase({ step: 'edit' })}
-        actions={
-          <>
-            <button type="button" className="button" onClick={() => setPhase({ step: 'edit' })}>
-              Back
-            </button>
-            <button type="button" className="button" onClick={() => void start(false)}>
-              Skip them
-            </button>
-            <button type="button" className="button pl-primary" autoFocus onClick={() => void start(true)}>
-              Download and save
-            </button>
-          </>
-        }
-      >
-        <p>{tags.filesAndSize(view.cloudOnly, view.cloudOnlyBytes)} will be downloaded and re-uploaded.</p>
-      </Prompt>
+      <CloudPrompt
+        files={view.cloudOnly}
+        bytes={view.cloudOnlyBytes}
+        onAnswer={(allow) => (allow === null ? setPhase({ step: 'edit' }) : void start(allow))}
+      />
     )
   }
 
   if (phase.step === 'conflicts') {
     return (
-      <Prompt
-        title="Changed on disk"
-        onCancel={() => {
+      <ConflictsPrompt
+        reports={phase.reports}
+        onAnswer={(resolutions) => {
+          if (resolutions) {
+            void answerConflicts(phase, resolutions)
+            return
+          }
           close()
           showToast(tags.summaryText(phase.so_far))
         }}
-        actions={
-          <>
-            <button
-              type="button"
-              className="button"
-              onClick={() => {
-                close()
-                showToast(tags.summaryText(phase.so_far))
-              }}
-            >
-              Cancel
-            </button>
-            <button type="button" className="button pl-primary" onClick={() => void answerConflicts(phase)}>
-              Save
-            </button>
-          </>
-        }
-      >
-        <p>These fields changed in the file since the editor showed them. Which value wins?</p>
-        <ul className="te-conflicts">
-          {phase.reports.flatMap((r) =>
-            r.result.kind === 'conflict'
-              ? r.result.conflicts.map((c) => {
-                  const k = key(r.song, c.field)
-                  const choose = (keep: Keep) => setPhase({ ...phase, choices: { ...phase.choices, [k]: keep } })
-                  return (
-                    <li key={k}>
-                      <div className="te-conflict-head">
-                        <strong>{LABELS[c.field] ?? c.field}</strong>
-                        <span className="muted"> · {r.title ?? r.relPath}</span>
-                      </div>
-                      <label>
-                        <input type="radio" checked={phase.choices[k] === 'mine'} onChange={() => choose('mine')} />
-                        Mine: {c.mine.join('; ') || '(empty)'}
-                      </label>
-                      <label>
-                        <input type="radio" checked={phase.choices[k] === 'theirs'} onChange={() => choose('theirs')} />
-                        The file's: {c.onDisk.join('; ') || '(empty)'}
-                      </label>
-                    </li>
-                  )
-                })
-              : [],
-          )}
-        </ul>
-      </Prompt>
+      />
     )
   }
 

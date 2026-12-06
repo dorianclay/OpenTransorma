@@ -190,6 +190,8 @@ beforeEach(() => {
         return { saved: 1, unchanged: 0, skipped: [], conflicts: [], failed: [] }
       case 'crate_reimport_playlist':
         return { entries: 3, unresolved: [] }
+      case 'lookup_suggestions':
+        return { total: 0, offset: 0, items: [], songs: [] }
       case 'crate_add_by_hand':
         if (status.state === 'open' && status.readOnly) throw 'the Library is open read-only'
         return (args!.songs as string[]).length
@@ -235,8 +237,19 @@ describe('Housekeeping Crate', () => {
   it('lists sections most urgent first with counts, the gentler ones closed', async () => {
     renderCrate()
     await screen.findByRole('region', { name: 'Problems' })
+    // Suggested tags (online lookup) follows Tag gaps, with its own count.
+    await waitFor(() =>
+      expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toContain('▸Suggested tags0'),
+    )
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(titles).toEqual(['▾Problems1', '▾Needs a decision3', '▸New3', '▸Tag gaps0', '▸Not read yet0'])
+    expect(titles).toEqual([
+      '▾Problems1',
+      '▾Needs a decision3',
+      '▸New3',
+      '▸Tag gaps0',
+      '▸Suggested tags0',
+      '▸Not read yet0',
+    ])
     expect(await within(section('Problems')).findByText(/Couldn't write Genre: the file is locked/)).toBeInTheDocument()
     expect(within(section('New')).queryByRole('list')).not.toBeInTheDocument()
   })
