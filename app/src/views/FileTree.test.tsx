@@ -149,6 +149,10 @@ describe('Files tree', () => {
     await userEvent.click(folderRow('Jazz'))
     expect(within(tree()).queryByRole('gridcell', { name: /^Title j1/ })).not.toBeInTheDocument()
     expect(folderRow('Jazz')).toHaveAttribute('aria-expanded', 'false')
+
+    // A double-click toggles a folder once, not open and shut again.
+    await userEvent.dblClick(folderRow('Jazz'))
+    expect(folderRow('Jazz')).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('remembers expanded folders on this device', async () => {
@@ -175,7 +179,7 @@ describe('Files tree', () => {
     ])
   })
 
-  it('moves with the arrow keys: Right expands and goes in, Left collapses and goes up, Enter plays', async () => {
+  it('moves with the arrow keys: Right expands and goes in, Left collapses and goes up, Space selects, Enter plays', async () => {
     files()
     const root = await screen.findByRole('row', { name: 'music 6 songs' })
     root.focus()
@@ -200,8 +204,11 @@ describe('Files tree', () => {
     await userEvent.keyboard('{ArrowLeft}')
     await waitFor(() => expect(root).toHaveFocus())
 
-    // Enter on a song plays its folder from there; Enter on a folder toggles it.
+    // Space on a song selects it; Enter plays its folder from there; Enter on a folder toggles it.
     songRow('Title a').focus()
+    await userEvent.keyboard(' ')
+    expect(songRow('Title a')).toHaveAttribute('aria-selected', 'true')
+    expect(player.playFolder).not.toHaveBeenCalled()
     await userEvent.keyboard('{Enter}')
     expect(player.playFolder).toHaveBeenCalledWith('', 0, expect.objectContaining({ id: 'a' }))
     root.focus()
@@ -209,10 +216,14 @@ describe('Files tree', () => {
     expect(root).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('plays a clicked song from its folder, and selects with Cmd/Ctrl- and Shift-click for the row menu', async () => {
+  it('selects a clicked song, plays a double-clicked one from its folder, and selects with Cmd/Ctrl- and Shift-click for the row menu', async () => {
     localStorage.setItem('files.expanded', JSON.stringify({ 'lib-1': ['', 'Jazz'] }))
     files()
-    await userEvent.click(await within(await screen.findByRole('treegrid')).findByRole('gridcell', { name: /^Title j2/ }))
+    const j2 = await within(await screen.findByRole('treegrid')).findByRole('gridcell', { name: /^Title j2/ })
+    await userEvent.click(j2)
+    expect(songRow('Title j2')).toHaveAttribute('aria-selected', 'true')
+    expect(player.playFolder).not.toHaveBeenCalled()
+    await userEvent.dblClick(j2)
     expect(player.playFolder).toHaveBeenCalledWith('Jazz', 1, expect.objectContaining({ id: 'j2' }))
     expect(songRow('Title j2')).toHaveAttribute('aria-selected', 'true')
 

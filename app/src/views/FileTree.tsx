@@ -1,14 +1,15 @@
 // The Files tab's tree (ADR 0001: only the rows in view are drawn). The root folder
 // row starts collapsed; a folder row shows its name and song count, and expanding it
 // shows its subfolders, then the songs directly in it, indented, with the song
-// columns. Song rows work as in every song list: click plays (the songs of that
-// folder, from this one), Cmd/Ctrl-click and Shift-click select, the row menu acts on
-// the selection, and songs can be dragged onto a playlist.
+// columns. Song rows work as in every song list: click selects (Cmd/Ctrl-click and
+// Shift-click add to it), double-click or Enter plays (the songs of that folder, from
+// this one), the row menu acts on the selection, and songs can be dragged onto a
+// playlist. A folder row toggles on a single click.
 //
 // Keyboard (a treegrid): Up/Down move, Home/End go to the ends; Right expands a
 // folder or goes to its first row; Left collapses a folder or goes to the folder
-// above; Enter or Space plays a song or toggles a folder; the menu key or Shift+F10
-// opens a song's menu.
+// above; Enter plays a song, Space selects it, and either toggles a folder; the menu
+// key or Shift+F10 opens a song's menu.
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, MouseEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -119,7 +120,7 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
       .map(([s]) => s)
   }
 
-  function onSongClick(e: MouseEvent<HTMLDivElement>, index: number, row: TreeRow & { kind: 'song' }, song: SongRow) {
+  function onSongClick(e: MouseEvent<HTMLDivElement>, index: number, song: SongRow) {
     if (e.metaKey || e.ctrlKey) {
       setSelected((s) => (s.includes(song.id) ? s.filter((i) => i !== song.id) : [...s, song.id]))
       anchor.current = song.id
@@ -139,7 +140,6 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
     }
     setSelected([song.id])
     anchor.current = song.id
-    onPlay(row.folder, row.index, song)
   }
 
   function openMenu(song: SongRow, at: { x: number; y: number }) {
@@ -195,7 +195,11 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
       case ' ':
         e.preventDefault()
         if (row.kind === 'folder') setExpanded(row.path, !row.expanded)
-        else if (row.song) onPlay(row.folder, row.index, row.song)
+        else if (row.song && e.key === 'Enter') onPlay(row.folder, row.index, row.song)
+        else if (row.song) {
+          setSelected([row.song.id])
+          anchor.current = row.song.id
+        }
         return
       case 'ContextMenu':
       case 'F10':
@@ -253,7 +257,10 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
                   aria-expanded={row.expanded}
                   aria-busy={row.loading || undefined}
                   className="song-row folder-row"
-                  onClick={() => setExpanded(row.path, !row.expanded)}
+                  // The second click of a double-click doesn't toggle the folder back.
+                  onClick={(e) => {
+                    if (e.detail < 2) setExpanded(row.path, !row.expanded)
+                  }}
                 >
                   <span role="gridcell" className="ell folder-name" style={indent}>
                     <span className="twisty" aria-hidden="true">
@@ -286,7 +293,10 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
                 data-status={song.status}
                 className="song-row"
                 draggable
-                onClick={(e) => onSongClick(e, item.index, row, song)}
+                onClick={(e) => onSongClick(e, item.index, song)}
+                onDoubleClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey) onPlay(row.folder, row.index, song)
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault()
                   openMenu(song, { x: e.clientX, y: e.clientY })

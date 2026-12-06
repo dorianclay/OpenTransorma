@@ -250,9 +250,9 @@ describe('the results page', () => {
     ])
   })
 
-  it('plays the listed Songs from the one clicked, started from the search', async () => {
+  it('plays the listed Songs from the one double-clicked, started from the search', async () => {
     showPage('daft')
-    await userEvent.click(await screen.findByRole('cell', { name: 'One More Time' }))
+    await userEvent.dblClick(await screen.findByRole('cell', { name: 'One More Time' }))
     expect(invoke).toHaveBeenCalledWith('queue_play', {
       songs: ['s1', 's2'],
       start: 0,
