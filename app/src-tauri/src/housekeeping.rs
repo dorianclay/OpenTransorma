@@ -13,6 +13,7 @@ use opentransorma_core::housekeeping::{
 };
 use opentransorma_core::library::Library;
 use opentransorma_core::queue::SongId;
+use opentransorma_core::recordings::LinkUndo;
 use tauri::{AppHandle, Emitter};
 
 use crate::session::LibraryHandle;
@@ -185,28 +186,80 @@ pub async fn crate_pick_match(
     Ok(())
 }
 
+/// [`change`] for a Recording decision: Song pages (other copies, Appears on) read
+/// again too, through `songs-changed` naming the pair.
+async fn decide<R: Send + 'static>(
+    app: AppHandle,
+    library: LibraryHandle,
+    songs: [SongId; 2],
+    f: impl FnOnce(&Library) -> Result<R, CrateError> + Send + 'static,
+) -> Result<R, String> {
+    let result = change(app.clone(), library, false, f).await?;
+    let _ = app.emit("songs-changed", SongsChanged { songs, covers: [] });
+    Ok(result)
+}
+
+/// The `songs-changed` payload after a Recording decision: the two Songs; no artwork
+/// changed.
+#[derive(Clone, serde::Serialize)]
+struct SongsChanged {
+    songs: [SongId; 2],
+    covers: [SongId; 0],
+}
+
+/// **Accept link**. Returns what **Undo** takes.
 #[tauri::command]
 pub async fn crate_accept_link(
     song: SongId,
     other: SongId,
     app: AppHandle,
     state: Shared<'_>,
-) -> Result<(), String> {
-    change(app, state.library.clone(), false, move |l| {
+) -> Result<LinkUndo, String> {
+    decide(app, state.library.clone(), [song, other], move |l| {
         housekeeping::accept_link(l, song, other)
     })
     .await
 }
 
+/// **Reject link**. Returns what **Undo** takes.
 #[tauri::command]
 pub async fn crate_reject_link(
     song: SongId,
     other: SongId,
     app: AppHandle,
     state: Shared<'_>,
-) -> Result<(), String> {
-    change(app, state.library.clone(), false, move |l| {
+) -> Result<LinkUndo, String> {
+    decide(app, state.library.clone(), [song, other], move |l| {
         housekeeping::reject_link(l, song, other)
+    })
+    .await
+}
+
+/// **Unlink** another copy on a Song page: the two Songs are different Recordings.
+/// Returns what **Undo** takes.
+#[tauri::command]
+pub async fn recording_unlink(
+    song: SongId,
+    other: SongId,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<LinkUndo, String> {
+    decide(app, state.library.clone(), [song, other], move |l| {
+        housekeeping::reject_link(l, song, other)
+    })
+    .await
+}
+
+/// **Undo** an Accept link, Reject link or Unlink.
+#[tauri::command]
+pub async fn recording_undo(
+    undo: LinkUndo,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<(), String> {
+    let songs = [undo.song, undo.other];
+    decide(app, state.library.clone(), songs, move |l| {
+        housekeeping::undo_link(l, &undo)
     })
     .await
 }

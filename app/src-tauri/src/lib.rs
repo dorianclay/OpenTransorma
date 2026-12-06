@@ -690,6 +690,8 @@ pub fn run() {
             housekeeping::crate_pick_match,
             housekeeping::crate_accept_link,
             housekeeping::crate_reject_link,
+            housekeeping::recording_unlink,
+            housekeeping::recording_undo,
             housekeeping::crate_reimport_playlist,
             housekeeping::crate_keep_my_playlist,
             housekeeping::crate_split_on,

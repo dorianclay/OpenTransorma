@@ -395,6 +395,110 @@ fn forgetting_a_decision_makes_grouping_automatic_again() {
     assert!(!forget(&f.library, a, b).unwrap());
 }
 
+/// Which Songs share a Recording, whatever the ids: each Song's set of peers.
+fn partition(f: &Fixture, songs: &[SongId]) -> Vec<Vec<bool>> {
+    songs
+        .iter()
+        .map(|&a| songs.iter().map(|&b| f.same(a, b)).collect())
+        .collect()
+}
+
+#[test]
+fn undoing_an_accepted_suggestion_brings_it_back() {
+    let f = fixture();
+    let a = f.add(song("Intro", "The xx"));
+    let b = f.add(song("Intro", "The xx"));
+    let offered = f.suggested();
+    assert_eq!(offered.len(), 1);
+
+    let undone = link(&f.library, a, b).unwrap();
+    assert!(undone.removed.is_empty());
+    assert!(f.same(a, b) && f.suggested().is_empty());
+
+    undo(&f.library, &undone).unwrap();
+    assert!(!f.same(a, b));
+    assert_eq!(decision(&f.library, a, b).unwrap(), None);
+    assert_eq!(f.suggested(), offered);
+}
+
+#[test]
+fn undoing_a_rejected_suggestion_brings_it_back() {
+    let f = fixture();
+    let a = f.add(song("Intro", "The xx"));
+    let b = f.add(song("Intro", "The xx"));
+    let offered = f.suggested();
+
+    let undone = unlink(&f.library, b, a).unwrap();
+    assert!(f.suggested().is_empty());
+
+    undo(&f.library, &undone).unwrap();
+    assert_eq!(decision(&f.library, a, b).unwrap(), None);
+    assert_eq!(f.suggested(), offered);
+}
+
+#[test]
+fn undoing_an_unlink_puts_the_link_it_replaced_back() {
+    let f = fixture();
+    let a = f.add(song("Teardrop", "Massive Attack"));
+    let b = f.add(song("Teardrop (Single)", "Massive Attack"));
+    let c = f.add(song("Teardrop", "Massive Attack").isrc("GBAAA9800001"));
+    let d = f.add(song("Teardrop", "Massive Attack").isrc("GBAAA9800001"));
+    link(&f.library, a, b).unwrap();
+    link(&f.library, b, c).unwrap();
+    let all = [a, b, c, d];
+    let before = partition(&f, &all);
+    let decided = decision(&f.library, a, b).unwrap();
+
+    // Unlinking a copy on the Song page replaces the link, and splits it off.
+    let undone = unlink(&f.library, a, b).unwrap();
+    assert_eq!(undone.removed.len(), 1);
+    assert_eq!(undone.removed[0].kind, LinkKind::Link);
+    assert!(!f.same(a, b));
+
+    undo(&f.library, &undone).unwrap();
+    assert_eq!(partition(&f, &all), before);
+    assert_eq!(decision(&f.library, a, b).unwrap(), decided);
+}
+
+#[test]
+fn undoing_a_link_puts_back_the_unlinks_it_removed() {
+    let f = fixture();
+    let a = f.add(song("Midnight City", "M83").isrc("FRZ261100001"));
+    let b = f.add(song("Midnight City", "M83").isrc("FRZ261100001"));
+    let c = f.add(song("Midnight City (Remix)", "M83"));
+    unlink(&f.library, a, b).unwrap();
+    link(&f.library, b, c).unwrap();
+    let all = [a, b, c];
+    let before = partition(&f, &all);
+
+    // Linking a with c removes the unlink that kept a and b apart.
+    let undone = link(&f.library, a, c).unwrap();
+    assert_eq!(undone.removed.len(), 1);
+    assert_eq!(decision(&f.library, a, b).unwrap(), None);
+    assert!(f.same(a, b));
+
+    undo(&f.library, &undone).unwrap();
+    assert_eq!(decision(&f.library, a, b).unwrap(), Some(LinkKind::Unlink));
+    assert_eq!(decision(&f.library, a, c).unwrap(), None);
+    assert_eq!(partition(&f, &all), before);
+}
+
+#[test]
+fn undo_skips_songs_no_longer_in_the_library() {
+    let f = fixture();
+    let a = f.add(song("Intro", "The xx"));
+    let b = f.add(song("Intro", "The xx"));
+    let c = f.add(song("Intro", "The xx"));
+    link(&f.library, a, c).unwrap();
+    let undone = unlink(&f.library, a, c).unwrap();
+    f.conn()
+        .execute("DELETE FROM song WHERE id = ?1", [c.0.as_bytes()])
+        .unwrap();
+    undo(&f.library, &undone).unwrap();
+    assert_eq!(decision(&f.library, a, c).unwrap(), None);
+    assert!(!f.same(a, b));
+}
+
 #[test]
 fn a_link_survives_its_songs_losing_their_isrc() {
     let f = fixture();

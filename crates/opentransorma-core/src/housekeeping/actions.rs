@@ -17,6 +17,7 @@ use crate::facets::{self, Facet};
 use crate::library::Library;
 use crate::library::songs::{absolute_path, relative_path};
 use crate::queue::SongId;
+use crate::recordings::LinkUndo;
 use crate::scan::{self, UnresolvedEntry, rules};
 
 // ---------------------------------------------------------------------------------------
@@ -513,17 +514,26 @@ pub fn pick_match(
 // ---------------------------------------------------------------------------------------
 // Recording-link suggestions
 
-/// **Accept** a Recording-link suggestion: the two Songs are one Recording.
-pub fn accept_link(library: &Library, song: SongId, other: SongId) -> Result<(), CrateError> {
+/// **Accept** a Recording-link suggestion: the two Songs are one Recording. Returns
+/// what **Undo** takes ([`crate::recordings::undo`]), which brings the suggestion back.
+pub fn accept_link(library: &Library, song: SongId, other: SongId) -> Result<LinkUndo, CrateError> {
     library.require_read_write()?;
     Ok(crate::recordings::link(library, song, other)?)
 }
 
 /// **Reject** a Recording-link suggestion: the two Songs are different Recordings, and
-/// the suggestion never comes back.
-pub fn reject_link(library: &Library, song: SongId, other: SongId) -> Result<(), CrateError> {
+/// the suggestion doesn't come back unless the decision is undone.
+pub fn reject_link(library: &Library, song: SongId, other: SongId) -> Result<LinkUndo, CrateError> {
     library.require_read_write()?;
     Ok(crate::recordings::unlink(library, song, other)?)
+}
+
+/// **Undo** an Accept link, a Reject link or a Song page's Unlink: the decision is
+/// forgotten and whatever it replaced comes back, so the grouping (and a suggestion)
+/// is as it was.
+pub fn undo_link(library: &Library, undo: &LinkUndo) -> Result<(), CrateError> {
+    library.require_read_write()?;
+    Ok(crate::recordings::undo(library, undo)?)
 }
 
 // ---------------------------------------------------------------------------------------

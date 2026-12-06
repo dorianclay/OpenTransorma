@@ -82,8 +82,16 @@ export const relink = (song: string, path: string) => invoke<void>('crate_relink
 export const swapIn = (song: string, replacement: string) => invoke<number>('crate_swap_in', { song, replacement })
 export const remove = (songs: string[]) => invoke<number>('crate_remove', { songs })
 export const pickMatch = (relPath: string, song: string) => invoke<void>('crate_pick_match', { relPath, song })
-export const acceptLink = (song: string, other: string) => invoke<void>('crate_accept_link', { song, other })
-export const rejectLink = (song: string, other: string) => invoke<void>('crate_reject_link', { song, other })
+/** A Recording decision about two Songs, as stored (`recordings::StoredDecision`). */
+export type StoredDecision = { song: string; other: string; kind: 'link' | 'unlink'; decidedAt: number }
+/** What Accept link, Reject link or Unlink replaced: what **Undo** takes. */
+export type LinkUndo = { song: string; other: string; removed: StoredDecision[] }
+export const acceptLink = (song: string, other: string) => invoke<LinkUndo>('crate_accept_link', { song, other })
+export const rejectLink = (song: string, other: string) => invoke<LinkUndo>('crate_reject_link', { song, other })
+/** **Unlink** another copy on a Song page: the two Songs become different Recordings. */
+export const unlinkCopy = (song: string, other: string) => invoke<LinkUndo>('recording_unlink', { song, other })
+/** **Undo** an Accept link, Reject link or Unlink: the grouping is as it was. */
+export const undoLink = (undo: LinkUndo) => invoke<void>('recording_undo', { undo })
 export const reimportPlaylist = (relPath: string) =>
   invoke<PlaylistReimport>('crate_reimport_playlist', { relPath })
 export const keepMyPlaylist = (relPath: string) => invoke<void>('crate_keep_my_playlist', { relPath })
