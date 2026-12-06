@@ -200,32 +200,31 @@ p {
 
 /* ---------- Top bar ---------- */
 
+/*
+ * Three parts in a row: the left buttons, the search box, the right buttons. The search
+ * box takes all the width the buttons leave (flex: 1, min-width: 0 so it can shrink
+ * rather than push anything out). No max width: a box that stops short leaves a gap
+ * that reads as a missing title, and the drop-down under it is easier to scan wide.
+ * Both button groups space their buttons alike.
+ */
 .topbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(240px, 620px) minmax(0, 1fr);
+  display: flex;
   align-items: center;
   gap: 16px;
   padding: 12px 20px;
 }
 
-.topbar-start,
-.topbar-end {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.topbar > .search {
+  flex: 1;
   min-width: 0;
 }
 
+.topbar-start,
 .topbar-end {
-  justify-content: flex-end;
-}
-
-.wordmark {
-  margin-left: 10px;
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
 }
 
 .icon-button {
@@ -921,12 +920,46 @@ p {
 
 /* ---------- Toast ---------- */
 
-.toast-region {
+/* Toasts float over the page above the player bar, stacked; they never move the page. */
+.toasts {
   position: fixed;
   left: 50%;
   bottom: 100px;
   transform: translateX(-50%);
   z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: min(640px, calc(100vw - 40px));
+  pointer-events: none;
+}
+
+.toast-region {
+  pointer-events: auto;
+}
+
+.toast-notice {
+  align-items: flex-start;
+  border-radius: 16px;
+  padding: 8px 8px 8px 16px;
+}
+
+.toast-body {
+  padding: 4px 0;
+  line-height: 1.4;
+}
+
+.toast-details summary {
+  cursor: default;
+  opacity: 0.8;
+}
+
+.toast-details .small {
+  display: block;
+  margin-top: 4px;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
 }
 
 .toast {

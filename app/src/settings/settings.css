@@ -34,6 +34,18 @@
   line-height: 1.45;
 }
 
+.settings-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.settings-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .settings-row {
   display: flex;
   align-items: center;

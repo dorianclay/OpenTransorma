@@ -117,6 +117,8 @@ beforeEach(() => {
         return { state: 'stopped', path: null, positionMs: 0, durationMs: null, volume: 1, outputDevice: null }
       case 'search_library':
         return { songs: [], moreSongs: false, artists: { items: [], more: false }, albums: { items: [], more: false }, suggestion: null }
+      case 'songs_by_id':
+        return songs.filter((s) => (args!.ids as string[]).includes(s.id))
       case 'lookup_settings':
         return { enabled: false, hasDiscogsToken: false }
       case 'lookup_status':
@@ -174,7 +176,7 @@ describe('App shell', () => {
     expect(column).toHaveClass('settings')
     // Straight inside the page container, which fills the space between the sidebars.
     expect(column.parentElement).toHaveClass('page')
-    expect(await within(column).findByRole('heading', { level: 2 })).toBeInTheDocument()
+    expect((await within(column).findAllByRole('heading', { level: 2 })).length).toBeGreaterThan(0)
   })
 
   it('goes back and forward with the buttons, Cmd+[ / Cmd+] and Alt+arrows', async () => {
@@ -234,23 +236,65 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: 'Playlists sidebar' })).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('follows the OS theme by default and lets the user pin light or dark', async () => {
+  it('keeps the top bar to history, search and Settings: no app name, no theme toggle', () => {
     render(<App />)
-    const button = screen.getByRole('button', { name: 'Theme: Match system' })
+    const bar = screen.getByRole('banner')
+    expect(bar).not.toHaveTextContent('OpenTransorma')
+    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Playlists sidebar',
+      'Back',
+      'Forward',
+      'Settings',
+    ])
+    // Search sits between the two button groups.
+    const [start, search, end] = Array.from(bar.children)
+    expect(start).toHaveClass('topbar-start')
+    expect(search).toHaveRole('search')
+    expect(end).toHaveClass('topbar-end')
+  })
+
+  it('sets Appearance in Settings: System by default (following the OS), or Light or Dark', async () => {
+    render(<App />)
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const appearance = await screen.findByRole('radiogroup', { name: 'Appearance' })
+    expect(within(appearance).getByRole('radio', { name: 'System' })).toBeChecked()
     expect(document.documentElement.dataset.theme).toBeUndefined()
 
-    await userEvent.click(button)
-    expect(button).toHaveAccessibleName('Theme: Light')
+    await userEvent.click(within(appearance).getByRole('radio', { name: 'Light' }))
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(setTheme).toHaveBeenLastCalledWith('light')
 
-    await userEvent.click(button)
+    await userEvent.click(within(appearance).getByRole('radio', { name: 'Dark' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(setTheme).toHaveBeenLastCalledWith('dark')
 
-    await userEvent.click(button)
+    // System hands the page (prefers-color-scheme) and the window back to the OS.
+    await userEvent.click(within(appearance).getByRole('radio', { name: 'System' }))
     expect(document.documentElement.dataset.theme).toBeUndefined()
     expect(setTheme).toHaveBeenLastCalledWith(null)
+  })
+
+  it('keeps a light or dark choice made with the old top-bar toggle', async () => {
+    localStorage.setItem('opentransorma.theme', JSON.stringify('dark'))
+    render(<App />)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('radio', { name: 'Dark' })).toBeChecked()
+  })
+
+  it('shows a skipped Song as a toast over the page, not a bar in it', async () => {
+    render(<App />)
+    await vi.waitFor(() => expect(listeners.get('queue-event')?.size).toBeGreaterThan(0))
+    emit('queue-event', {
+      type: 'skipped',
+      entry: 'e1',
+      song: 'a',
+      reason: { type: 'failed', message: 'unsupported audio: no suitable format reader found' },
+    })
+    const notice = await screen.findByRole('group', { name: 'Player notice' })
+    expect(notice).toHaveTextContent("Couldn't play “Charlie”: this file's format isn't supported")
+    expect(notice.closest('main')).toBeNull()
+    expect(notice.closest('.toasts')).not.toBeNull()
   })
 
   it('focuses search with / and shows the results page on Enter', async () => {
