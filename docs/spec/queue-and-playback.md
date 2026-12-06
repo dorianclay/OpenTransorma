@@ -19,7 +19,7 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the engine c
 ### In the right sidebar
 
 - **Two tabs** (#130): **Details** (the Song playing now) and the Queue, its tab labelled with the count: "Queue: 12 songs", "Queue: 1 song", or just "Queue" when it's empty (the panel then says "The queue is empty."). There is no separate count line. Only the chosen tab's panel is drawn; the Queue scrolls to the current Song each time its tab is opened. Left/Right, Home and End move between the tabs.
-- **Opening it:** the top bar's right-hand button (after Settings, a panel-right glyph mirroring the Playlists toggle) shows or hides the sidebar on whichever tab it was on. The player bar's **Queue** button (list lines with a small play triangle) opens it straight on the Queue tab, or closes it when it's already open on the Queue. Whether it's open (`opentransorma.sidebar.right`) and which tab is chosen (`opentransorma.sidebar.right.tab`, Details by default) are kept per device.
+- **Opening it:** the top bar's right-hand button (after Settings, a window with a right-hand sidebar, mirroring the Playlists toggle) shows or hides the sidebar on whichever tab it was on. The player bar's **Queue** button (Heroicons' queue list) opens it straight on the Queue tab, or closes it when it's already open on the Queue. Whether it's open (`opentransorma.sidebar.right`) and which tab is chosen (`opentransorma.sidebar.right.tab`, Details by default) are kept per device.
 - **Details:** the artwork embedded in the file (the front cover, else the first picture; never read from a Cloud-only file, since that would download it), the title, jump-links to its Artists, Album, Genres and Styles and to its folder, and its Tags under **Tag details**.
 - **Clicking** any entry, played or not, plays it. Each entry can be **removed**.
 - **Reordering:** drag an entry by its handle, or focus the handle and press Up/Down. Escape cancels a drag. The current Song stays current wherever it is moved.
@@ -33,7 +33,7 @@ Every Queue entry records its **origin**: `user` (Play next / Add to queue) or `
 
 - **Lower left:** the playing Song's artwork, 60 px square (the artwork embedded in its file, else its Album's cover, else the warm placeholder), with its title and Artist beside it. Clicking the artwork or the title **opens** the Song (#127, [Browse](browse.md#opening-a-song)); the artwork is left out of the keyboard order since the title does the same.
 - **Centre:** shuffle, previous, play/pause, next and repeat over the **seek bar**. The centre column takes half the bar's width (the sides a quarter each, so it stays centred) and the seek bar fills it up to 720 px, with the elapsed and total time either side (#158).
-- **Right:** the volume and the Queue button.
+- **Right:** the volume (its speaker crossed out at no volume) and the Queue button.
 - **Sliders** (seek and volume) have no knob: a plain track filled up to the value, which thickens on hover and keyboard focus and shows the focus ring. Pointer and keyboard work as on any slider, and screen readers hear the value in words ("1:05 of 3:20", "80%").
 
 ## Shuffle and repeat

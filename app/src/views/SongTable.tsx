@@ -20,6 +20,7 @@ import { ROWS, SONGS, carries, read, write } from '../playlists/dnd'
 import type { RowsPayload } from '../playlists/dnd'
 import { Link } from '../router'
 import { useScrollRestore } from '../scroll'
+import { Icon } from '../shell/Icon'
 
 export const ROW_HEIGHT = 40
 
@@ -260,7 +261,11 @@ export function SongTable({
                 {onSort ? (
                   <button type="button" className="sort-button" onClick={() => onSort(column)}>
                     {name}
-                    {active && <span aria-hidden="true">{sort.descending ? ' ↓' : ' ↑'}</span>}
+                    {active && (
+                      <span className="sort-arrow" aria-hidden="true">
+                        <Icon name={sort.descending ? 'sortDown' : 'sortUp'} size={11} />
+                      </span>
+                    )}
                   </button>
                 ) : (
                   name

@@ -267,7 +267,7 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
                 >
                   <span role="gridcell" className="ell folder-name" style={indent}>
                     <span className="twisty" aria-hidden="true">
-                      <Icon name="forward" size={14} />
+                      <Icon name="expand" size={14} />
                     </span>
                     <Icon name="folder" size={16} />
                     <span className="ell">{row.name}</span>{' '}

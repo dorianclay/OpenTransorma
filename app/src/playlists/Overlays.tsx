@@ -5,6 +5,7 @@ import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { closeDialog, dismissToast, useOverlays } from './store'
 import './playlists.css'
+import { Icon } from '../shell/Icon'
 
 /** How long a toast stays up. */
 export const TOAST_MS = 8000
@@ -40,7 +41,7 @@ export function PlaylistOverlays() {
             aria-label="Dismiss"
             onClick={() => dismissToast(toast.id)}
           >
-            ×
+            <Icon name="close" size={14} />
           </button>
         </div>
       )}

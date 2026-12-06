@@ -72,6 +72,7 @@
 }
 
 .crate-chevron {
+  display: inline-flex;
   width: 1em;
   color: var(--muted);
 }

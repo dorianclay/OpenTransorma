@@ -75,8 +75,9 @@
 }
 
 .pl-caret {
+  display: inline-flex;
+  flex: none;
   width: 10px;
-  font-size: 10px;
   color: var(--muted);
 }
 
@@ -139,6 +140,12 @@
   letter-spacing: inherit;
   text-transform: inherit;
   cursor: pointer;
+}
+
+.sort-arrow {
+  display: inline-flex;
+  margin-left: 4px;
+  vertical-align: -1px;
 }
 
 .sort-button:hover {

@@ -118,7 +118,7 @@ export function VolumeControl({ player }: { player: Player }) {
   const percent = Math.round(player.volume * 100)
   return (
     <label className="volume" title={`Volume ${percent}%`}>
-      <Icon name="volume" size={16} />
+      <Icon name={percent === 0 ? 'volumeMuted' : 'volume'} size={16} />
       <input
         type="range"
         className="range"

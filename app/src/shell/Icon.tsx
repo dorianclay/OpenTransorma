@@ -1,48 +1,95 @@
-// A handful of line icons, drawn inline so they take the current text colour.
-const PATHS = {
-  back: 'M15 5l-7 7 7 7',
-  forward: 'M9 5l7 7-7 7',
-  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
-  sidebarLeft: 'M4 5h16v14H4zM9 5v14',
-  sidebarRight: 'M4 5h16v14H4zM15 5v14',
-  play: 'M8 5.5v13l10.5-6.5z',
-  pause: 'M8 5v14M16 5v14',
-  previous: 'M6 5v14M18 6l-9 6 9 6z',
-  next: 'M18 5v14M6 6l9 6-9 6z',
-  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
-  shuffle: 'M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.5 4-3.5M13 9.5c1-2 2-2.5 4-2.5h3M17 4l3 3-3 3M17 14l3 3-3 3',
-  repeat: 'M4 11V9a2 2 0 0 1 2-2h13M16 4l3 3-3 3M20 13v2a2 2 0 0 1-2 2H5M8 20l-3-3 3-3',
-  repeatOne: 'M4 11V9a2 2 0 0 1 2-2h13M16 4l3 3-3 3M20 13v2a2 2 0 0 1-2 2H5M8 20l-3-3 3-3M11 10.5l1.5-1v5',
-  volume: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11',
-  close: 'M6 6l12 12M18 6L6 18',
-  // A cog: eight teeth (flat tips on a 9.6 circle, roots on 7.2) and a centre hole.
-  settings:
-    'M10.38 4.98L10.66 2.49A9.6 9.6 0 0 1 13.34 2.49L13.62 4.98A7.2 7.2 0 0 1 15.82 5.89L17.78 4.33A9.6 9.6 0 0 1 19.67 6.22L18.11 8.18A7.2 7.2 0 0 1 19.02 10.38L21.51 10.66A9.6 9.6 0 0 1 21.51 13.34L19.02 13.62A7.2 7.2 0 0 1 18.11 15.82L19.67 17.78A9.6 9.6 0 0 1 17.78 19.67L15.82 18.11A7.2 7.2 0 0 1 13.62 19.02L13.34 21.51A9.6 9.6 0 0 1 10.66 21.51L10.38 19.02A7.2 7.2 0 0 1 8.18 18.11L6.22 19.67A9.6 9.6 0 0 1 4.33 17.78L5.89 15.82A7.2 7.2 0 0 1 4.98 13.62L2.49 13.34A9.6 9.6 0 0 1 2.49 10.66L4.98 10.38A7.2 7.2 0 0 1 5.89 8.18L4.33 6.22A9.6 9.6 0 0 1 6.22 4.33L8.18 5.89A7.2 7.2 0 0 1 10.38 4.98zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
-  // The Queue: list lines, the lower two cut short beside a small play triangle.
-  queue: 'M4 6h16M4 12h9M4 18h9M16 12v6l4.5-3z',
-  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
-} as const
+// The app's icons (#159): Heroicons v2, solid, 24 px set (https://heroicons.com, MIT
+// licence, © Tailwind Labs). They fill with the current text colour. Where Heroicons
+// has no match, an icon is composed from Heroicons parts (see COMPOSED below).
+import ArrowDownIcon from '@heroicons/react/24/solid/ArrowDownIcon'
+import ArrowPathRoundedSquareIcon from '@heroicons/react/24/solid/ArrowPathRoundedSquareIcon'
+import ArrowUpIcon from '@heroicons/react/24/solid/ArrowUpIcon'
+import ArrowsRightLeftIcon from '@heroicons/react/24/solid/ArrowsRightLeftIcon'
+import BackwardIcon from '@heroicons/react/24/solid/BackwardIcon'
+import Bars2Icon from '@heroicons/react/24/solid/Bars2Icon'
+import ChevronDownIcon from '@heroicons/react/24/solid/ChevronDownIcon'
+import ChevronLeftIcon from '@heroicons/react/24/solid/ChevronLeftIcon'
+import ChevronRightIcon from '@heroicons/react/24/solid/ChevronRightIcon'
+import Cog6ToothIcon from '@heroicons/react/24/solid/Cog6ToothIcon'
+import FolderIcon from '@heroicons/react/24/solid/FolderIcon'
+import ForwardIcon from '@heroicons/react/24/solid/ForwardIcon'
+import MagnifyingGlassIcon from '@heroicons/react/24/solid/MagnifyingGlassIcon'
+import PauseIcon from '@heroicons/react/24/solid/PauseIcon'
+import PlayIcon from '@heroicons/react/24/solid/PlayIcon'
+import QueueListIcon from '@heroicons/react/24/solid/QueueListIcon'
+import SpeakerWaveIcon from '@heroicons/react/24/solid/SpeakerWaveIcon'
+import SpeakerXMarkIcon from '@heroicons/react/24/solid/SpeakerXMarkIcon'
+import WindowIcon from '@heroicons/react/24/solid/WindowIcon'
+import XMarkIcon from '@heroicons/react/24/solid/XMarkIcon'
+import type { ComponentType, ReactNode, SVGProps } from 'react'
 
-export type IconName = keyof typeof PATHS
+type Heroicon = ComponentType<SVGProps<SVGSVGElement>>
 
-const FILLED: ReadonlySet<IconName> = new Set(['play', 'previous', 'next'])
+/** Icons Heroicons has as they are. */
+const HEROICONS = {
+  back: ChevronLeftIcon,
+  forward: ChevronRightIcon,
+  expand: ChevronRightIcon,
+  collapse: ChevronDownIcon,
+  search: MagnifyingGlassIcon,
+  play: PlayIcon,
+  pause: PauseIcon,
+  previous: BackwardIcon,
+  next: ForwardIcon,
+  folder: FolderIcon,
+  shuffle: ArrowsRightLeftIcon,
+  repeat: ArrowPathRoundedSquareIcon,
+  volume: SpeakerWaveIcon,
+  volumeMuted: SpeakerXMarkIcon,
+  close: XMarkIcon,
+  settings: Cog6ToothIcon,
+  queue: QueueListIcon,
+  grip: Bars2Icon,
+  sortUp: ArrowUpIcon,
+  sortDown: ArrowDownIcon,
+} satisfies Record<string, Heroicon>
+
+/** A Heroicon drawn inside a 24×24 box, moved by an SVG transform. */
+const part = (Glyph: Heroicon, transform?: string) => (
+  <g transform={transform}>
+    <Glyph width={24} height={24} />
+  </g>
+)
+
+/**
+ * Icons Heroicons has no match for, composed from its parts:
+ * - sidebarLeft/Right: the Window icon turned on its side, its title strip becoming
+ *   the sidebar on that edge (its three dots stay at the top).
+ * - repeatOne: the repeat loop with a "1" in the middle, drawn at the set's 1.5 stroke.
+ */
+const COMPOSED = {
+  // (x, y) → (y, x): the strip along the top goes to the left edge.
+  sidebarLeft: part(WindowIcon, 'matrix(0 1 1 0 0 0)'),
+  // (x, y) → (24 − y, x): the strip goes to the right edge.
+  sidebarRight: part(WindowIcon, 'matrix(0 1 -1 0 24 0)'),
+  repeatOne: (
+    <>
+      {part(ArrowPathRoundedSquareIcon)}
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12.75 9.75a.75.75 0 0 0-1.28-.53l-1.5 1.5a.75.75 0 1 0 1.06 1.06l.22-.22v2.69a.75.75 0 0 0 1.5 0v-4.5Z"
+      />
+    </>
+  ),
+} satisfies Record<string, ReactNode>
+
+export type IconName = keyof typeof HEROICONS | keyof typeof COMPOSED
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
-  const filled = FILLED.has(name)
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill={filled ? 'currentColor' : 'none'}
-      stroke="currentColor"
-      strokeWidth={filled ? 1.5 : 1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d={PATHS[name]} />
-    </svg>
-  )
+  const common = { width: size, height: size, 'aria-hidden': true, focusable: false, 'data-icon': name } as const
+  if (name in COMPOSED) {
+    return (
+      <svg viewBox="0 0 24 24" fill="currentColor" {...common}>
+        {COMPOSED[name as keyof typeof COMPOSED]}
+      </svg>
+    )
+  }
+  const Glyph = HEROICONS[name as keyof typeof HEROICONS]
+  return <Glyph {...common} />
 }
