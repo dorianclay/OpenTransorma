@@ -21,8 +21,14 @@
 //!
 //! **Organizing** ([`organize`]): each file goes where the Library's own pattern (learned
 //! from its Songs, or the user's) puts it, unless the user typed its `destination`, or
-//! chose to put everything in one folder. Each staged file also has an optional
-//! `convert_to` (a target format, for converting, #135).
+//! chose to put everything in one folder.
+//!
+//! **Converting** (#135): a lossless file can be stored as FLAC, AAC or ALAC instead
+//! ([`crate::convert`]): as chosen for the file (`convert_to`), else, for uncompressed
+//! files (WAV, AIFF), as the page's default says ([`Conversion`]: FLAC unless the user
+//! picks another). The conversion runs at Import, into the new file in the Root Folder,
+//! whose name (organized, typed or not) takes the new format's extension; the original
+//! is only read.
 
 pub mod organize;
 mod run;
@@ -39,6 +45,7 @@ use uuid::Uuid;
 
 use crate::app_data::{AppData, AppDataError, now_ms, read_json, write_json_atomic};
 use crate::audio_key::{AUDIO_KEY_VERSION, AudioKey};
+use crate::convert::{self, Format};
 use crate::fold::fold;
 use crate::housekeeping::{self, GapFacts};
 use crate::library::songs::{self, SongRow};
@@ -73,6 +80,8 @@ pub enum ImportError {
     NotStaged,
     #[error("its original can no longer be found: {0}")]
     OriginalGone(String),
+    #[error("{0:?} isn't a way to store a file (keep, or a format this device converts to)")]
+    UnknownFormat(String),
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: io::Error },
     #[error(transparent)]
@@ -282,7 +291,9 @@ pub struct StagedFile {
     /// something chose a place for it (#134). `None`: the folder picked for the Import.
     #[serde(default)]
     pub destination: Option<String>,
-    /// The format to convert it to on Import (#135). `None`: copied as it is.
+    /// How to store it on Import (#135): [`KEEP`] (copied as it is) or a format to
+    /// convert it to (`flac`, `aac`, `alac`). `None`: the page's default for
+    /// uncompressed files ([`Conversion`]); other files are kept.
     #[serde(default)]
     pub convert_to: Option<String>,
     #[serde(default)]
@@ -293,9 +304,62 @@ pub struct StagedFile {
 struct Manifest {
     #[serde(default)]
     files: Vec<StagedFile>,
+    #[serde(default)]
+    conversion: Conversion,
     /// Kept as-is, so an older app never drops a newer app's data.
     #[serde(flatten)]
     other: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `convert_to` for a file copied as it is.
+pub const KEEP: &str = "keep";
+
+/// The Import page's conversion settings, kept with the staged files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversion {
+    /// How uncompressed files (WAV, AIFF) are stored unless chosen per file: [`KEEP`]
+    /// or a format. FLAC, the suggestion, unless the user picks another.
+    #[serde(default = "Conversion::suggested")]
+    pub uncompressed: String,
+    /// AAC's bit rate, in kbps.
+    #[serde(default = "Conversion::default_kbps")]
+    pub aac_kbps: u32,
+}
+
+impl Conversion {
+    fn suggested() -> String {
+        Format::Flac.id().to_owned()
+    }
+
+    fn default_kbps() -> u32 {
+        convert::AAC_DEFAULT_KBPS
+    }
+
+    /// The converter's settings.
+    pub fn settings(&self) -> convert::Settings {
+        convert::Settings {
+            aac_kbps: self.aac_kbps,
+        }
+    }
+}
+
+impl Default for Conversion {
+    fn default() -> Self {
+        Self {
+            uncompressed: Self::suggested(),
+            aac_kbps: Self::default_kbps(),
+        }
+    }
+}
+
+/// Checks a way to store a file: [`KEEP`] or a format this device converts to.
+fn check_store_as(choice: &str) -> Result<(), ImportError> {
+    match Format::parse(choice) {
+        _ if choice == KEEP => Ok(()),
+        Some(format) if format.is_available() => Ok(()),
+        _ => Err(ImportError::UnknownFormat(choice.to_owned())),
+    }
 }
 
 const MANIFEST: &str = "staged.json";
@@ -720,7 +784,8 @@ impl Staging {
             None if learned.clear => (learned.pattern.clone(), organize::PatternSource::Learned),
             None => (learned.pattern.clone(), organize::PatternSource::Fallback),
         };
-        let facts: Vec<organize::FileFacts> = self.manifest.files.iter().map(facts_of).collect();
+        let facts: Vec<organize::FileFacts> =
+            self.manifest.files.iter().map(|f| self.facts(f)).collect();
         Ok(organize::Organizer::new(
             library, pattern, source, learned, &facts,
         )?)
@@ -772,10 +837,14 @@ impl Staging {
         let mut claimed = HashSet::new();
         let mut out = Vec::with_capacity(self.manifest.files.len());
         for file in &self.manifest.files {
-            let wanted = match &file.destination {
+            let mut wanted = match &file.destination {
                 Some(d) => d.clone(),
-                None => organizer.destination(&facts_of(file)),
+                None => organizer.destination(&self.facts(file)),
             };
+            // As Import names it: a converted file takes its format's extension.
+            if let Ok(Some(format)) = self.store_as(file) {
+                wanted = run::with_extension(&wanted, format.extension());
+            }
             let (folder, name) = wanted.rsplit_once('/').unwrap_or(("", &wanted));
             let mut chosen = wanted.clone();
             for n in 1..10_000 {
@@ -796,10 +865,76 @@ impl Staging {
         Ok(out)
     }
 
-    /// Sets the format a file is converted to on Import (#135); `None` copies it as it is.
-    pub fn set_convert_to(&mut self, id: Uuid, format: Option<String>) -> Result<(), ImportError> {
-        self.file_mut(id)?.convert_to = format;
+    /// Sets how these files are stored on Import (#135): [`KEEP`], a format to convert
+    /// them to, or with `None` the page's default.
+    pub fn set_convert_to(
+        &mut self,
+        ids: &[Uuid],
+        choice: Option<String>,
+    ) -> Result<(), ImportError> {
+        if let Some(choice) = &choice {
+            check_store_as(choice)?;
+        }
+        for file in &mut self.manifest.files {
+            if ids.contains(&file.id) {
+                file.convert_to.clone_from(&choice);
+            }
+        }
         self.save()
+    }
+
+    /// The page's conversion settings.
+    pub fn conversion(&self) -> &Conversion {
+        &self.manifest.conversion
+    }
+
+    /// Sets the page's conversion settings.
+    pub fn set_conversion(&mut self, conversion: Conversion) -> Result<(), ImportError> {
+        check_store_as(&conversion.uncompressed)?;
+        self.manifest.conversion = conversion;
+        self.save()
+    }
+
+    /// What the pattern needs to know about `file`, with the extension it will have once
+    /// imported (its format's, if it is converted).
+    pub(crate) fn facts(&self, file: &StagedFile) -> organize::FileFacts {
+        let mut facts = facts_of(file);
+        if let Ok(Some(format)) = self.store_as(file) {
+            format.extension().clone_into(&mut facts.extension);
+        }
+        facts
+    }
+
+    /// What `file` is converted to on Import (`None`: copied as it is), or why it can't
+    /// be. The page's default applies only to uncompressed files, and only where this
+    /// device offers its format; a choice made for the file itself must be possible.
+    pub fn store_as(&self, file: &StagedFile) -> Result<Option<Format>, String> {
+        let codec = file.read.codec.as_deref();
+        let (choice, chosen) = match file.convert_to.as_deref() {
+            Some(choice) => (choice, true),
+            None if convert::is_uncompressed(codec) => {
+                (self.manifest.conversion.uncompressed.as_str(), false)
+            }
+            None => return Ok(None),
+        };
+        if choice == KEEP {
+            return Ok(None);
+        }
+        match Format::parse(choice) {
+            Some(f) if convert::targets_for(codec).contains(&f) => Ok(Some(f)),
+            // Already in that format.
+            Some(f) if Some(f.name()) == codec => Ok(None),
+            _ if !chosen => Ok(None),
+            Some(f) if !f.is_available() => Err(format!(
+                "Converting to {} isn't available on this device.",
+                f.name()
+            )),
+            Some(f) => Err(format!(
+                "It can't be converted to {}: only lossless files (WAV, AIFF, FLAC, ALAC) are.",
+                f.name()
+            )),
+            None => Err(format!("{choice:?} isn't a format it can be converted to.")),
+        }
     }
 
     // ---- What the Import page shows ---------------------------------------------------
@@ -822,6 +957,12 @@ impl Staging {
             read_only: library.is_read_only(),
             root_folder: library.root_folder().to_owned(),
             pattern: organizer.view().clone(),
+            conversion: self.manifest.conversion.clone(),
+            formats: convert::available()
+                .into_iter()
+                .map(|f| f.id().to_owned())
+                .collect(),
+            aac_bit_rates: convert::aac_bit_rates().to_vec(),
         })
     }
 
@@ -877,6 +1018,17 @@ impl Staging {
             planned: String::new(),
             renamed: false,
             convert_to: file.convert_to.clone(),
+            store_as: self
+                .store_as(file)
+                .ok()
+                .flatten()
+                .map_or(KEEP, Format::id)
+                .to_owned(),
+            convert_options: convert::targets_for(read.codec.as_deref())
+                .into_iter()
+                .map(|f| f.id().to_owned())
+                .collect(),
+            uncompressed: convert::is_uncompressed(read.codec.as_deref()),
             suggestions: file.suggestions.clone(),
         })
     }
@@ -1211,6 +1363,12 @@ pub struct ImportView {
     pub root_folder: PathBuf,
     /// The pattern files are organized with.
     pub pattern: organize::PatternView,
+    /// The page's conversion settings.
+    pub conversion: Conversion,
+    /// The formats this device converts to (`flac`, `aac`, `alac`).
+    pub formats: Vec<String>,
+    /// The AAC bit rates offered on this device, in kbps (none where AAC isn't).
+    pub aac_bit_rates: Vec<u32>,
 }
 
 /// One staged file on the Import page.
@@ -1244,10 +1402,17 @@ pub struct StagedView {
     /// The destination the user typed for it, if any.
     pub destination: Option<String>,
     /// Where it goes when organized (root-relative): `destination`, else the pattern's,
-    /// with " (2)"… added if that name is taken.
+    /// with " (2)"… added if that name is taken, and the converted format's extension.
     pub planned: String,
     /// A number was added to `planned` because the name is taken.
     pub renamed: bool,
+    /// How it was chosen to be stored ([`KEEP`] or a format); `None`: the default.
     pub convert_to: Option<String>,
+    /// How it will be stored: [`KEEP`] or the format it will be converted to.
+    pub store_as: String,
+    /// The formats it can be converted to here (none unless it is lossless).
+    pub convert_options: Vec<String>,
+    /// Uncompressed audio (WAV, AIFF), for which FLAC is suggested.
+    pub uncompressed: bool,
     pub suggestions: Vec<StagedSuggestion>,
 }

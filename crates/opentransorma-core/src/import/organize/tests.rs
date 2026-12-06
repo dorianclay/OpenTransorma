@@ -678,6 +678,89 @@ fn the_library_s_songs_teach_the_pattern_and_staged_files_follow_it() {
 }
 
 #[test]
+fn a_converted_file_is_previewed_and_imported_under_its_new_extension() {
+    let l = lib();
+    insert(&l.library, &samples(&library_songs(), itunes));
+    let mut staging = Staging::open(&l.app, l.library.id()).unwrap();
+    let id = staging
+        .add_paths(
+            &[tone("tone.wav", &l.outside, "w.wav")],
+            l.library.root_folder(),
+        )
+        .unwrap()
+        .added[0];
+    edit(
+        &l,
+        &mut staging,
+        id,
+        &[
+            ("TITLE", "Song"),
+            ("ALBUMARTIST", "Alpha"),
+            ("ALBUM", "Later"),
+            ("TRACKNUMBER", "4"),
+        ],
+    );
+    // A WAV is stored as FLAC by default: the preview has the FLAC's name.
+    let view = staging.view(&l.library).unwrap();
+    assert_eq!(view.files[0].store_as, "flac");
+    assert_eq!(view.files[0].planned, "Alpha/Later/04 Song.flac");
+
+    // Only a file with the converted name is in the way, and " (2)" goes before it.
+    let folder = l.library.root_folder().join("Alpha/Later");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("04 Song.wav"), b"not in the way").unwrap();
+    assert_eq!(
+        staging.view(&l.library).unwrap().files[0].planned,
+        "Alpha/Later/04 Song.flac"
+    );
+    std::fs::write(folder.join("04 Song.flac"), b"in the way").unwrap();
+    let view = staging.view(&l.library).unwrap();
+    assert_eq!(view.files[0].planned, "Alpha/Later/04 Song (2).flac");
+    assert!(view.files[0].renamed);
+
+    // Import puts it where the preview said, organized or in one folder.
+    let plan = plan_organized_import(&l.library, &staging).unwrap();
+    assert_eq!(plan.jobs[0].rel_path(), "Alpha/Later/04 Song.flac");
+    let plan = crate::import::plan_import(&l.library, &staging, None).unwrap();
+    assert_eq!(plan.jobs[0].rel_path(), "w.flac");
+
+    // Kept as WAV: the preview and Import keep the extension.
+    staging
+        .set_convert_to(&[id], Some(crate::import::KEEP.into()))
+        .unwrap();
+    let view = staging.view(&l.library).unwrap();
+    assert_eq!(view.files[0].planned, "Alpha/Later/04 Song (2).wav");
+    let plan = plan_organized_import(&l.library, &staging).unwrap();
+    assert_eq!(plan.jobs[0].rel_path(), "Alpha/Later/04 Song.wav");
+
+    // A typed destination takes the new extension too.
+    staging.set_convert_to(&[id], None).unwrap();
+    staging
+        .set_destination(id, Some("Mine/My Song.wav".into()))
+        .unwrap();
+    assert_eq!(
+        staging.view(&l.library).unwrap().files[0].planned,
+        "Mine/My Song.flac"
+    );
+    let plan = plan_organized_import(&l.library, &staging).unwrap();
+    assert_eq!(plan.jobs[0].rel_path(), "Mine/My Song.flac");
+    let device = Uuid::now_v7();
+    let job = &plan.jobs[0];
+    let result = record_import(
+        &l.library,
+        device,
+        job,
+        job.copy(&|_: &std::path::Path| Ok(())),
+    )
+    .unwrap();
+    let ImportResult::Imported(done) = result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(done.rel_path, "Mine/My Song.flac");
+    assert!(l.library.root_folder().join(&done.rel_path).is_file());
+}
+
+#[test]
 fn the_user_s_own_pattern_is_kept_per_library() {
     let l = lib();
     insert(&l.library, &samples(&library_songs(), picard));

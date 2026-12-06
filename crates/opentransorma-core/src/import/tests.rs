@@ -546,7 +546,7 @@ fn the_import_folder_must_be_a_visible_folder_of_the_root_folder() {
 }
 
 #[test]
-fn a_destination_and_a_format_are_kept_per_file_for_later_work() {
+fn a_destination_is_kept_per_file_and_takes_the_converted_extension() {
     let f = fixture();
     let mut staging = f.staging();
     let id = staging
@@ -556,20 +556,152 @@ fn a_destination_and_a_format_are_kept_per_file_for_later_work() {
     staging
         .set_destination(id, Some("Artist/Album/01 T.wav".into()))
         .unwrap();
+    staging.set_convert_to(&[id], Some(KEEP.into())).unwrap();
     let plan = plan_import(&f.library, &staging, None).unwrap();
     assert_eq!(plan.jobs[0].rel_path(), "Artist/Album/01 T.wav");
-    staging.set_convert_to(id, Some("flac".into())).unwrap();
+    staging.set_convert_to(&[id], Some("flac".into())).unwrap();
     let plan = plan_import(&f.library, &staging, None).unwrap();
-    let ImportResult::Failed { reason, .. } = record_import(
-        &f.library,
-        f.device,
-        &plan.jobs[0],
-        plan.jobs[0].copy(&no_trash),
-    )
-    .unwrap() else {
-        panic!("converting isn't built yet");
-    };
-    assert!(reason.contains("Converting"));
+    assert_eq!(plan.jobs[0].rel_path(), "Artist/Album/01 T.flac");
+    assert_eq!(plan.jobs[0].converts_to(), Some("FLAC"));
+}
+
+#[test]
+fn uncompressed_files_are_stored_as_flac_by_default_with_their_tags() {
+    let f = fixture();
+    let original = tone("tone.wav", &f.outside, "t.wav");
+    let before = std::fs::read(&original).unwrap();
+    let mut staging = f.staging();
+    let ids = staging
+        .add_paths(
+            &[original.clone(), tone("tone.mp3", &f.outside, "m.mp3")],
+            &f.music,
+        )
+        .unwrap()
+        .added;
+    // An edit, so the Tags to carry over are in the staged copy.
+    assert_eq!(
+        f.edit(&mut staging, &ids[..1], vec![set("TITLE", "Converted")]),
+        SongResult::Saved
+    );
+
+    let view = staging.view(&f.library).unwrap();
+    assert_eq!(view.conversion, Conversion::default());
+    assert!(view.formats.contains(&"flac".to_owned()));
+    let wav = view.files.iter().find(|v| v.id == ids[0]).unwrap();
+    assert!(wav.uncompressed);
+    assert_eq!(wav.store_as, "flac");
+    assert_eq!(wav.convert_to, None);
+    assert!(wav.convert_options.contains(&"flac".to_owned()));
+    let mp3 = view.files.iter().find(|v| v.id == ids[1]).unwrap();
+    assert_eq!(mp3.store_as, KEEP);
+    assert!(
+        mp3.convert_options.is_empty(),
+        "lossy files aren't converted"
+    );
+
+    let report = run_import(&f.library, f.device, &mut staging, None, &no_trash).unwrap();
+    assert_eq!(report.imported.len(), 2, "{report:?}");
+    let imported = report.imported.iter().find(|i| i.file == ids[0]).unwrap();
+    assert_eq!(imported.rel_path, "t.flac");
+    assert_eq!(imported.converted.as_deref(), Some("FLAC"));
+    assert_eq!(imported.original.as_deref(), Some(original.as_path()));
+    assert_eq!(
+        report
+            .imported
+            .iter()
+            .find(|i| i.file == ids[1])
+            .unwrap()
+            .rel_path,
+        "m.mp3"
+    );
+    let (_, title, status) = f.song("t.flac").unwrap();
+    assert_eq!(
+        (title.as_deref(), status.as_str()),
+        (Some("Converted"), "present")
+    );
+    let tags = crate::tags::read_file(&f.music.join("t.flac")).unwrap();
+    assert_eq!(tags.properties.codec.as_deref(), Some("FLAC"));
+    assert_eq!(
+        std::fs::read(&original).unwrap(),
+        before,
+        "the original is untouched"
+    );
+}
+
+#[test]
+fn the_default_and_each_files_choice_decide_how_it_is_stored() {
+    let f = fixture();
+    let mut staging = f.staging();
+    let ids = staging
+        .add_paths(
+            &[
+                tone("tone.wav", &f.outside, "a.wav"),
+                tone("tone.aiff", &f.outside, "b.aiff"),
+                tone("tone.mp3", &f.outside, "c.mp3"),
+            ],
+            &f.music,
+        )
+        .unwrap()
+        .added;
+    staging
+        .set_conversion(Conversion {
+            uncompressed: KEEP.into(),
+            aac_kbps: 192,
+        })
+        .unwrap();
+    staging
+        .set_convert_to(&ids[1..2], Some("flac".into()))
+        .unwrap();
+    staging
+        .set_convert_to(&ids[2..], Some("flac".into()))
+        .unwrap();
+    assert!(matches!(
+        staging.set_convert_to(&ids[..1], Some("ogg".into())),
+        Err(ImportError::UnknownFormat(_))
+    ));
+
+    let plan = plan_import(&f.library, &staging, None).unwrap();
+    let paths: Vec<&str> = plan.jobs.iter().map(ImportJob::rel_path).collect();
+    assert_eq!(paths, ["a.wav", "b.flac"]);
+    assert_eq!(plan.skipped.len(), 1);
+    assert!(
+        plan.skipped[0].reason.contains("lossless"),
+        "{:?}",
+        plan.skipped
+    );
+
+    // Staging keeps the choices.
+    let staging = f.staging();
+    assert_eq!(staging.conversion().aac_kbps, 192);
+    assert_eq!(staging.files()[1].convert_to.as_deref(), Some("flac"));
+}
+
+#[test]
+fn a_cancelled_conversion_leaves_the_file_staged_and_nothing_behind() {
+    let f = fixture();
+    let mut staging = f.staging();
+    let id = staging
+        .add_paths(&[tone("tone.wav", &f.outside, "t.wav")], &f.music)
+        .unwrap()
+        .added[0];
+    let plan = plan_import(&f.library, &staging, None).unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+    let copied = plan.jobs[0].copy_with(
+        &no_trash,
+        crate::convert::Control {
+            cancel: Some(&cancel),
+            progress: None,
+        },
+    );
+    let mut report = ImportReport::default();
+    report.add(record_import(&f.library, f.device, &plan.jobs[0], copied).unwrap());
+    assert!(report.cancelled);
+    assert_eq!(report.skipped.len(), 1);
+    assert!(report.imported.is_empty());
+    assert_eq!(staging.files()[0].id, id);
+    let left: Vec<_> = std::fs::read_dir(&f.music).unwrap().collect();
+    assert!(left.is_empty(), "nothing is left in the Root Folder");
+    assert_eq!(f.song_count(), 0);
 }
 
 #[test]

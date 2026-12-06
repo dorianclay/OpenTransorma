@@ -45,11 +45,19 @@ export type StagedFile = {
   duplicate: Duplicate
   /** The destination the user typed for it, if any (root-relative). */
   destination: string | null
-  /** Where it goes when organized (root-relative), " (2)" added if the name is taken. */
+  /** Where it goes when organized (root-relative), " (2)" added if the name is taken,
+   * with the extension of the format it is converted to. */
   planned: string
   /** A number was added to `planned` because the name is taken. */
   renamed: boolean
-  convertTo: string | null
+  /** How it was chosen to be stored: 'keep' or a format; null for the page's default. */
+  convertTo: StoreAs | null
+  /** How it will be stored: 'keep' or the format it will be converted to. */
+  storeAs: StoreAs
+  /** The formats it can be converted to on this device (none unless it is lossless). */
+  convertOptions: ConvertFormat[]
+  /** Uncompressed audio (WAV, AIFF): FLAC is suggested. */
+  uncompressed: boolean
   suggestions: StagedSuggestion[]
 }
 
@@ -67,7 +75,28 @@ export type PatternView = {
   learnedTemplate: string
 }
 
-export type ImportView = { files: StagedFile[]; readOnly: boolean; rootFolder: string; pattern: PatternView }
+/** A format files can be converted to on Import. */
+export type ConvertFormat = 'flac' | 'aac' | 'alac'
+export type StoreAs = 'keep' | ConvertFormat
+
+/** The page's conversion settings. */
+export type Conversion = {
+  /** How uncompressed files are stored unless chosen per file. */
+  uncompressed: StoreAs
+  aacKbps: number
+}
+
+export type ImportView = {
+  files: StagedFile[]
+  readOnly: boolean
+  rootFolder: string
+  pattern: PatternView
+  conversion: Conversion
+  /** The formats this device converts to. */
+  formats: ConvertFormat[]
+  /** The AAC bit rates offered on this device, in kbps (none where AAC isn't). */
+  aacBitRates: number[]
+}
 
 export type AddReport = {
   added: string[]
@@ -84,18 +113,32 @@ export type Imported = {
   song: string
   replaced: boolean
   note: string | null
+  /** The format it was converted to ('FLAC', 'AAC', 'ALAC'), if it was. */
+  converted: string | null
   original: string | null
 }
 
 export type Skipped = { file: string; name: string; reason: string }
 
-export type ImportReport = { imported: Imported[]; skipped: Skipped[]; failed: Skipped[] }
+export type ImportReport = {
+  imported: Imported[]
+  skipped: Skipped[]
+  failed: Skipped[]
+  /** The user cancelled it; the files not done stay staged. */
+  cancelled: boolean
+}
 
 export type Trashed = { moved: number; failed: { path: string; reason: string }[] }
 
 export type LookedUp = { suggestions: number; tooLittle: number }
 
-export type ImportProgress = { done: number; total: number }
+export type ImportProgress = {
+  done: number
+  total: number
+  /** The file being converted, and how far (0 to 1). */
+  converting: string | null
+  fraction: number | null
+}
 
 export const view = () => invoke<ImportView>('import_view')
 export const count = () => invoke<number>('import_count')
@@ -114,6 +157,9 @@ export const setDestination = (file: string, destination: string | null) =>
 /** The library's own pattern, or null to go back to the learned one. */
 export const setPattern = (template: string | null, compilations: string | null) =>
   invoke<void>('import_set_pattern', { template, compilations })
+export const setConvertTo = (files: string[], choice: StoreAs | null) =>
+  invoke<void>('import_set_convert_to', { files, choice })
+export const setConversion = (conversion: Conversion) => invoke<void>('import_set_conversion', { conversion })
 export const editorView = (files: string[]) => invoke<EditorView>('import_editor_view', { files })
 export const save = (request: EditRequest, cover: CoverArg | null) =>
   invoke<SaveSummary>('import_save', {
@@ -128,6 +174,8 @@ export const suggestionCover = (sha: string) => invoke<ArrayBuffer>('import_sugg
 /** `organize`: where the pattern puts each file; else into `folder` (absolute, inside the
  * Root Folder; null for the Root Folder itself). */
 export const run = (folder: string | null, organize: boolean) => invoke<ImportReport>('import_run', { folder, organize })
+/** Stops the running Import after the file being copied, or partway through a conversion. */
+export const cancel = () => invoke<void>('import_cancel')
 export const trashOriginals = () => invoke<Trashed>('import_trash_originals')
 
 /** Calls `handler` on `import-changed` (or `import-progress`) until the returned function is called. */
