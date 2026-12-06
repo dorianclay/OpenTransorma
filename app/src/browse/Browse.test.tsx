@@ -322,6 +322,40 @@ describe('Album page', () => {
     expect(invoke).toHaveBeenCalledWith('song_view', { id: 'a1' })
   })
 
+  it('opens from the player bar with the playing Song highlighted; a Song on no Album opens its page', async () => {
+    let current = ACE.songs[1]
+    const answer = invoke.getMockImplementation()!
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'queue_state') {
+        const entries = [{ id: 'e1', song: current.id, artist: 'Alpha', origin: { type: 'user' } }]
+        return { ...EMPTY_QUEUE, entries, currentIndex: 0, status: 'paused', current }
+      }
+      if (cmd === 'song_details') {
+        const album = current.id === 'a2' ? { title: 'Ace', albumArtist: 'Alpha' } : null
+        return { song: current, artists: ['Alpha'], album, genres: [], styles: [], tags: [] }
+      }
+      return answer(cmd, args)
+    })
+    render(<App />)
+    const bar = screen.getByRole('contentinfo', { name: 'Player' })
+    await userEvent.click(await within(bar).findByRole('button', { name: 'Second' }))
+
+    // The cell, not the heading: while the Album loads its header is drawn already, then replaced.
+    await screen.findByRole('cell', { name: 'First' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Ace' })).toBeInTheDocument()
+    const second = (await screen.findByRole('cell', { name: 'Second' })).closest('[role="row"]')!
+    await waitFor(() => expect(second).toHaveAttribute('aria-selected', 'true'))
+    expect(screen.getByRole('cell', { name: 'First' }).closest('[role="row"]')).not.toHaveAttribute('aria-selected')
+    // Opening is not playing.
+    expect(playCalls()).toEqual([])
+
+    current = { ...ACE.songs[0], id: 'a1', title: 'First' }
+    emit('queue-event', { type: 'changed' })
+    await userEvent.click(await within(bar).findByRole('button', { name: 'First' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'First' })).toBeInTheDocument()
+    expect(invoke).toHaveBeenCalledWith('song_view', { id: 'a1' })
+  })
+
   it('follows its Songs to the new Album after an edit renames it', async () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))

@@ -105,7 +105,18 @@ export function ArtistPage({ name, player }: { name: string; player: Player }) {
 
 // ---- Album ----
 
-export function AlbumPage({ artist, title, player }: { artist: string; title: string; player: Player }) {
+/** `song`: a Song to highlight and scroll into view (opened from search or the player bar). */
+export function AlbumPage({
+  artist,
+  title,
+  song,
+  player,
+}: {
+  artist: string
+  title: string
+  song?: string
+  player: Player
+}) {
   const load = useCallback(() => browse.albumView(artist, title), [artist, title])
   const { data: album, loading, error } = useLoad(load)
   const { navigate } = useRouter()
@@ -172,6 +183,7 @@ export function AlbumPage({ artist, title, player }: { artist: string; title: st
         count={songs.length}
         rowAt={(i) => songs[i]}
         player={player}
+        reveal={song}
         onPlay={(i) => playFrom(source, album.title, i, false)}
       />
     </section>

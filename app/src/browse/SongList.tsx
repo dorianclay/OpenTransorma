@@ -104,6 +104,7 @@ export function SongList({
   player,
   onPlay,
   maxRows,
+  reveal,
 }: {
   label: string
   count: number
@@ -113,6 +114,8 @@ export function SongList({
   onPlay: (index: number) => void
   /** Sized to its rows, up to this many, instead of filling the page. */
   maxRows?: number
+  /** A Song to highlight and scroll into view (an Album opened from search or the player bar). */
+  reveal?: string
 }) {
   const [menu, setMenu] = useState<RowMenuAt | null>(null)
   const table = (
@@ -122,6 +125,7 @@ export function SongList({
       need={need}
       label={label}
       currentId={player.nowPlaying?.id ?? null}
+      reveal={reveal}
       onPlay={(index) => onPlay(index)}
       onRowMenu={(indexes, at) => setMenu({ songs: indexes.flatMap((i) => rowAt(i)?.id ?? []), at })}
     />

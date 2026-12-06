@@ -411,6 +411,27 @@ p {
   min-width: 0;
 }
 
+/* The playing Song's artwork and title open it. */
+.player-open {
+  padding: 0;
+  border: 0;
+}
+
+.player-title {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.player-title:hover {
+  color: var(--accent);
+}
+
 .player-center {
   display: flex;
   flex-direction: column;

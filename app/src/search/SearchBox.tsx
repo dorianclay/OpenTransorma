@@ -1,6 +1,7 @@
 // The search box in the top bar. As the user types, a drop-down lists the best
-// Artists, Albums and Songs; Enter (with nothing picked) opens the full results
-// page. When nothing matches, it offers "Did you mean …?". `/` (or Cmd/Ctrl+F)
+// Artists, Albums and Songs; choosing one opens it (a Song opens its Album with it
+// highlighted, or its Song page). A Song plays from its Play button or Shift+Enter.
+// Enter (with nothing picked) opens the full results page. When nothing matches, it offers "Did you mean …?". `/` (or Cmd/Ctrl+F)
 // focuses it from anywhere.
 //
 // It is a searchbox with a listbox of options (aria-activedescendant): focus
@@ -11,6 +12,7 @@ import type { SongRow } from '../api'
 import { isEditable } from '../keys'
 import { songName } from '../player'
 import { useRouter } from '../routes'
+import { useOpenSong } from '../browse/openSong'
 import { Icon } from '../shell/Icon'
 import type { AlbumMatch, ArtistMatch, Limits, SearchView } from './api'
 import { playSearch } from './api'
@@ -40,6 +42,7 @@ function optionsOf(view: SearchView): Option[] {
 
 export function SearchBox() {
   const { navigate } = useRouter()
+  const openSong = useOpenSong()
   const [query, setQuery] = useState('')
   const [focused, setFocused] = useState(false)
   // Closed with Escape or by choosing something, until the query changes.
@@ -101,16 +104,20 @@ export function SearchBox() {
       case 'suggestion':
         changeQuery(option.text)
         return
-      case 'song': {
-        // Play the drop-down's Songs from this one, as a Queue started from the search.
-        const songs = found.view?.songs.map((s) => s.id) ?? []
-        try {
-          await playSearch(songs, option.index, found.query)
-          setDismissed(true)
-        } catch (e) {
-          setError(`Couldn't play ${songName(option.song)}: ${e}`)
-        }
-      }
+      case 'song':
+        setDismissed(true)
+        await openSong(option.song.id)
+    }
+  }
+
+  /** Plays the drop-down's Songs from this one, as a Queue started from the search. */
+  async function play(option: Extract<Option, { kind: 'song' }>) {
+    const songs = found.view?.songs.map((s) => s.id) ?? []
+    try {
+      await playSearch(songs, option.index, found.query)
+      setDismissed(true)
+    } catch (e) {
+      setError(`Couldn't play ${songName(option.song)}: ${e}`)
     }
   }
 
@@ -121,6 +128,15 @@ export function SearchBox() {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    // Shift+Enter on a Song plays it instead of opening it.
+    if (e.key === 'Enter' && e.shiftKey && open && current >= 0) {
+      const option = options[current]
+      if (option.kind === 'song') {
+        e.preventDefault()
+        void play(option)
+        return
+      }
+    }
     if (e.key === 'Escape') {
       if (open) {
         e.preventDefault()
@@ -191,6 +207,10 @@ export function SearchBox() {
               active={current}
               optionId={optionId}
               onChoose={(i) => void choose(options[i])}
+              onPlay={(i) => {
+                const option = options[i]
+                if (option.kind === 'song') void play(option)
+              }}
               onHover={setActive}
             />
           )}
@@ -212,6 +232,7 @@ function Dropdown({
   active,
   optionId,
   onChoose,
+  onPlay,
   onHover,
 }: {
   query: string
@@ -219,6 +240,7 @@ function Dropdown({
   active: number
   optionId: (i: number) => string
   onChoose: (i: number) => void
+  onPlay: (i: number) => void
   onHover: (i: number) => void
 }) {
   const item = (i: number, children: ReactNode, extra?: { status?: string }) => (
@@ -252,7 +274,7 @@ function Dropdown({
             <div id={headingId} className="search-group-label" role="presentation">
               {label}
             </div>
-            {group.map(({ option, i }) => optionContent(option, i, item))}
+            {group.map(({ option, i }) => optionContent(option, i, item, onPlay))}
           </div>
         )
       })}
@@ -277,6 +299,7 @@ function optionContent(
   option: Option,
   i: number,
   item: (i: number, children: ReactNode, extra?: { status?: string }) => ReactNode,
+  onPlay: (i: number) => void,
 ): ReactNode {
   switch (option.kind) {
     case 'artist':
@@ -302,6 +325,20 @@ function optionContent(
             {status && <span className="muted"> ({status})</span>}
           </span>
           {song.artist && <span className="ell muted small">{song.artist}</span>}
+          {/* Not a tab stop: focus stays in the box, where Shift+Enter plays. */}
+          <button
+            type="button"
+            tabIndex={-1}
+            className="search-play"
+            aria-label={`Play ${songName(song)}`}
+            title="Play (Shift+Enter)"
+            onClick={(e) => {
+              e.stopPropagation()
+              onPlay(i)
+            }}
+          >
+            <Icon name="play" size={12} />
+          </button>
         </>,
         { status: song.status },
       )
