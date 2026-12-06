@@ -6,6 +6,17 @@ import { useState } from 'react'
 import * as api from './api'
 import type { PatternView, StagedFile } from './api'
 
+/** `path` as Import names it: a file that is converted takes its format's extension
+ * (`planned` already has it). */
+function storedPath(path: string, file: StagedFile): string {
+  if (file.storeAs === 'keep') return path
+  const ext = file.storeAs === 'flac' ? 'flac' : 'm4a'
+  const slash = path.lastIndexOf('/')
+  const dot = path.lastIndexOf('.')
+  const stem = dot > slash + 1 ? path.slice(0, dot) : path
+  return `${stem}.${ext}`
+}
+
 const FIELDS = '{album artist} {artist} {album} {title} {year} {track} {track:2} {disc} {genre}'
 
 /** Where the pattern came from, in words. */
@@ -151,7 +162,10 @@ export function Destination({
   onChange: () => void
   onError: (e: string) => void
 }) {
-  const shown = file.destination ?? (organize ? file.planned : folder ? `${folder}/${file.name}` : file.name)
+  const shown =
+    organize && file.destination === null
+      ? file.planned
+      : storedPath(file.destination ?? (folder ? `${folder}/${file.name}` : file.name), file)
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(shown)
 

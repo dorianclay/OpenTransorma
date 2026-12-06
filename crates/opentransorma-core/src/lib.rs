@@ -6,6 +6,7 @@
 pub mod app_data;
 pub mod audio_key;
 pub mod browse;
+pub mod convert;
 pub mod facets;
 pub mod fold;
 pub mod housekeeping;

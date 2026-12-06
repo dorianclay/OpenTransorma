@@ -1,6 +1,7 @@
 // The Import page (docs/spec/import.md): the files staged for import, each with its
 // Tags, gaps and problems, and whether its audio is already in the library; the tag
-// editor and online lookup work on them without touching the originals; Import copies
+// editor and online lookup work on them without touching the originals; each lossless
+// file can be stored as FLAC, AAC or ALAC instead (converted at Import); Import copies
 // them into the library's folder, and then offers to move the originals to the Trash.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -13,7 +14,16 @@ import { summaryText } from '../tags/api'
 import { FIELD_LABEL, SOURCE_LABEL } from '../crate/suggested'
 import { EXPLANATIONS } from '../crate/unimportable'
 import * as api from './api'
-import type { Duplicate, ImportReport, ImportView, StagedFile, StagedSuggestion, Trashed } from './api'
+import type {
+  Duplicate,
+  ImportProgress,
+  ImportReport,
+  ImportView,
+  StagedFile,
+  StagedSuggestion,
+  StoreAs,
+  Trashed,
+} from './api'
 import { ImportButtons } from './ImportControls'
 import { Destination, WhereFilesGo } from './Organize'
 import { editStaged } from './open'
@@ -35,6 +45,27 @@ const GAP_LABEL: Record<string, string> = {
 const gapLabel = (field: string) => GAP_LABEL[field] ?? field.toLowerCase()
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** How a file is stored, as the "Store as" choices name it. */
+const STORE_LABEL: Record<StoreAs, string> = {
+  keep: 'Keep as it is',
+  flac: 'FLAC',
+  aac: 'AAC',
+  alac: 'ALAC (Apple Lossless)',
+}
+
+/** A format's label, with FLAC marked as the suggestion for uncompressed files. */
+const storeLabel = (choice: StoreAs, uncompressed: boolean) =>
+  uncompressed && choice === 'flac' ? 'FLAC (suggested)' : STORE_LABEL[choice]
+
+/** The status line while an Import runs. */
+function progressText(p: ImportProgress): string {
+  if (p.converting) {
+    const percent = Math.round((p.fraction ?? 0) * 100)
+    return `Importing ${p.done + 1} of ${p.total}: converting ${p.converting} (${percent}%)…`
+  }
+  return `Importing ${p.done} of ${p.total}…`
+}
 
 /** The staged files, read again whenever they or the library's songs change. */
 function useImportView() {
@@ -78,9 +109,9 @@ export function ImportPage({ library }: { library: Library }) {
 
   useEffect(
     () =>
-      api.onEvent<api.ImportProgress>('import-progress', (p) =>
+      api.onEvent<ImportProgress>('import-progress', (p) =>
         // Only while an Import runs: a late event must not bring the message back.
-        setBusy((b) => (b?.startsWith('Importing') ? `Importing ${p.done} of ${p.total}…` : b)),
+        setBusy((b) => (b?.startsWith('Importing') ? progressText(p) : b)),
       ),
     [],
   )
@@ -134,9 +165,9 @@ export function ImportPage({ library }: { library: Library }) {
       showToast(reportText(done))
     })
 
-  const lookUp = () =>
+  const lookUp = (ids: string[] = acting) =>
     act('Looking up online…', async () => {
-      const found = await api.lookUp(acting)
+      const found = await api.lookUp(ids)
       showToast(
         found.suggestions
           ? `${plural(found.suggestions, 'suggestion')} found`
@@ -242,7 +273,9 @@ export function ImportPage({ library }: { library: Library }) {
                 key={file.id}
                 file={file}
                 selected={selected.has(file.id)}
+                defaultStoreAs={view.conversion.uncompressed}
                 onToggle={() => toggle(file.id)}
+                onLookUp={busy ? undefined : () => void lookUp([file.id])}
                 onChange={reload}
                 onError={setProblem}
                 destination={
@@ -258,12 +291,19 @@ export function ImportPage({ library }: { library: Library }) {
             ))}
           </div>
 
+          <ConversionSettings view={view} onChange={reload} onError={setProblem} />
+
           <div className="import-foot">
             <span className="import-spacer" />
             {busy && (
               <span className="muted" role="status">
                 {busy}
               </span>
+            )}
+            {busy?.startsWith('Importing') && (
+              <button type="button" className="button" onClick={() => void api.cancel()}>
+                Cancel
+              </button>
             )}
             <button
               type="button"
@@ -352,17 +392,132 @@ function ImportDone({
   )
 }
 
+/** The page's conversion settings: how WAV and AIFF files are stored unless chosen per
+ * file (FLAC, suggested, unless the user picks another), and AAC's bit rate. */
+function ConversionSettings({
+  view,
+  onChange,
+  onError,
+}: {
+  view: ImportView
+  onChange: () => void
+  onError: (e: string) => void
+}) {
+  const { conversion, files, formats, aacBitRates } = view
+  const uncompressed = files.some((f) => f.uncompressed)
+  const aac = aacBitRates.length > 0 && files.some((f) => f.storeAs === 'aac')
+  if (!formats.length || (!uncompressed && !aac)) return null
+  async function set(next: Partial<typeof conversion>) {
+    try {
+      await api.setConversion({ ...conversion, ...next })
+      onChange()
+    } catch (e) {
+      onError(String(e))
+    }
+  }
+  const choices: StoreAs[] = ['keep', ...formats]
+  // The bit rate in use: the one set, else the nearest this device offers below it
+  // (Windows' encoder stops at 192 kbps).
+  const kbps = aacBitRates.includes(conversion.aacKbps)
+    ? conversion.aacKbps
+    : Math.max(aacBitRates[0] ?? 0, ...aacBitRates.filter((k) => k <= conversion.aacKbps))
+  return (
+    <div className="import-convert small">
+      {uncompressed && (
+        <label>
+          Store WAV and AIFF files as{' '}
+          <select
+            value={conversion.uncompressed}
+            onChange={(e) => void set({ uncompressed: e.target.value as StoreAs })}
+          >
+            {choices.map((c) => (
+              <option key={c} value={c}>
+                {c === 'keep' ? 'WAV or AIFF (keep as they are)' : storeLabel(c, true)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {aac && (
+        <label>
+          AAC bit rate{' '}
+          <select value={kbps} onChange={(e) => void set({ aacKbps: Number(e.target.value) })}>
+            {aacBitRates.map((k) => (
+              <option key={k} value={k}>
+                {k} kbps
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <span className="muted">The originals are only read; converted copies keep their tags and cover.</span>
+    </div>
+  )
+}
+
+/** "Store as" for one file: as it is, or converted (lossless files only). */
+function StoreAsChoice({
+  file,
+  title,
+  defaultStoreAs,
+  onChange,
+  onError,
+}: {
+  file: StagedFile
+  title: string
+  defaultStoreAs: StoreAs
+  onChange: () => void
+  onError: (e: string) => void
+}) {
+  if (!file.convertOptions.length) return null
+  // Only uncompressed files follow the page's default; others are kept unless chosen.
+  const value = file.convertTo ?? (file.uncompressed ? 'default' : 'keep')
+  async function choose(choice: string) {
+    try {
+      await api.setConvertTo([file.id], choice === 'default' ? null : (choice as StoreAs))
+      onChange()
+    } catch (e) {
+      onError(String(e))
+    }
+  }
+  const usable = (c: StoreAs) => c === 'keep' || file.convertOptions.includes(c)
+  return (
+    <label className="import-store small">
+      Store as{' '}
+      <span className="import-hidden">{title}</span>
+      <select value={value} onChange={(e) => void choose(e.target.value)}>
+        {file.uncompressed && (
+          <option value="default">
+            Default: {usable(defaultStoreAs) ? storeLabel(defaultStoreAs, true) : STORE_LABEL.keep}
+          </option>
+        )}
+        <option value="keep">{STORE_LABEL.keep}</option>
+        {file.convertOptions.map((c) => (
+          <option key={c} value={c}>
+            {storeLabel(c, file.uncompressed)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 function StagedRow({
   file,
   selected,
+  defaultStoreAs,
   onToggle,
+  onLookUp,
   onChange,
   onError,
   destination,
 }: {
   file: StagedFile
   selected: boolean
+  defaultStoreAs: StoreAs
   onToggle: () => void
+  /** Looks this file up online; undefined while something else runs. */
+  onLookUp?: () => void
   onChange: () => void
   onError: (e: string) => void
   /** Where it goes, and a way to change that. */
@@ -370,6 +525,8 @@ function StagedRow({
 }) {
   const [showSuggestions, setShowSuggestions] = useState(false)
   const title = file.title ?? file.name
+  // WAV and AIFF files often come without tags: online lookup is the way to fill them.
+  const untagged = file.uncompressed && !file.title && !file.artist && !file.album
   async function setDuplicate(choice: Duplicate) {
     try {
       await api.setDuplicate([file.id], choice)
@@ -388,6 +545,7 @@ function StagedRow({
           <span className="muted">{file.album ?? 'No album'}</span>
           <span className="muted import-meta">
             {formatDuration(file.durationMs)} · {file.format}
+            {file.storeAs !== 'keep' && ` → ${STORE_LABEL[file.storeAs]}`}
             {file.edited && ' · edited'}
           </span>
         </div>
@@ -430,6 +588,21 @@ function StagedRow({
             </label>
           </div>
         )}
+        {untagged && file.suggestions.length === 0 && (
+          <p className="small import-untagged">
+            This file has no tags (WAV files often don't).{' '}
+            <button type="button" className="button pl-primary te-small" disabled={!onLookUp} onClick={onLookUp}>
+              Look up online…
+            </button>
+          </p>
+        )}
+        <StoreAsChoice
+          file={file}
+          title={title}
+          defaultStoreAs={defaultStoreAs}
+          onChange={onChange}
+          onError={onError}
+        />
         {file.suggestions.length > 0 && (
           <div className="small">
             <button type="button" className="import-link" onClick={() => setShowSuggestions((s) => !s)}>

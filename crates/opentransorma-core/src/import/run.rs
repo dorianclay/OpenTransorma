@@ -3,8 +3,9 @@
 //!
 //! 1. [`plan_import`] (with the Library): refuses a read-only Library, settles where each
 //!    file goes and what happens to duplicates.
-//! 2. [`ImportJob::copy`] (without it): copies the file under a name nothing has,
-//!    moves a replaced Song's old file to the Trash, and reads the copy.
+//! 2. [`ImportJob::copy`] (without it): copies the file under a name nothing has (or
+//!    converts it, #135), moves a replaced Song's old file to the Trash, and reads the
+//!    copy.
 //! 3. [`record_import`] (with the Library): records the copy as a Song.
 
 use std::collections::HashSet;
@@ -16,6 +17,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::{ImportError, Staging, duplicates};
+use crate::convert::{self, Format};
 use crate::housekeeping;
 use crate::library::Library;
 use crate::library::songs::{absolute_path, relative_path};
@@ -53,14 +55,30 @@ pub struct ImportJob {
     rel_path: String,
     /// The Song whose audio it has and whose place it takes, and that Song's path.
     replaces: Option<(SongId, String)>,
-    convert_to: Option<String>,
+    /// The format it is converted to, if any, and how.
+    convert_to: Option<Format>,
+    settings: convert::Settings,
     /// Every Song's path, lower-cased: a name a Song (even a Missing one) has isn't used.
     taken: Arc<HashSet<String>>,
 }
 
 /// What copying one file gave, for [`record_import`].
 #[derive(Debug)]
-pub struct Copied(Result<CopiedFile, String>);
+pub struct Copied(Result<CopiedFile, Stopped>);
+
+/// Why a file wasn't copied.
+#[derive(Debug)]
+enum Stopped {
+    Failed(String),
+    /// The Import was cancelled while it was being converted.
+    Cancelled,
+}
+
+impl From<String> for Stopped {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason)
+    }
+}
 
 #[derive(Debug)]
 struct CopiedFile {
@@ -82,8 +100,10 @@ pub struct Imported {
     /// It took the place of a Song with the same audio.
     pub replaced: bool,
     /// Something the user should know (a replaced file kept because it couldn't go to
-    /// the Trash).
+    /// the Trash, what converting it changed).
     pub note: Option<String>,
+    /// The format it was converted to (`FLAC`, `AAC`, `ALAC`), if it was.
+    pub converted: Option<String>,
     /// Its original, which the user may move to the Trash now.
     pub original: Option<PathBuf>,
 }
@@ -103,6 +123,11 @@ pub enum ImportResult {
         name: String,
         reason: String,
     },
+    /// The Import was cancelled before this file was done; it stays staged.
+    Cancelled {
+        file: Uuid,
+        name: String,
+    },
 }
 
 /// What an Import did.
@@ -112,6 +137,8 @@ pub struct ImportReport {
     pub imported: Vec<Imported>,
     pub skipped: Vec<Skipped>,
     pub failed: Vec<Skipped>,
+    /// The user cancelled the Import: the files not yet done stay staged.
+    pub cancelled: bool,
 }
 
 impl ImportReport {
@@ -121,9 +148,27 @@ impl ImportReport {
             ImportResult::Failed { file, name, reason } => {
                 self.failed.push(Skipped { file, name, reason });
             }
+            ImportResult::Cancelled { file, name } => {
+                self.cancelled = true;
+                self.skipped.push(Skipped {
+                    file,
+                    name,
+                    reason: CANCELLED.to_owned(),
+                });
+            }
         }
     }
+
+    /// Records that the Import was cancelled before `job` began.
+    pub fn cancelled(&mut self, job: &ImportJob) {
+        self.add(ImportResult::Cancelled {
+            file: job.file,
+            name: job.name.clone(),
+        });
+    }
 }
+
+const CANCELLED: &str = "The Import was cancelled before it was done.";
 
 /// Plain words for why a file can't be played.
 fn cant_play(cause: UnimportableCause) -> &'static str {
@@ -196,7 +241,7 @@ pub fn plan_organized_import(
     library.require_read_write()?;
     let organizer = staging.organizer(library)?;
     plan_with(library, staging, |file| {
-        organizer.destination(&super::facts_of(file))
+        organizer.destination(&staging.facts(file))
     })
 }
 
@@ -246,10 +291,20 @@ fn plan_with(
                 super::Duplicate::KeepBoth => {}
             }
         }
-        let rel_path = match &file.destination {
+        let convert_to = match staging.store_as(file) {
+            Ok(format) => format,
+            Err(reason) => {
+                plan.skipped.push(skip(&reason));
+                continue;
+            }
+        };
+        let mut rel_path = match &file.destination {
             Some(destination) => destination.trim_matches('/').to_owned(),
             None => place(file),
         };
+        if let Some(format) = convert_to {
+            rel_path = with_extension(&rel_path, format.extension());
+        }
         check_visible(&rel_path)?;
         plan.jobs.push(ImportJob {
             file: file.id,
@@ -259,11 +314,22 @@ fn plan_with(
             original: file.original.clone(),
             rel_path,
             replaces,
-            convert_to: file.convert_to.clone(),
+            convert_to,
+            settings: staging.conversion().settings(),
             taken: Arc::clone(&taken),
         });
     }
     Ok(plan)
+}
+
+/// `rel_path` with its file's extension replaced by `ext` (added if it has none).
+pub(super) fn with_extension(rel_path: &str, ext: &str) -> String {
+    let (folder, name) = rel_path.rsplit_once('/').unwrap_or(("", rel_path));
+    let stem = match name.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => name,
+    };
+    join(folder, &format!("{stem}.{ext}"))
 }
 
 /// `Name.mp3`, then `Name (2).mp3`, `Name (3).mp3`…
@@ -302,18 +368,34 @@ impl ImportJob {
         &self.rel_path
     }
 
+    /// The format it is converted to (`FLAC`, `AAC`, `ALAC`), if it is.
+    pub fn converts_to(&self) -> Option<&'static str> {
+        self.convert_to.map(Format::name)
+    }
+
     /// Copies the file into the Root Folder, under a name no file and no Song has (never
     /// over an existing file), and reads the copy as the tag readers would. For
     /// **Replace**, the replaced Song's old file is then moved to the Trash with `trash`;
     /// if it can't be, both are kept. Never call it while holding the Library.
     pub fn copy(&self, trash: &dyn Fn(&Path) -> io::Result<()>) -> Copied {
-        Copied(self.copy_inner(trash))
+        self.copy_with(trash, convert::Control::default())
     }
 
-    fn copy_inner(&self, trash: &dyn Fn(&Path) -> io::Result<()>) -> Result<CopiedFile, String> {
-        if self.convert_to.is_some() {
-            return Err("Converting files isn't available yet.".into());
-        }
+    /// [`ImportJob::copy`], converting the file first if it is to be converted (with
+    /// `control` to cancel and hear progress).
+    pub fn copy_with(
+        &self,
+        trash: &dyn Fn(&Path) -> io::Result<()>,
+        control: convert::Control<'_>,
+    ) -> Copied {
+        Copied(self.copy_inner(trash, control))
+    }
+
+    fn copy_inner(
+        &self,
+        trash: &dyn Fn(&Path) -> io::Result<()>,
+        control: convert::Control<'_>,
+    ) -> Result<CopiedFile, Stopped> {
         let (folder, name) = self
             .rel_path
             .rsplit_once('/')
@@ -323,8 +405,26 @@ impl ImportJob {
         // Copied under a hidden name first, which the scan and the watcher ignore, so the
         // file appears under its own name only once it is complete.
         let tmp = dir.join(format!(".opentransorma-import-{}.tmp", Uuid::now_v7()));
-        super::copy_contents(&self.source, &tmp)
-            .map_err(|e| format!("Couldn't copy {}: {e}", self.source.display()))?;
+        let mut note = None;
+        match self.convert_to {
+            None => super::copy_contents(&self.source, &tmp)
+                .map_err(|e| format!("Couldn't copy {}: {e}", self.source.display()))?,
+            Some(format) => {
+                // The converted file is written beside where it goes, under the hidden
+                // name, Tags and cover included; the source is only read.
+                match convert::convert(&self.source, &tmp, format, self.settings, control) {
+                    Ok(converted) => {
+                        note = (!converted.notes.is_empty()).then(|| converted.notes.join(" "));
+                    }
+                    Err(convert::ConvertError::Cancelled) => return Err(Stopped::Cancelled),
+                    Err(e) => {
+                        return Err(
+                            format!("Couldn't convert it to {}: {e}.", format.name()).into()
+                        );
+                    }
+                }
+            }
+        }
         let mut rel_path = None;
         for n in 1..10_000 {
             let candidate = join(folder, &numbered(name, n));
@@ -339,25 +439,27 @@ impl ImportJob {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => {
                     let _ = std::fs::remove_file(&tmp);
-                    return Err(format!("Couldn't put the copy in {}: {e}", dir.display()));
+                    return Err(format!("Couldn't put the copy in {}: {e}", dir.display()).into());
                 }
             }
         }
         let Some(mut rel_path) = rel_path else {
             let _ = std::fs::remove_file(&tmp);
-            return Err(format!("Every name like {name} is taken in that folder."));
+            return Err(format!("Every name like {name} is taken in that folder.").into());
         };
 
         let mut replaces = None;
-        let mut note = None;
         if let Some((song, old_rel)) = &self.replaces {
             let old = absolute_path(&self.root, old_rel);
             let old_there = std::fs::symlink_metadata(&old).is_ok();
             match old_there.then(|| trash(&old)) {
                 Some(Err(e)) => {
-                    note = Some(format!(
-                        "Kept both: the old file couldn't be moved to the Trash ({e})."
-                    ));
+                    let kept =
+                        format!("Kept both: the old file couldn't be moved to the Trash ({e}).");
+                    note = Some(match note {
+                        Some(converted) => format!("{kept} {converted}"),
+                        None => kept,
+                    });
                 }
                 trashed => {
                     replaces = Some(*song);
@@ -397,11 +499,17 @@ pub fn record_import(
 ) -> Result<ImportResult, ImportError> {
     let copied = match copied.0 {
         Ok(copied) => copied,
-        Err(reason) => {
+        Err(Stopped::Failed(reason)) => {
             return Ok(ImportResult::Failed {
                 file: job.file,
                 name: job.name.clone(),
                 reason,
+            });
+        }
+        Err(Stopped::Cancelled) => {
+            return Ok(ImportResult::Cancelled {
+                file: job.file,
+                name: job.name.clone(),
             });
         }
     };
@@ -423,6 +531,7 @@ pub fn record_import(
         song,
         replaced: copied.replaces.is_some(),
         note: copied.note,
+        converted: job.converts_to().map(str::to_owned),
         original: job.original.clone(),
     }))
 }

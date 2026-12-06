@@ -14,9 +14,20 @@ import { ImportPage } from './ImportPage'
 import { editStaged } from './open'
 import { addedText, captureDrop, stageDrop, useWindowDrop } from './stage'
 
-const { invoke, open } = vi.hoisted(() => ({ invoke: vi.fn(), open: vi.fn() }))
+const { invoke, open, listeners } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  open: vi.fn(),
+  listeners: new Map<string, (e: { payload: unknown }) => void>(),
+}))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
-vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (name: string, handler: (e: { payload: unknown }) => void) => {
+    listeners.set(name, handler)
+    return () => {
+      if (listeners.get(name) === handler) listeners.delete(name)
+    }
+  },
+}))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open }))
 
 const OLD: SongRow = {
@@ -53,6 +64,9 @@ function staged(id: string, over: Partial<StagedFile> = {}): StagedFile {
     planned: `Band/Record/${id}.mp3`,
     renamed: false,
     convertTo: null,
+    storeAs: 'keep',
+    convertOptions: [],
+    uncompressed: false,
     suggestions: [],
     ...over,
   }
@@ -69,12 +83,37 @@ const PATTERN: PatternView = {
   learnedTemplate: '{album artist}/{album}/[{track:2} ]{title}',
 }
 
+/** An untagged WAV file, which FLAC is suggested for. */
+const wav = (id: string, over: Partial<StagedFile> = {}) =>
+  staged(id, {
+    name: `${id}.wav`,
+    original: `/Downloads/${id}.wav`,
+    title: null,
+    artist: null,
+    album: null,
+    format: 'PCM',
+    uncompressed: true,
+    storeAs: 'flac',
+    convertOptions: ['flac', 'aac', 'alac'],
+    ...over,
+  })
+
 const REPORT: ImportReport = {
   imported: [
-    { file: 'a', name: 'a.mp3', relPath: 'a.mp3', song: 's1', replaced: false, note: null, original: '/Downloads/a.mp3' },
+    {
+      file: 'a',
+      name: 'a.mp3',
+      relPath: 'a.mp3',
+      song: 's1',
+      replaced: false,
+      note: null,
+      converted: null,
+      original: '/Downloads/a.mp3',
+    },
   ],
   skipped: [{ file: 'b', name: 'b.mp3', reason: 'Already in your library.' }],
   failed: [],
+  cancelled: false,
 }
 
 const EDITOR: EditorView = {
@@ -101,6 +140,9 @@ beforeEach(() => {
     readOnly: false,
     rootFolder: '/Music',
     pattern: PATTERN,
+    conversion: { uncompressed: 'flac', aacKbps: 256 },
+    formats: ['flac', 'aac', 'alac'],
+    aacBitRates: [128, 160, 192, 256, 320],
   }
   invoke.mockImplementation(async (cmd: string) => {
     switch (cmd) {
@@ -341,6 +383,147 @@ describe('the Import page', () => {
       request: { songs: ['a'], changes: [{ op: 'set', field: 'TITLE', values: ['New'] }] },
     })
     expect(calls('tags_save')).toHaveLength(0)
+  })
+})
+
+describe('converting on Import', () => {
+  it('offers to store lossless files as FLAC, AAC or ALAC, FLAC suggested for WAV', async () => {
+    view = { ...view, files: [wav('w'), staged('f', { format: 'FLAC', convertOptions: ['aac', 'alac'] }), staged('m')] }
+    renderPage()
+    const w = await screen.findByRole('listitem', { name: 'w.wav' })
+    expect(within(w).getByText(/PCM → FLAC/)).toBeInTheDocument()
+    const choice = within(w).getByRole('combobox', { name: /Store as/ })
+    expect(choice).toHaveValue('default')
+    expect(within(choice).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Default: FLAC (suggested)',
+      'Keep as it is',
+      'FLAC (suggested)',
+      'AAC',
+      'ALAC (Apple Lossless)',
+    ])
+    await userEvent.selectOptions(choice, 'alac')
+    expect(calls('import_set_convert_to')).toEqual([{ files: ['w'], choice: 'alac' }])
+    await userEvent.selectOptions(choice, 'default')
+    expect(calls('import_set_convert_to')[1]).toEqual({ files: ['w'], choice: null })
+
+    // A FLAC file is kept unless chosen; a lossy one isn't offered conversion at all.
+    const f = screen.getByRole('listitem', { name: 'Title f' })
+    expect(within(f).getByRole('combobox', { name: /Store as/ })).toHaveValue('keep')
+    const m = screen.getByRole('listitem', { name: 'Title m' })
+    expect(within(m).queryByRole('combobox')).not.toBeInTheDocument()
+  })
+
+  it('previews a converted file under its new extension, organized, typed or in one folder', async () => {
+    view = {
+      ...view,
+      files: [
+        // `planned` comes from the core with the extension already swapped (and " (2)").
+        wav('w', { title: 'Song', planned: 'Band/Record/Song (2).flac', renamed: true }),
+        wav('t', { title: 'Typed', destination: 'Mine/t.wav', planned: 'Mine/t.flac' }),
+        wav('k', { title: 'Kept', storeAs: 'keep', convertTo: 'keep', planned: 'Band/Record/k.wav' }),
+        wav('a', { title: 'Aac', storeAs: 'aac', convertTo: 'aac', planned: 'Band/Record/a.m4a' }),
+      ],
+    }
+    renderPage()
+    const path = (name: string) =>
+      within(screen.getByRole('listitem', { name })).getByText(/./, { selector: '.import-path' }).textContent
+    await screen.findByRole('listitem', { name: 'Song' })
+    expect(path('Song')).toBe('Band/Record/Song (2).flac')
+    expect(within(screen.getByRole('listitem', { name: 'Song' })).getByText(/a number was added/)).toBeInTheDocument()
+    expect(path('Typed')).toBe('Mine/t.flac')
+    expect(path('Kept')).toBe('Band/Record/k.wav')
+    expect(path('Aac')).toBe('Band/Record/a.m4a')
+
+    await userEvent.click(screen.getByRole('radio', { name: /All into one folder/ }))
+    expect(path('Song')).toBe('w.flac')
+    expect(path('Typed')).toBe('Mine/t.flac')
+    expect(path('Kept')).toBe('k.wav')
+    expect(path('Aac')).toBe('a.m4a')
+  })
+
+  it('sets how WAV and AIFF files are stored by default, and the AAC bit rate', async () => {
+    view = { ...view, files: [wav('w', { storeAs: 'aac', convertTo: 'aac' })] }
+    renderPage()
+    const defaults = await screen.findByRole('combobox', { name: /Store WAV and AIFF files as/ })
+    expect(defaults).toHaveValue('flac')
+    await userEvent.selectOptions(defaults, 'keep')
+    expect(calls('import_set_conversion')).toEqual([{ conversion: { uncompressed: 'keep', aacKbps: 256 } }])
+    const kbps = screen.getByRole('combobox', { name: /AAC bit rate/ })
+    expect(kbps).toHaveValue('256')
+    await userEvent.selectOptions(kbps, '320')
+    expect(calls('import_set_conversion')[1]).toEqual({ conversion: { uncompressed: 'flac', aacKbps: 320 } })
+  })
+
+  it('shows the nearest bit rate the device offers when the default is above them', async () => {
+    view = { ...view, aacBitRates: [128, 160, 192], files: [wav('w', { storeAs: 'aac' })] }
+    renderPage()
+    expect(await screen.findByRole('combobox', { name: /AAC bit rate/ })).toHaveValue('192')
+  })
+
+  it('emphasises looking up a WAV file that has no tags', async () => {
+    view = { ...view, files: [wav('w')] }
+    renderPage()
+    const w = await screen.findByRole('listitem', { name: 'w.wav' })
+    expect(within(w).getByText(/This file has no tags/)).toBeInTheDocument()
+    await userEvent.click(within(w).getByRole('button', { name: 'Look up online…' }))
+    expect(calls('import_look_up')).toEqual([{ files: ['w'] }])
+  })
+
+  it('shows conversion progress while importing, and cancels', async () => {
+    view = { ...view, files: [wav('w')] }
+    let finish: (r: ImportReport) => void = () => {}
+    invoke.mockImplementation(async (cmd: string) =>
+      cmd === 'import_view' ? view : cmd === 'import_run' ? new Promise((resolve) => (finish = resolve)) : null,
+    )
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(listeners.has('import-progress')).toBe(true))
+    act(() =>
+      listeners.get('import-progress')?.({
+        payload: { done: 0, total: 1, converting: 'w.wav', fraction: 0.42 },
+      }),
+    )
+    expect(screen.getByText('Importing 1 of 1: converting w.wav (42%)…')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(calls('import_cancel')).toHaveLength(1)
+    await act(async () =>
+      finish({
+        imported: [],
+        skipped: [{ file: 'w', name: 'w.wav', reason: 'The Import was cancelled before it was done.' }],
+        failed: [],
+        cancelled: true,
+      }),
+    )
+    const done = await screen.findByRole('region', { name: 'Import finished' })
+    expect(within(done).getByText('0 imported · 1 skipped · cancelled')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+  })
+
+  it('reports converted files and what converting them changed', async () => {
+    view = { ...view, files: [wav('w')] }
+    const report: ImportReport = {
+      imported: [
+        {
+          ...REPORT.imported[0],
+          file: 'w',
+          name: 'w.wav',
+          relPath: 'w.flac',
+          converted: 'FLAC',
+          note: 'Its floating-point audio is stored as 24-bit FLAC.',
+          original: '/Downloads/w.wav',
+        },
+      ],
+      skipped: [],
+      failed: [],
+      cancelled: false,
+    }
+    invoke.mockImplementation(async (cmd: string) => (cmd === 'import_view' ? view : cmd === 'import_run' ? report : null))
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+    const done = await screen.findByRole('region', { name: 'Import finished' })
+    expect(within(done).getByText('1 imported · 1 converted')).toBeInTheDocument()
+    expect(within(done).getByText(/w.wav: Its floating-point audio is stored as 24-bit FLAC\./)).toBeInTheDocument()
+    expect(within(done).getByRole('button', { name: 'Move the originals to the Trash' })).toBeInTheDocument()
   })
 })
 
