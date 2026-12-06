@@ -12,6 +12,7 @@ mod download;
 mod housekeeping;
 mod import;
 mod lookup;
+mod media_controls;
 mod now_playing;
 mod playlist_covers;
 mod playlists;
@@ -531,6 +532,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         })?;
 
     sleep::watch(library.clone());
+    media_controls::start(app);
     library.open_last()?;
     Ok(())
 }

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use opentransorma_core::library::songs::SongLocation;
-use opentransorma_core::now_playing::{self, SongDetails};
+use opentransorma_core::now_playing::{self, Artwork, SongDetails};
 use opentransorma_core::queue::SongId;
 use tauri::ipc::Response;
 
@@ -29,16 +29,20 @@ pub async fn song_details(id: SongId, state: Shared<'_>) -> Result<Option<SongDe
 pub async fn song_artwork(id: SongId, state: Shared<'_>) -> Result<Response, String> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let data = state
-            .library
-            .locate(id)
-            .filter(|(_, location)| artwork_readable(location))
-            .and_then(|(path, _)| now_playing::embedded_artwork(&path))
+        let data = artwork(&state.library, id)
             .map(|artwork| artwork.data)
             .unwrap_or_default();
         Ok(Response::new(data))
     })
     .await
+}
+
+/// The artwork embedded in a Song's file, if it has some and its file may be read.
+pub fn artwork(library: &dyn SongLookup, id: SongId) -> Option<Artwork> {
+    library
+        .locate(id)
+        .filter(|(_, location)| artwork_readable(location))
+        .and_then(|(path, _)| now_playing::embedded_artwork(&path))
 }
 
 /// Whether artwork can be read from a Song's file. A Cloud-only file isn't, since
