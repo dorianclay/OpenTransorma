@@ -1,6 +1,6 @@
 // The Artist, Album, Genre and Style pages. Each opens with a full-width header and
 // Play / Shuffle play, which start the Queue from that page (album gain applies when
-// it is an Album); clicking a Song plays the page from that Song.
+// it is an Album); double-clicking a Song (or Enter) plays the page from that Song.
 import { useCallback, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { formatDuration } from '../format'

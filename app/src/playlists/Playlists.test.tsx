@@ -712,7 +712,7 @@ describe("A Playlist page", () => {
 
   it("plays from a Song in the order shown", async () => {
     await openMix();
-    await userEvent.click(screen.getByRole("cell", { name: "Charlie" }));
+    await userEvent.dblClick(screen.getByRole("cell", { name: "Charlie" }));
     expect(calls("playlist_play")).toEqual([
       { id: "p-mix", sort: null, start: 2, shuffle: false },
     ]);

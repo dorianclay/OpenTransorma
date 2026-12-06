@@ -4,7 +4,9 @@
 // (`need`). Table semantics (role="table" with aria-rowcount and aria-rowindex)
 // tell assistive tech how big the whole list is.
 //
-// Rows can be selected (Cmd/Ctrl-click, Shift-click), dragged (as Songs, e.g. onto a
+// One rule for every Song row (#136): a click selects it (Cmd/Ctrl-click toggles,
+// Shift-click selects a range), and a double-click or Enter plays from it. Rows can
+// be dragged (as Songs, e.g. onto a
 // Playlist, and within the list if `reorder` is given), and have a menu (right-click,
 // the menu key or Shift+F10).
 import { useEffect, useRef, useState } from 'react'
@@ -162,6 +164,10 @@ export function SongTable({
     }
     setSelected([index])
     anchor.current = index
+  }
+
+  function onRowDoubleClick(e: MouseEvent<HTMLDivElement>, index: number) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return
     play(index)
   }
 
@@ -202,9 +208,15 @@ export function SongTable({
   // Up/Down move between rows, scrolling the next one into view first.
   function onRowKey(e: KeyboardEvent<HTMLDivElement>, index: number) {
     if (e.target !== e.currentTarget) return
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'Enter') {
       e.preventDefault()
       play(index)
+      return
+    }
+    if (e.key === ' ') {
+      e.preventDefault()
+      setSelected([index])
+      anchor.current = index
       return
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && onDeleteRows) {
@@ -292,6 +304,7 @@ export function SongTable({
                 style={style}
                 draggable
                 onClick={(e) => onRowClick(e, item.index)}
+                onDoubleClick={(e) => onRowDoubleClick(e, item.index)}
                 onKeyDown={(e) => onRowKey(e, item.index)}
                 onContextMenu={(e) => {
                   if (!onRowMenu) return

@@ -68,13 +68,32 @@ describe('SongTable', () => {
     expect(screen.getByText('Cloud-only')).toHaveClass('badge')
   })
 
-  it('marks the Song now playing and plays a clicked one with its position', async () => {
+  it('marks the Song now playing and plays a double-clicked one with its position', async () => {
     const rows = [song(0), song(1), song(2)]
     const onPlay = vi.fn()
     table((i) => rows[i], 3, { currentId: 'id-1', onPlay })
     expect(screen.getByRole('cell', { name: 'Song 1' }).parentElement).toHaveAttribute('aria-current', 'true')
 
-    await userEvent.click(screen.getByRole('cell', { name: 'Song 2' }))
+    await userEvent.dblClick(screen.getByRole('cell', { name: 'Song 2' }))
+    expect(onPlay).toHaveBeenCalledTimes(1)
+    expect(onPlay).toHaveBeenCalledWith(2, rows[2])
+  })
+
+  it('selects a clicked row without playing it, and plays from the row on Enter', async () => {
+    const rows = [song(0), song(1), song(2)]
+    const onPlay = vi.fn()
+    table((i) => rows[i], 3, { onPlay })
+    const row = (i: number) => screen.getByRole('cell', { name: `Song ${i}` }).parentElement!
+
+    await userEvent.click(row(1))
+    expect(row(1)).toHaveAttribute('aria-selected', 'true')
+    expect(onPlay).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(row(0), { key: ' ' })
+    expect(row(0)).toHaveAttribute('aria-selected', 'true')
+    expect(onPlay).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(row(2), { key: 'Enter' })
     expect(onPlay).toHaveBeenCalledWith(2, rows[2])
   })
 })
@@ -90,7 +109,7 @@ describe('SongTable selection', () => {
     fireEvent.click(row(0))
     fireEvent.click(row(2), { shiftKey: true })
     fireEvent.click(row(1), { ctrlKey: true })
-    expect(onPlay).toHaveBeenCalledTimes(1)
+    expect(onPlay).not.toHaveBeenCalled()
     expect(row(0)).toHaveAttribute('aria-selected', 'true')
     expect(row(1)).not.toHaveAttribute('aria-selected')
 
