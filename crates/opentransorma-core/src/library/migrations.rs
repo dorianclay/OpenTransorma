@@ -13,6 +13,7 @@ const MIGRATIONS: &[&str] = &[
     HOUSEKEEPING_MIGRATION,
     TAG_EDITOR_MIGRATION,
     COMPLETIONS_MIGRATION,
+    CRATE_NOTES_MIGRATION,
 ];
 
 /// Adds what Recording grouping needs. A Library migrated across it already has Tags,
@@ -34,6 +35,10 @@ const TAG_EDITOR_MIGRATION: &str = include_str!("migration_tag_editor.sql");
 /// An index for the tag editor's completions. Found by content, like
 /// [`SEARCH_MIGRATION`].
 const COMPLETIONS_MIGRATION: &str = include_str!("migration_completions.sql");
+
+/// Songs added to the Housekeeping Crate by hand, with a note. Found by content, like
+/// [`SEARCH_MIGRATION`].
+const CRATE_NOTES_MIGRATION: &str = include_str!("migration_crate_notes.sql");
 
 /// The version `migration_facets.sql` brings the schema to. A Library migrated across
 /// it already has Tags, so its Facets and Albums are derived right away.
@@ -263,6 +268,7 @@ mod tests {
             "library_setting",
             "crate_dismissal",
             "write_failure",
+            "crate_note",
             "unresolved_match",
             "playlist_import",
             "playlist_import_unresolved",

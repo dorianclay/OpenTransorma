@@ -7,6 +7,7 @@ import type { SongRow } from '../api'
 import { parentFolder } from '../folder'
 import { formatDuration } from '../format'
 import { songName } from '../player'
+import { addToCrate } from '../crate/addToCrate'
 import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
 import { showToast } from '../playlists/store'
 import { Link } from '../router'
@@ -98,6 +99,9 @@ export function SongPage({ id }: { id: string }) {
         </button>
         <button type="button" className="button" onClick={() => editTags([id])}>
           Edit tags
+        </button>
+        <button type="button" className="button" onClick={() => addToCrate([id])}>
+          Add to Housekeeping Crate…
         </button>
       </Hero>
 

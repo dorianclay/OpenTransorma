@@ -53,6 +53,69 @@ pub fn undismiss(library: &Library, kind: ItemKind, subject: &str) -> Result<boo
 }
 
 // ---------------------------------------------------------------------------------------
+// Added by hand
+
+/// **Add to Housekeeping Crate…**: the Songs become items, with `note` (trimmed; may be
+/// empty). A Song already there is added again: it comes back if dismissed, and keeps
+/// its note unless a new one is given. Returns how many Songs were added.
+pub fn add_by_hand(library: &Library, songs: &[SongId], note: &str) -> Result<usize, CrateError> {
+    library.require_read_write()?;
+    let note = note.trim();
+    let tx = library.conn().unchecked_transaction()?;
+    let now = now_ms();
+    let mut added = 0;
+    {
+        let mut upsert = tx.prepare_cached(
+            "INSERT INTO crate_note (song_id, note, added_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (song_id) DO UPDATE SET
+                 note = CASE WHEN excluded.note = '' THEN note ELSE excluded.note END,
+                 added_at = excluded.added_at",
+        )?;
+        let mut undismiss =
+            tx.prepare_cached("DELETE FROM crate_dismissal WHERE kind = ?1 AND subject = ?2")?;
+        let mut seen = HashSet::new();
+        for &song in songs.iter().filter(|s| seen.insert(**s)) {
+            require_song(&tx, song)?;
+            upsert.execute(params![song.0.as_bytes(), note, now])?;
+            undismiss.execute(params![ItemKind::ByHand.as_str(), song.0.to_string()])?;
+            added += 1;
+        }
+    }
+    tx.commit()?;
+    Ok(added)
+}
+
+/// **Edit note** of a Song added by hand. Fails with [`CrateError::NoItem`] if it isn't
+/// in the Crate.
+pub fn set_note(library: &Library, song: SongId, note: &str) -> Result<(), CrateError> {
+    library.require_read_write()?;
+    let changed = library.conn().execute(
+        "UPDATE crate_note SET note = ?2 WHERE song_id = ?1",
+        params![song.0.as_bytes(), note.trim()],
+    )?;
+    if changed == 0 {
+        return Err(CrateError::NoItem);
+    }
+    Ok(())
+}
+
+/// **Done**: Songs added by hand leave the Crate, notes and all. Returns how many were
+/// there.
+pub fn done_by_hand(library: &Library, songs: &[SongId]) -> Result<usize, CrateError> {
+    library.require_read_write()?;
+    let tx = library.conn().unchecked_transaction()?;
+    let mut done = 0;
+    {
+        let mut delete = tx.prepare_cached("DELETE FROM crate_note WHERE song_id = ?1")?;
+        for song in songs {
+            done += delete.execute([song.0.as_bytes()])?;
+        }
+    }
+    tx.commit()?;
+    Ok(done)
+}
+
+// ---------------------------------------------------------------------------------------
 // New
 
 /// Marks Songs reviewed, so they leave New. Returns how many were New.
@@ -234,7 +297,8 @@ fn fold_into(conn: &Connection, from: &[u8], into: &[u8]) -> rusqlite::Result<()
     crate::recordings::regroup_songs(conn, &[into.to_vec()])
 }
 
-/// Points Song `from`'s Playlist entries, Plays and write failures at Song `into`.
+/// Points Song `from`'s Playlist entries, Plays, write failures and note added by hand
+/// at Song `into`.
 fn move_references(conn: &Connection, from: &[u8], into: &[u8]) -> rusqlite::Result<usize> {
     let entries = conn.execute(
         "UPDATE playlist_entry SET song_id = ?2 WHERE song_id = ?1",
@@ -248,6 +312,19 @@ fn move_references(conn: &Connection, from: &[u8], into: &[u8]) -> rusqlite::Res
         "UPDATE write_failure SET song_id = ?2 WHERE song_id = ?1",
         [from, into],
     )?;
+    // A note added by hand moves too; if both Songs have one, the notes are joined.
+    conn.execute(
+        "INSERT INTO crate_note (song_id, note, added_at)
+         SELECT ?2, note, added_at FROM crate_note WHERE song_id = ?1
+         ON CONFLICT (song_id) DO UPDATE SET
+             note = CASE
+                 WHEN excluded.note = '' OR note = excluded.note THEN note
+                 WHEN note = '' THEN excluded.note
+                 ELSE note || ' · ' || excluded.note END,
+             added_at = max(added_at, excluded.added_at)",
+        [from, into],
+    )?;
+    conn.execute("DELETE FROM crate_note WHERE song_id = ?1", [from])?;
     Ok(entries)
 }
 

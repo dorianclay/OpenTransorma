@@ -4,7 +4,7 @@
 //! **Items** come in kinds ([`ItemKind`]), grouped into [`Section`]s, most urgent first.
 //! Almost all are **computed on demand** from the Library Database, so a fixed item
 //! leaves the Crate as soon as its data changes. What can't be recomputed is stored:
-//! `write_failure` (tag writes the guard refused), `unresolved_match` (written by the
+//! `write_failure` (tag writes the guard refused), `crate_note` (Songs added by hand), `unresolved_match` (written by the
 //! scan), `playlist_import.changed_at` (written by playlist import), `song.reviewed_at`
 //! and the first scan's time (`library_setting` `crate.first_scan_at`, for New).
 //!
@@ -38,10 +38,11 @@ use crate::scan::ScanError;
 use items::{Found, collect};
 
 pub use actions::{
-    PlaylistReimport, SplitScope, accept_link, clear_write_failures, dismiss, find_unmatched_entry,
-    gap_checklist, keep_my_playlist, mark_all_reviewed, mark_reviewed, never_split, pick_match,
-    record_write_failure, reimport_playlist, reject_link, relink, remove_missing,
-    remove_unmatched_entry, set_gap_checklist, split_on, swap_in, undismiss, variant_songs,
+    PlaylistReimport, SplitScope, accept_link, add_by_hand, clear_write_failures, dismiss,
+    done_by_hand, find_unmatched_entry, gap_checklist, keep_my_playlist, mark_all_reviewed,
+    mark_reviewed, never_split, pick_match, record_write_failure, reimport_playlist, reject_link,
+    relink, remove_missing, remove_unmatched_entry, set_gap_checklist, set_note, split_on, swap_in,
+    undismiss, variant_songs,
 };
 pub(crate) use items::{parse_variant_subject, variant_key};
 
@@ -141,6 +142,8 @@ pub enum ItemKind {
     /// An entry of an imported playlist file that matched no Song
     /// (`playlist_import_unresolved`), shown under its Playlist.
     UnmatchedEntry,
+    /// A Song the user added to the Crate by hand, with an optional note (`crate_note`).
+    ByHand,
     /// A Song first seen after the first scan, not reviewed yet.
     New,
     /// Fields on the Library's checklist that a Song leaves empty.
@@ -157,7 +160,7 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
-    pub const ALL: [ItemKind; 13] = [
+    pub const ALL: [ItemKind; 14] = [
         ItemKind::WriteFailure,
         ItemKind::Unimportable,
         ItemKind::Missing,
@@ -165,6 +168,7 @@ impl ItemKind {
         ItemKind::RecordingSuggestion,
         ItemKind::PlaylistChanged,
         ItemKind::UnmatchedEntry,
+        ItemKind::ByHand,
         ItemKind::New,
         ItemKind::TagGap,
         ItemKind::LooseTrack,
@@ -183,6 +187,7 @@ impl ItemKind {
             ItemKind::RecordingSuggestion => "recording_suggestion",
             ItemKind::PlaylistChanged => "playlist_changed",
             ItemKind::UnmatchedEntry => "unmatched_entry",
+            ItemKind::ByHand => "by_hand",
             ItemKind::New => "new",
             ItemKind::TagGap => "tag_gap",
             ItemKind::LooseTrack => "loose_track",
@@ -199,7 +204,8 @@ impl ItemKind {
             | ItemKind::UnresolvedMatch
             | ItemKind::RecordingSuggestion
             | ItemKind::PlaylistChanged
-            | ItemKind::UnmatchedEntry => Section::NeedsDecision,
+            | ItemKind::UnmatchedEntry
+            | ItemKind::ByHand => Section::NeedsDecision,
             ItemKind::New => Section::New,
             ItemKind::TagGap
             | ItemKind::LooseTrack
@@ -308,6 +314,12 @@ pub enum Detail {
         /// The entry as written in the file.
         entry: String,
     },
+    ByHand {
+        song: SongId,
+        /// What the user means to address; empty for none.
+        note: String,
+        added_at: i64,
+    },
     TagGap {
         song: SongId,
         /// The checklist fields it leaves empty.
@@ -336,6 +348,7 @@ impl Detail {
             Detail::WriteFailure { song, .. }
             | Detail::Song { song }
             | Detail::TagGap { song, .. }
+            | Detail::ByHand { song, .. }
             | Detail::SuspiciousSeparator { song, .. } => vec![*song],
             Detail::Missing { song, copies, .. } => std::iter::once(*song)
                 .chain(copies.iter().copied())

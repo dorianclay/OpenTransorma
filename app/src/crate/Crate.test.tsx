@@ -5,6 +5,7 @@ import type { LibraryStatus, SongRow } from '../api'
 import { PlaylistOverlays } from '../playlists/Overlays'
 import { closeDialog } from '../playlists/store'
 import { RouterProvider } from '../router'
+import { SongRowMenu } from '../browse/SongList'
 import { Tabs } from '../shell/Shell'
 import type { Item, ItemKind, Overview, Show } from './api'
 import { CratePage } from './CratePage'
@@ -69,7 +70,7 @@ const OPEN: LibraryStatus = {
 
 const SECTIONS: [Overview['sections'][number]['section'], ItemKind[]][] = [
   ['problems', ['write_failure', 'unimportable']],
-  ['needs_decision', ['missing', 'unresolved_match', 'recording_suggestion', 'playlist_changed', 'unmatched_entry']],
+  ['needs_decision', ['missing', 'unresolved_match', 'recording_suggestion', 'playlist_changed', 'unmatched_entry', 'by_hand']],
   ['new', ['new']],
   ['tag_gaps', ['tag_gap', 'loose_track', 'spelling_variant', 'suspicious_separator']],
   ['not_read_yet', ['not_read_yet']],
@@ -189,6 +190,9 @@ beforeEach(() => {
         return { saved: 1, unchanged: 0, skipped: [], conflicts: [], failed: [] }
       case 'crate_reimport_playlist':
         return { entries: 3, unresolved: [] }
+      case 'crate_add_by_hand':
+        if (status.state === 'open' && status.readOnly) throw 'the Library is open read-only'
+        return (args!.songs as string[]).length
       default:
         return null
     }
@@ -445,5 +449,65 @@ describe('Housekeeping Crate', () => {
     expect(guessQuery('../Old/03 Lost Song.mp3')).toBe('Lost Song')
     expect(guessQuery('C:\\Music\\Artist - Title.flac')).toBe('Artist - Title')
     expect(guessQuery('http://radio/stream')).toBe('stream')
+  })
+
+  it('lists Songs added by hand with their note: Done, Edit note…, Dismiss', async () => {
+    active = {
+      by_hand: [
+        item('by_hand', 'a', { type: 'byHand', song: 'a', note: 'wrong year', addedAt: 0 }),
+        item('by_hand', 'b', { type: 'byHand', song: 'b', note: '', addedAt: 0 }),
+        item('by_hand', 'c', { type: 'byHand', song: 'c', note: '', addedAt: 0 }),
+      ],
+    }
+    renderCrate()
+    const tab = within(screen.getByRole('navigation', { name: 'Library' })).getByRole('link', { name: /Housekeeping/ })
+    await waitFor(() => expect(tab).toHaveTextContent('Housekeeping3'))
+    const list = await waitFor(() => kindList('Added by you'))
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('wrong year')
+    expect(rows[1]).toHaveTextContent('No note')
+
+    await userEvent.click(within(rows[1]).getByRole('button', { name: 'Edit note…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit note' })
+    await userEvent.type(within(dialog).getByRole('textbox'), 'find a better rip')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(called('crate_set_note')).toEqual([{ song: 'b', note: 'find a better rip' }])
+
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Done' }))
+    expect(called('crate_done')).toEqual([{ songs: ['a'] }])
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+
+    for (const box of within(list).getAllByRole('checkbox', { name: 'Select' })) await userEvent.click(box)
+    await userEvent.click(within(screen.getByRole('toolbar', { name: '2 selected' })).getByRole('button', { name: 'Done' }))
+    expect(called('crate_done').at(-1)).toEqual({ songs: ['b', 'c'] })
+  })
+
+  it('adds Songs to the Crate from a row menu, with an optional note', async () => {
+    render(
+      <RouterProvider>
+        <SongRowMenu menu={{ songs: ['a', 'b'], at: { x: 0, y: 0 } }} onClose={() => {}} />
+        <PlaylistOverlays />
+      </RouterProvider>,
+    )
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to Housekeeping Crate…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add 2 Songs to Housekeeping Crate' })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Note (optional)' }), 'wrong year{Enter}')
+    expect(called('crate_add_by_hand')).toEqual([{ songs: ['a', 'b'], note: 'wrong year' }])
+    expect(await screen.findByText('Added 2 Songs to the Housekeeping Crate')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('says why adding to the Crate is refused in a read-only Library', async () => {
+    status = { ...OPEN, readOnly: { reason: 'leaseLost', deviceName: 'Studio Mac' } }
+    render(
+      <RouterProvider>
+        <SongRowMenu menu={{ songs: ['a'], at: { x: 0, y: 0 } }} onClose={() => {}} />
+        <PlaylistOverlays />
+      </RouterProvider>,
+    )
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to Housekeeping Crate…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add to Housekeeping Crate' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('the Library is open read-only')
   })
 })

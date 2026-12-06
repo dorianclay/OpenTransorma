@@ -16,6 +16,7 @@ export type ItemKind =
   | 'recording_suggestion'
   | 'playlist_changed'
   | 'unmatched_entry'
+  | 'by_hand'
   | 'new'
   | 'tag_gap'
   | 'loose_track'
@@ -38,6 +39,7 @@ export type Detail =
   | { type: 'recordingSuggestion'; song: string; other: string }
   | { type: 'playlistChanged'; relPath: string; playlist: string; playlistName: string; changedAt: number }
   | { type: 'unmatchedEntry'; relPath: string; playlist: string; playlistName: string; ord: number; entry: string }
+  | { type: 'byHand'; song: string; note: string; addedAt: number }
   | { type: 'tagGap'; song: string; fields: string[] }
   | { type: 'spellingVariant'; field: VariantField; spellings: Spelling[] }
   | { type: 'suspiciousSeparator'; song: string; facet: Facet; field: string; value: string; joiners: string[] }
@@ -85,6 +87,11 @@ export const setGapChecklist = (fields: string[]) => invoke<void>('crate_set_gap
 /** **Find…** for an unmatched playlist entry: `song` goes where the entry stood. */
 export const findEntry = (subject: string, song: string) => invoke<number>('crate_find_entry', { subject, song })
 export const removeEntry = (subject: string) => invoke<void>('crate_remove_entry', { subject })
+/** **Add to Housekeeping Crate…** with an optional note. Returns how many Songs were added. */
+export const addByHand = (songs: string[], note: string) => invoke<number>('crate_add_by_hand', { songs, note })
+export const setNote = (song: string, note: string) => invoke<void>('crate_set_note', { song, note })
+/** **Done** for Songs added by hand. */
+export const done = (songs: string[]) => invoke<number>('crate_done', { songs })
 
 /** Calls `handler` on every `crate-changed` until the returned function is called. */
 export function onCrateChanged(handler: () => void): () => void {
