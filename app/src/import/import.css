@@ -118,6 +118,30 @@
   margin-top: 4px;
 }
 
+/* Converting (#135): the page's defaults, and "Store as" per file. */
+.import-convert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 10px 0 0;
+}
+
+.import-store {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.import-untagged {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+
 .import-suggestions {
   margin: 4px 0 0;
   padding: 0;

@@ -196,6 +196,8 @@ export function useWindowDrop(): boolean {
 /** "8 imported · 2 skipped · 1 failed: reason". */
 export function reportText(r: ImportReport): string {
   const parts = [`${r.imported.length} imported`]
+  const converted = r.imported.filter((i) => i.converted).length
+  if (converted) parts.push(`${converted} converted`)
   const replaced = r.imported.filter((i) => i.replaced).length
   if (replaced) parts.push(`${replaced} replaced older copies`)
   if (r.skipped.length) parts.push(`${r.skipped.length} skipped`)
@@ -203,5 +205,6 @@ export function reportText(r: ImportReport): string {
     const reasons = [...new Set(r.failed.map((f) => f.reason))]
     parts.push(`${r.failed.length} failed${reasons.length === 1 ? `: ${reasons[0]}` : ''}`)
   }
+  if (r.cancelled) parts.push('cancelled')
   return parts.join(' · ')
 }

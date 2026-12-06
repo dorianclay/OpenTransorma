@@ -14,8 +14,8 @@
 //! webview (docs/adr/0001-rust-core-tauri-react.md). libmpv can replace the engine
 //! behind the same trait.
 
-mod convert;
-mod decode;
+pub(crate) mod convert;
+pub(crate) mod decode;
 mod dsp;
 mod engine;
 mod gain;

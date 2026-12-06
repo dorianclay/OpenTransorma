@@ -7,13 +7,18 @@
 //! looking up online all happen on blocking workers, never on the UI or Library thread.
 //!
 //! Events: `import-changed` when the staged files change, `import-progress` while an
-//! Import runs, and `songs-changed` and `crate-changed` after it.
+//! Import runs (with the file being converted and how far, #135), and `songs-changed`
+//! and `crate-changed` after it. **Cancel** (`import_cancel`) stops an Import between
+//! files, and a conversion partway; what is done stays done.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use opentransorma_core::convert;
 use opentransorma_core::import::{
-    self, AddReport, Duplicate, ImportError, ImportReport, ImportResult, ImportView, Staging,
+    self, AddReport, Conversion, Duplicate, ImportError, ImportReport, ImportResult, ImportView,
+    Staging,
 };
 use opentransorma_core::library::Library;
 use opentransorma_core::lookup::{self, Field, LookupSettings};
@@ -30,11 +35,13 @@ use crate::session::LibraryHandle;
 use crate::tag_editor::CoverInput;
 use crate::{Shared, blocking, err};
 
-/// The staging area of the open Library, and the originals of the last Import.
+/// The staging area of the open Library, the originals of the last Import, and whether
+/// the running Import was cancelled.
 #[derive(Default)]
 pub struct ImportState {
     staging: Arc<Mutex<Option<Staging>>>,
     originals: Mutex<Vec<PathBuf>>,
+    cancel: Arc<AtomicBool>,
 }
 
 type Imports<'a> = State<'a, ImportState>;
@@ -329,6 +336,39 @@ pub async fn import_set_pattern(
     Ok(())
 }
 
+/// How these files are stored on Import: `keep`, a format to convert them to (`flac`,
+/// `aac`, `alac`), or with `null` the page's default.
+#[tauri::command]
+pub async fn import_set_convert_to(
+    files: Vec<Uuid>,
+    choice: Option<String>,
+    app: AppHandle,
+    state: Shared<'_>,
+    imports: Imports<'_>,
+) -> Result<(), String> {
+    let state = Arc::clone(&state);
+    let slot = Arc::clone(&imports.staging);
+    blocking(move || with_staging(&state, &slot, |s| s.set_convert_to(&files, choice))).await?;
+    changed(&app);
+    Ok(())
+}
+
+/// The page's conversion settings: how uncompressed files are stored by default, and
+/// AAC's bit rate.
+#[tauri::command]
+pub async fn import_set_conversion(
+    conversion: Conversion,
+    app: AppHandle,
+    state: Shared<'_>,
+    imports: Imports<'_>,
+) -> Result<(), String> {
+    let state = Arc::clone(&state);
+    let slot = Arc::clone(&imports.staging);
+    blocking(move || with_staging(&state, &slot, |s| s.set_conversion(conversion))).await?;
+    changed(&app);
+    Ok(())
+}
+
 /// What the tag editor shows for staged files.
 #[tauri::command]
 pub async fn import_editor_view(
@@ -522,6 +562,27 @@ pub async fn import_suggestion_cover(
 struct ImportProgress {
     done: usize,
     total: usize,
+    /// The file being converted, and how far (0 to 1).
+    converting: Option<String>,
+    fraction: Option<f64>,
+}
+
+impl ImportProgress {
+    fn files(done: usize, total: usize) -> Self {
+        Self {
+            done,
+            total,
+            converting: None,
+            fraction: None,
+        }
+    }
+}
+
+/// **Cancel** on the Import page: the running Import stops after the file being copied,
+/// or partway through the one being converted (which then stays staged).
+#[tauri::command]
+pub fn import_cancel(imports: Imports<'_>) {
+    imports.cancel.store(true, Ordering::Relaxed);
 }
 
 /// **Import**: copies every staged file that can go where the Library's pattern puts it
@@ -539,6 +600,8 @@ pub async fn import_run(
     let state = Arc::clone(&state);
     let slot = Arc::clone(&imports.staging);
     let progress = app.clone();
+    let cancel = Arc::clone(&imports.cancel);
+    cancel.store(false, Ordering::Relaxed);
     let result = blocking(move || {
         let app = progress;
         let device = state.data.device().map_err(err)?.device_id;
@@ -555,7 +618,29 @@ pub async fn import_run(
         };
         let total = plan.jobs.len();
         for (i, job) in plan.jobs.into_iter().enumerate() {
-            let copied = job.copy(&move_to_trash);
+            if cancel.load(Ordering::Relaxed) {
+                report.cancelled(&job);
+                continue;
+            }
+            let converting = job.converts_to().map(|_| job.name.clone());
+            let emit = |fraction: f64| {
+                let _ = app.emit(
+                    "import-progress",
+                    ImportProgress {
+                        converting: converting.clone(),
+                        fraction: Some(fraction),
+                        ..ImportProgress::files(i, total)
+                    },
+                );
+            };
+            if converting.is_some() {
+                emit(0.0);
+            }
+            let control = convert::Control {
+                cancel: Some(&cancel),
+                progress: Some(&emit),
+            };
+            let copied = job.copy_with(&move_to_trash, control);
             let slot = Arc::clone(&slot);
             let data = state.data.clone();
             let result = on_library(&state.library, move |l| {
@@ -572,11 +657,11 @@ pub async fn import_run(
                 Err(e) => {
                     // The Library went away or refused: stop, keeping what is done.
                     log::warn!("import stopped: {e}");
-                    let _ = app.emit("import-progress", ImportProgress { done: i, total });
+                    let _ = app.emit("import-progress", ImportProgress::files(i, total));
                     return Ok((report, Some(e)));
                 }
             }
-            let _ = app.emit("import-progress", ImportProgress { done: i + 1, total });
+            let _ = app.emit("import-progress", ImportProgress::files(i + 1, total));
         }
         Ok((report, None))
     })

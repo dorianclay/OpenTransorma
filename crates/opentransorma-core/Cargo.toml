@@ -13,6 +13,8 @@ repository.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 cpal = "0.18.2"
 ebur128 = "0.1.11"
+# Converting at Import (docs/spec/import.md): FLAC, encoded in pure Rust (Apache-2.0).
+flacenc = { version = "0.5.1", default-features = false }
 # Pinned: the DJ Data round-trip suite (tests/dj_data_round_trip.rs) must pass before any upgrade.
 lofty = "=0.25.5"
 log = "0.4.35"
@@ -44,6 +46,8 @@ libc = "0.2.191"
 # Per-device file IDs, read without recalling cloud-only files.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+# Converting to AAC at Import through Media Foundation's AAC encoder (the sink writer).
+windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_System_Com"] }
 
 # Lowering the loudness-measurement thread's priority.
 [target.'cfg(target_os = "linux")'.dependencies]
