@@ -2,6 +2,8 @@
 
 OpenTransorma is a music player for the music you already have, in a folder on your computer. Point it at that folder and it builds a library around it: browse by artist, album, genre and style, search, make playlists, fix tags, and play everything gaplessly. It's local-first: no account, no streaming, no server. Playlists, play history and your other decisions live in a small file inside the music folder, so the library travels with it. If the folder is synced by OneDrive or iCloud Drive, you can open it on another computer, and the app never downloads your whole collection just to scan it. It runs on macOS, Windows and Linux.
 
+<img width="1840" height="1196" alt="Screenshot 2026-12-06 at 13 52 42" src="https://github.com/user-attachments/assets/315e60fd-a578-4eb0-8ff3-a562203da9e2" />
+
 ## Beta
 
 The first release, **OpenTransorma (beta) 0.1.0**, does everything listed under [What it does](#what-it-does), but it's new, so keep a backup of your music folder. Known gaps:
