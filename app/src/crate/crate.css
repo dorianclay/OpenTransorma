@@ -394,10 +394,18 @@
   object-fit: cover;
 }
 
+/* The suggested cover's preview dialog is wider than the other prompts, and the
+   cover scales (up or down) to fill it, keeping its proportions within the window. */
+.prompt:has(.crate-suggest-cover-large) {
+  max-width: min(688px, 92vw);
+}
+
 .crate-suggest-cover-large {
   display: block;
-  max-width: min(480px, 70vw);
-  max-height: 60vh;
+  width: min(640px, 84vw, 68vh);
+  height: auto;
+  max-height: 68vh;
+  object-fit: contain;
   margin: 8px auto;
   border-radius: var(--radius);
 }

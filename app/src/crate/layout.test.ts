@@ -32,3 +32,16 @@ describe('Crate action buttons', () => {
     expect(rule('.crate-suggest-song-head')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto;/)
   })
 })
+
+describe('Suggested cover preview', () => {
+  it('widens its dialog so the cover never runs past the edge', () => {
+    expect(rule('.prompt:has(.crate-suggest-cover-large)')).toMatch(/max-width:\s*min\(688px, 92vw\);/)
+  })
+
+  it('scales the cover to a large size that fits the window, keeping its proportions', () => {
+    const large = rule('.crate-suggest-cover-large')
+    expect(large).toMatch(/width:\s*min\(640px, 84vw, 68vh\);/)
+    expect(large).toMatch(/max-height:\s*68vh;/)
+    expect(large).toMatch(/object-fit:\s*contain;/)
+  })
+})
