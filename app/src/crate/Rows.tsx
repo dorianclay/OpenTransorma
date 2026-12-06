@@ -83,11 +83,12 @@ function SongLabel({ song, id }: { song: SongRow | undefined; id: string }) {
   )
 }
 
-function ShowInFiles({ relPath }: { relPath: string | undefined }) {
+/** Opens Files at the song: its folders expanded, its row highlighted. */
+function ShowInFiles({ song, relPath }: { song: string; relPath: string | undefined }) {
   const { navigate } = useRouter()
   if (relPath === undefined) return null
   return (
-    <button type="button" className="button crate-fix" onClick={() => navigate({ view: 'files', folder: parentFolder(relPath) || undefined })}>
+    <button type="button" className="button crate-fix" onClick={() => navigate({ view: 'files', song })}>
       Show in Files
     </button>
   )
@@ -166,7 +167,7 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
             Retry write
           </FixButton>
           <EditTagsButton fix={fix} songs={[d.song]} />
-          <ShowInFiles relPath={songs.get(d.song)?.relPath} />
+          <ShowInFiles song={d.song} relPath={songs.get(d.song)?.relPath} />
           {dismiss}
         </>
       )
@@ -190,7 +191,7 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
           dismiss
         ) : (
           <>
-            <ShowInFiles relPath={songs.get(d.song)?.relPath} />
+            <ShowInFiles song={d.song} relPath={songs.get(d.song)?.relPath} />
             {dismiss}
           </>
         )
@@ -198,7 +199,7 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
     case 'unimportable':
       actions = (
         <>
-          <ShowInFiles relPath={songs.get(d.song)?.relPath} />
+          <ShowInFiles song={d.song} relPath={songs.get(d.song)?.relPath} />
           {dismiss}
         </>
       )

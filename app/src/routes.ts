@@ -11,7 +11,8 @@ export type Route =
   | { view: 'genres' }
   | { view: 'styles' }
   | { view: 'playlists'; folder?: string }
-  | { view: 'files'; folder?: string }
+  /** `folder` or `song`: one to show (expanded to, scrolled into view and highlighted). */
+  | { view: 'files'; folder?: string; song?: string }
   | { view: 'crate' }
   | { view: 'artist'; name: string }
   /** `song`: a Song on the Album to highlight and scroll into view. */
@@ -30,7 +31,7 @@ export function routePath(route: Route): string {
   const e = encodeURIComponent
   switch (route.view) {
     case 'files':
-      return route.folder ? `/files/${e(route.folder)}` : '/files'
+      return `${route.folder ? `/files/${e(route.folder)}` : '/files'}${route.song ? `?song=${e(route.song)}` : ''}`
     case 'playlists':
       return route.folder ? `/playlists/${e(route.folder)}` : '/playlists'
     case 'artist':

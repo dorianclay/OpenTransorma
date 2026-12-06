@@ -60,7 +60,7 @@ beforeEach(() => {
         return home
       case 'folder_listing':
         if (status.state !== 'open') throw 'no Library is open'
-        return { rootName: 'music', count: songs, subfolders: [] }
+        return { rootName: 'music', count: songs, subfolders: [], files: songs }
       case 'folder_page':
         return []
       case 'open_library_folder':

@@ -108,7 +108,7 @@ function View({
     case 'playlists':
       return <PlaylistsPage />
     case 'files':
-      return <FilesPage folder={route.folder} library={library} player={player} />
+      return <FilesPage folder={route.folder} song={route.song} library={library} player={player} />
     case 'crate':
       return <CratePage />
     case 'artist':
