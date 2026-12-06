@@ -102,7 +102,7 @@ function View({
     case 'artist':
       return <ArtistPage name={route.name} player={player} />
     case 'album':
-      return <AlbumPage artist={route.artist} title={route.title} player={player} />
+      return <AlbumPage artist={route.artist} title={route.title} song={route.song} player={player} />
     case 'genre':
       return <TaggedPage kind="genre" name={route.name} player={player} />
     case 'style':

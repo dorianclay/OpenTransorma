@@ -46,6 +46,10 @@ beforeEach(() => {
         return query in answers ? answers[query] : EMPTY
       case 'queue_play':
         return {}
+      case 'song_details':
+        return args!.id === 's1'
+          ? { song: DAFT.songs[0], album: { title: 'Discovery', albumArtist: 'Daft Punk' } }
+          : { song: DAFT.songs[1], album: null }
       case 'playlist_tree':
         return []
     }
@@ -157,15 +161,49 @@ describe('the search drop-down', () => {
     expect(route()).toEqual({ view: 'search', query: 'daft' })
   })
 
-  it('plays a Song with the shown Songs as a Queue started from the search', async () => {
+  it('opens a Song on an Album at that Album, with the Song to highlight', async () => {
     const box = showBox()
     await userEvent.type(box, 'daft')
-    await userEvent.click(await screen.findByRole('option', { name: /^Digital Love/ }))
+    await userEvent.click(await screen.findByRole('option', { name: /^One More Time/ }))
+    await vi.waitFor(() =>
+      expect(route()).toEqual({ view: 'album', artist: 'Daft Punk', title: 'Discovery', song: 's1' }),
+    )
+    expect(invoke).not.toHaveBeenCalledWith('queue_play', expect.anything())
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  })
+
+  it('opens a Song on no Album at its Song page, with Enter too', async () => {
+    const box = showBox()
+    await userEvent.type(box, 'daft')
+    await screen.findByRole('listbox')
+    // Artist, Album, then the Songs.
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+    await vi.waitFor(() => expect(route()).toEqual({ view: 'song', id: 's2' }))
+    expect(invoke).not.toHaveBeenCalledWith('queue_play', expect.anything())
+  })
+
+  it('plays a Song from its Play button or Shift+Enter, the shown Songs as a Queue started from the search', async () => {
+    const box = showBox()
+    await userEvent.type(box, 'daft')
+    await userEvent.click(await screen.findByRole('button', { name: 'Play Digital Love' }))
     expect(invoke).toHaveBeenCalledWith('queue_play', {
       songs: ['s1', 's2'],
       start: 1,
       source: { kind: 'search', query: 'daft' },
     })
+    expect(route()).toEqual({ view: 'home' })
+
+    invoke.mockClear()
+    await userEvent.type(box, ' ')
+    await userEvent.keyboard('{Backspace}')
+    await screen.findByRole('listbox')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Shift>}{Enter}{/Shift}')
+    expect(invoke).toHaveBeenCalledWith('queue_play', {
+      songs: ['s1', 's2'],
+      start: 0,
+      source: { kind: 'search', query: 'daft' },
+    })
+    expect(route()).toEqual({ view: 'home' })
   })
 
   it('offers "Did you mean" in the Library’s spelling when nothing matches', async () => {

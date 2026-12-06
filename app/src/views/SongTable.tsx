@@ -40,6 +40,8 @@ type Props = {
   /** Column headers sort the view. */
   sort?: Sort | null
   onSort?: (column: SortColumn) => void
+  /** A Song to highlight (select) and scroll into view once its row is loaded, e.g. one opened from search. */
+  reveal?: string
 }
 
 const COLUMNS: [SortColumn, string][] = [
@@ -88,6 +90,7 @@ export function SongTable({
   reorder,
   sort,
   onSort,
+  reveal,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState<number[]>([])
@@ -114,6 +117,27 @@ export function SongTable({
   useEffect(() => {
     if (count > 0) need?.(first, last)
   }, [need, first, last, count])
+
+  // Highlight `reveal` once, when its row is there: selected, scrolled to and focused.
+  const revealed = useRef<string | null>(null)
+  useEffect(() => {
+    if (!reveal || revealed.current === reveal) return
+    let index = -1
+    for (let i = 0; i < count; i++) {
+      if (rowAt(i)?.id === reveal) {
+        index = i
+        break
+      }
+    }
+    if (index < 0) return
+    revealed.current = reveal
+    setSelected([index])
+    anchor.current = index
+    virtualizer.scrollToIndex(index, { align: 'center' })
+    requestAnimationFrame(() => {
+      scrollRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true })
+    })
+  }, [reveal, count, rowAt, virtualizer])
 
   function play(index: number) {
     const song = rowAt(index)
