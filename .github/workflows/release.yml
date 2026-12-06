@@ -68,9 +68,13 @@ jobs:
             echo "Reusing draft release $id"
           else
             # Release notes: the install steps, then notes generated from PR titles.
+            # 0.x releases are betas: "OpenTransorma (beta) 0.1.0". They stay full
+            # releases (not pre-releases) so the updater's releases/latest finds them.
+            version="${TAG#v}"
+            if [ "${version%%.*}" = 0 ]; then title="OpenTransorma (beta) $version"; else title="OpenTransorma $version"; fi
             id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
               -f tag_name="$TAG" \
-              -f name="OpenTransorma ${TAG#v}" \
+              -f name="$title" \
               -F body=@.github/release-notes.md \
               -F draft=true \
               -F generate_release_notes=true \

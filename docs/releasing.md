@@ -20,6 +20,8 @@ A version tag `vX.Y.Z` builds every bundle into a **draft** GitHub Release: the 
    ```
 
    The workflow fails straight away if the tag doesn't match the version.
+
+   The draft is titled **OpenTransorma (beta) X.Y.Z** while the version is 0.x, and **OpenTransorma X.Y.Z** from 1.0. Publish it as a full release, not a pre-release: GitHub never counts a pre-release as the latest release, and installed apps look for updates at `releases/latest`.
 3. **Wait for the draft.** The Release workflow takes a while (the universal macOS build is the slowest). Its last job checks that every bundle and every `latest.json` platform (`darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `linux-x86_64`) made it in, then uploads `SHA256SUMS.txt`. If a build fails, fix it, then re-run the failed jobs: the draft and its assets are reused.
 4. **Edit the notes.** The draft's body is [`.github/release-notes.md`](../.github/release-notes.md) (install steps) followed by notes generated from PR titles. Tidy them up.
 5. **Manual checks** (spec: [CI and releases](spec/packaging.md#ci-and-releases)), with the draft's downloads:
