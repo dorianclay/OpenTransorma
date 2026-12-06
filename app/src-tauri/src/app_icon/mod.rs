@@ -3,14 +3,16 @@
 //! while the app runs and at every start.
 //!
 //! - macOS: the Dock icon, through `NSApplication.applicationIconImage` (on the main
-//!   thread). The default icon hands the Dock back the bundle's own.
+//!   thread). The default icon hands the Dock back the bundle's own. While the app isn't
+//!   running, the Dock tile plug-in shows it: see [`dock_tile`].
 //! - Windows and Linux: the main window's icon (title bar and taskbar).
 //!
-//! The bundle's icon (Finder, Explorer, the Dock before launch) is always the default:
-//! see [`bundle`].
+//! The bundle's icon (Finder, Explorer) is always the default: see [`bundle`].
 
 pub mod art;
 pub mod bundle;
+#[cfg(target_os = "macos")]
+pub mod dock_tile;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -35,13 +37,28 @@ pub fn load(data: &AppData) -> AppIconSettings {
 }
 
 /// At start: applies the saved icon, unless it is the default the bundle already shows.
+/// On macOS it always refreshes the Dock tile plug-in's copy, so it matches `device.json`.
 pub fn apply_saved(app: &AppHandle, data: &AppData) {
     let settings = load(data);
-    if !settings.is_default()
-        && let Err(e) = apply(app, &settings)
-    {
+    let result = if settings.is_default() {
+        publish_dock_tile(app, None)
+    } else {
+        apply(app, &settings)
+    };
+    if let Err(e) = result {
         log::warn!("couldn't set the app icon: {e}");
     }
+}
+
+/// Leaves the Dock tile plug-in `png` (`None`: the default) in the app's preferences.
+#[cfg(target_os = "macos")]
+fn publish_dock_tile(app: &AppHandle, png: Option<&[u8]>) -> Result<(), String> {
+    dock_tile::publish(&app.config().identifier, png)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn publish_dock_tile(_app: &AppHandle, _png: Option<&[u8]>) -> Result<(), String> {
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -123,7 +140,11 @@ fn apply(app: &AppHandle, settings: &AppIconSettings) -> Result<(), String> {
     use objc2_foundation::NSData;
 
     // The default: the bundle's own icon, which the Dock gets back from `nil`.
-    let png = (!settings.is_default()).then(|| bundle::icon_png(settings, 1024));
+    let png = dock_tile::image(settings);
+    // For the Dock while the app isn't running; the live icon below doesn't depend on it.
+    if let Err(e) = publish_dock_tile(app, png.as_deref()) {
+        log::warn!("couldn't save the icon for the Dock tile plug-in: {e}");
+    }
     app.run_on_main_thread(move || {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
