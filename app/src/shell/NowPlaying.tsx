@@ -1,6 +1,8 @@
-// The right sidebar (issue #7): the Song playing now — artwork, its Artists,
-// Album, Genres and Styles as jump-links, its Tags and its file — then the Queue.
+// The right sidebar (issues #7, #130): two tabs, Details (the Song playing now:
+// artwork, its Artists, Album, Genres and Styles as jump-links, its Tags and its
+// file) and the Queue, its label counting the Songs in it.
 import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import * as api from '../api'
 import type { SongDetails, SongRow } from '../api'
 import { useArtworkVersion } from '../browse/artwork'
@@ -12,28 +14,85 @@ import { Link } from '../router'
 import { SaveQueueButton } from '../playlists/Panels'
 import { concerns, useSongsChanged } from '../songsChanged'
 import { QueueList } from './QueueList'
+import type { RightTab } from './rightSidebar'
+import { queueTabLabel } from './rightSidebar'
 import { RIGHT_SIDEBAR_ID } from './Shell'
 
-export function NowPlayingSidebar({ player, open }: { player: Player; open: boolean }) {
+const TAB_ORDER: readonly RightTab[] = ['details', 'queue']
+const tabId = (tab: RightTab) => `${RIGHT_SIDEBAR_ID}-tab-${tab}`
+const panelId = (tab: RightTab) => `${RIGHT_SIDEBAR_ID}-panel-${tab}`
+
+/** The right sidebar. Only the chosen tab's panel is drawn. */
+export function NowPlayingSidebar({
+  player,
+  open,
+  tab,
+  onTab,
+}: {
+  player: Player
+  open: boolean
+  tab: RightTab
+  onTab: (tab: RightTab) => void
+}) {
   const queued = player.queue.entries.length
+  const tabRefs = useRef(new Map<RightTab, HTMLButtonElement>())
+  const labels: Record<RightTab, string> = { details: 'Details', queue: queueTabLabel(queued) }
+
+  // Left/Right (and Home/End) move between the tabs, as in any tab list.
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const at = TAB_ORDER.indexOf(tab)
+    const n = TAB_ORDER.length
+    const keys: Record<string, number> = { ArrowRight: (at + 1) % n, ArrowLeft: (at + n - 1) % n, Home: 0, End: n - 1 }
+    const to = keys[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    onTab(TAB_ORDER[to])
+    tabRefs.current.get(TAB_ORDER[to])?.focus()
+  }
+
   return (
-    <aside id={RIGHT_SIDEBAR_ID} className="sidebar sidebar-right" aria-label="Now playing and Queue" hidden={!open}>
-      <section className="now-playing-details scroll" aria-label="Now playing">
-        <h2 className="sidebar-heading">Now playing</h2>
-        {player.nowPlaying ? (
-          <NowPlayingDetails song={player.nowPlaying} downloading={player.queue.status === 'downloading'} />
-        ) : (
-          <p className="muted small">Nothing playing.</p>
-        )}
-      </section>
-      <section className="queue" aria-label="Queue">
-        <h2 className="sidebar-heading">Queue</h2>
-        <p className="muted small">
-          {queued === 0 ? 'The Queue is empty.' : `${queued} ${queued === 1 ? 'Song' : 'Songs'} in the Queue.`}
-        </p>
-        <SaveQueueButton empty={queued === 0} />
-        {queued > 0 && <QueueList player={player} />}
-      </section>
+    <aside id={RIGHT_SIDEBAR_ID} className="sidebar sidebar-right" aria-label="Details and queue" hidden={!open}>
+      <div className="sidebar-tabs" role="tablist" aria-label="Details and queue" onKeyDown={onKeyDown}>
+        {TAB_ORDER.map((t) => (
+          <button
+            key={t}
+            ref={(el) => {
+              if (el) tabRefs.current.set(t, el)
+              else tabRefs.current.delete(t)
+            }}
+            type="button"
+            role="tab"
+            id={tabId(t)}
+            className="sidebar-tab"
+            aria-selected={tab === t}
+            aria-controls={panelId(t)}
+            tabIndex={tab === t ? 0 : -1}
+            onClick={() => onTab(t)}
+          >
+            {labels[t]}
+          </button>
+        ))}
+      </div>
+      {tab === 'details' ? (
+        <section
+          id={panelId('details')}
+          role="tabpanel"
+          aria-labelledby={tabId('details')}
+          className="now-playing-details scroll"
+        >
+          {player.nowPlaying ? (
+            <NowPlayingDetails song={player.nowPlaying} downloading={player.queue.status === 'downloading'} />
+          ) : (
+            <p className="muted small">Nothing playing.</p>
+          )}
+        </section>
+      ) : (
+        <section id={panelId('queue')} role="tabpanel" aria-labelledby={tabId('queue')} className="queue">
+          {queued === 0 && <p className="muted small">The queue is empty.</p>}
+          <SaveQueueButton empty={queued === 0} />
+          {queued > 0 && <QueueList player={player} />}
+        </section>
+      )}
     </aside>
   )
 }
