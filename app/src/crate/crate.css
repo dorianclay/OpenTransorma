@@ -154,11 +154,14 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
   min-width: 0;
 }
 
 .crate-actions {
   display: flex;
+  flex: none;
+  margin-left: auto;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
@@ -345,7 +348,7 @@
 
 .crate-suggest-song-head {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px 12px;
 }
