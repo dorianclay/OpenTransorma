@@ -20,7 +20,7 @@ import { PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
 import { useTheme } from './theme'
 import { UpdatePrompt } from './updates/UpdatePrompt'
 import { FilesPage } from './views/FilesPage'
-import { CratePage } from './views/Pages'
+import { CratePage } from './crate/CratePage'
 
 const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
 

@@ -1,0 +1,449 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LibraryStatus, SongRow } from '../api'
+import { PlaylistOverlays } from '../playlists/Overlays'
+import { closeDialog } from '../playlists/store'
+import { RouterProvider } from '../router'
+import { Tabs } from '../shell/Shell'
+import type { Item, ItemKind, Overview, Show } from './api'
+import { CratePage } from './CratePage'
+import { guessQuery } from './kinds'
+
+const { invoke, open, listeners } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  open: vi.fn(),
+  listeners: new Map<string, Set<(e: { payload: unknown }) => void>>(),
+}))
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (name: string, handler: (e: { payload: unknown }) => void) => {
+    if (!listeners.has(name)) listeners.set(name, new Set())
+    listeners.get(name)!.add(handler)
+    return () => listeners.get(name)!.delete(handler)
+  },
+}))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open }))
+
+function emit(name: string, payload: unknown = null) {
+  act(() => listeners.get(name)?.forEach((h) => h({ payload })))
+}
+
+const song = (id: string, over: Partial<SongRow> = {}): SongRow => ({
+  id,
+  relPath: `Albums/${id}.mp3`,
+  title: `Song ${id}`,
+  artist: 'Artist',
+  album: null,
+  durationMs: 200_000,
+  status: 'present',
+  cloudOnly: false,
+  tagsState: 'read',
+  ...over,
+})
+
+const SONGS = new Map(['a', 'b', 'c', 'm', 'n1', 'n2', 'n3', 'x'].map((id) => [id, song(id)]))
+
+const item = (kind: ItemKind, subject: string, detail: Item['detail'], dismissed = false): Item => ({
+  kind,
+  subject,
+  dismissed,
+  detail,
+})
+
+/** Every item the fake backend has, by kind; dismissed ones in `dismissed`. */
+let active: Partial<Record<ItemKind, Item[]>>
+let dismissed: Partial<Record<ItemKind, Item[]>>
+let status: LibraryStatus
+let calls: [string, Record<string, unknown> | undefined][]
+let notReadYetBytes: number
+
+const OPEN: LibraryStatus = {
+  state: 'open',
+  libraryId: 'lib',
+  rootFolder: '/Music',
+  readOnly: null,
+  divergence: null,
+  activity: { kind: 'idle' },
+}
+
+const SECTIONS: [Overview['sections'][number]['section'], ItemKind[]][] = [
+  ['problems', ['write_failure', 'unimportable']],
+  ['needs_decision', ['missing', 'unresolved_match', 'recording_suggestion', 'playlist_changed', 'unmatched_entry']],
+  ['new', ['new']],
+  ['tag_gaps', ['tag_gap', 'loose_track', 'spelling_variant', 'suspicious_separator']],
+  ['not_read_yet', ['not_read_yet']],
+]
+
+/** Item counts, with a total for a kind that pages (more items than listed). */
+let totals: Partial<Record<ItemKind, number>>
+
+function overview(): Overview {
+  const count = (kind: ItemKind, show: Show) =>
+    show === 'active' ? (totals[kind] ?? active[kind]?.length ?? 0) : (dismissed[kind]?.length ?? 0)
+  const sections = SECTIONS.map(([section, kinds]) => ({
+    section,
+    active: kinds.reduce((n, k) => n + count(k, 'active'), 0),
+    dismissed: kinds.reduce((n, k) => n + count(k, 'dismissed'), 0),
+    kinds: kinds.map((kind) => ({ kind, active: count(kind, 'active'), dismissed: count(kind, 'dismissed') })),
+  }))
+  return {
+    // As the backend counts it: unmatched entries once per Playlist.
+    badge:
+      sections
+        .filter((s) => s.section === 'problems' || s.section === 'needs_decision')
+        .reduce((n, s) => n + s.active, 0) -
+      count('unmatched_entry', 'active') +
+      new Set((active.unmatched_entry ?? []).map((i) => (i.detail as { playlist: string }).playlist)).size,
+    dismissed: sections.reduce((n, s) => n + s.dismissed, 0),
+    sections,
+    notReadYetBytes,
+  }
+}
+
+beforeEach(() => {
+  invoke.mockReset()
+  open.mockReset()
+  listeners.clear()
+  closeDialog()
+  status = OPEN
+  calls = []
+  totals = {}
+  notReadYetBytes = 0
+  active = {
+    write_failure: [
+      item('write_failure', '7', {
+        type: 'writeFailure',
+        id: 7,
+        song: 'a',
+        attemptedAt: Date.UTC(2026, 0, 2),
+        fields: ['GENRE'],
+        reason: 'the file is locked',
+      }),
+    ],
+    missing: [item('missing', 'm', { type: 'missing', song: 'm', lastSeenAt: 0, playlists: 2, copies: ['x'] })],
+    unmatched_entry: [
+      item('unmatched_entry', '1:Mix.m3u8', {
+        type: 'unmatchedEntry',
+        relPath: 'Mix.m3u8',
+        playlist: 'p1',
+        playlistName: 'Mix',
+        ord: 1,
+        entry: '../Old/03 Lost Song.mp3',
+      }),
+      item('unmatched_entry', '4:Mix.m3u8', {
+        type: 'unmatchedEntry',
+        relPath: 'Mix.m3u8',
+        playlist: 'p1',
+        playlistName: 'Mix',
+        ord: 4,
+        entry: 'gone.flac',
+      }),
+    ],
+    new: ['n1', 'n2', 'n3'].map((id) => item('new', id, { type: 'song', song: id })),
+  }
+  dismissed = {
+    loose_track: [item('loose_track', 'c', { type: 'song', song: 'c' }, true)],
+  }
+  invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+    calls.push([cmd, args])
+    switch (cmd) {
+      case 'library_status':
+        return status
+      case 'crate_overview':
+        return overview()
+      case 'crate_items': {
+        const kind = args!.kind as ItemKind
+        const show = args!.show as Show
+        const offset = args!.offset as number
+        const all = (show === 'active' ? active : dismissed)[kind] ?? []
+        const items = all.slice(offset, offset + (args!.limit as number))
+        const ids = new Set(
+          items.flatMap((i) => {
+            const d = i.detail as Record<string, unknown>
+            return [d.song, d.other, ...((d.copies as string[]) ?? []), ...((d.candidates as string[]) ?? [])].filter(
+              (x): x is string => typeof x === 'string',
+            )
+          }),
+        )
+        return {
+          kind,
+          total: show === 'active' ? (totals[kind] ?? all.length) : all.length,
+          offset,
+          items,
+          songs: [...ids].flatMap((id) => SONGS.get(id) ?? []),
+        }
+      }
+      case 'search_library':
+        return {
+          songs: [song('found', { title: 'Lost Song', relPath: 'New/Lost Song.mp3' })],
+          moreSongs: false,
+          artists: { items: [], more: false },
+          albums: { items: [], more: false },
+          suggestion: null,
+        }
+      case 'crate_gap_checklist':
+        return ['TITLE', 'ARTIST', 'ALBUMARTIST', 'GENRE', 'YEAR', 'COVER']
+      case 'crate_retry_write':
+      case 'crate_pick_spelling':
+        return { saved: 1, unchanged: 0, skipped: [], conflicts: [], failed: [] }
+      case 'crate_reimport_playlist':
+        return { entries: 3, unresolved: [] }
+      default:
+        return null
+    }
+  })
+})
+
+function renderCrate() {
+  return render(
+    <RouterProvider initial={{ view: 'crate' }}>
+      <Tabs />
+      <CratePage />
+      <PlaylistOverlays />
+    </RouterProvider>,
+  )
+}
+
+const called = (cmd: string) => calls.filter(([c]) => c === cmd).map(([, a]) => a)
+const section = (name: string) => screen.getByRole('region', { name })
+const kindList = (name: string) => screen.getByRole('list', { name })
+
+async function openSection(name: string) {
+  const toggle = within(section(name)).getAllByRole('button', { expanded: false })[0]
+  await userEvent.click(toggle)
+}
+
+describe('Housekeeping Crate', () => {
+  it('badges the tab with Problems and Needs a decision only, and follows crate-changed', async () => {
+    renderCrate()
+    const tab = within(screen.getByRole('navigation', { name: 'Library' })).getByRole('link', { name: /Housekeeping/ })
+    // 1 failed write + 1 Missing + 1 Playlist with unmatched entries; New doesn't count.
+    await waitFor(() => expect(tab).toHaveTextContent('Housekeeping3'))
+    active.missing = []
+    emit('crate-changed')
+    await waitFor(() => expect(tab).toHaveTextContent('Housekeeping2'))
+    active = {}
+    emit('crate-changed')
+    await waitFor(() => expect(tab).toHaveTextContent(/^Housekeeping$/))
+  })
+
+  it('lists sections most urgent first with counts, the gentler ones closed', async () => {
+    renderCrate()
+    await screen.findByRole('region', { name: 'Problems' })
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(titles).toEqual(['▾Problems1', '▾Needs a decision3', '▸New3', '▸Tag gaps0', '▸Not read yet0'])
+    expect(await within(section('Problems')).findByText(/Couldn't write Genre: the file is locked/)).toBeInTheDocument()
+    expect(within(section('New')).queryByRole('list')).not.toBeInTheDocument()
+  })
+
+  it('retries a failed write, and the item leaves at once', async () => {
+    renderCrate()
+    const problems = await screen.findByRole('region', { name: 'Problems' })
+    await userEvent.click(await within(problems).findByRole('button', { name: 'Retry write' }))
+    expect(called('crate_retry_write')).toEqual([{ failure: 7, allowDownloads: false }])
+    expect(within(kindList('Failed tag writes')).queryByText('Song a')).not.toBeInTheDocument()
+  })
+
+  it('relinks a Missing Song through a file chooser in its folder, swaps in a copy, or removes it', async () => {
+    renderCrate()
+    const needs = await screen.findByRole('region', { name: 'Needs a decision' })
+    open.mockResolvedValueOnce('/Music/Moved/m.mp3')
+    await userEvent.click(await within(needs).findByRole('button', { name: 'Relink…' }))
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: '/Music/Albums', directory: false }))
+    await waitFor(() => expect(called('crate_relink')).toEqual([{ song: 'm', path: '/Music/Moved/m.mp3' }]))
+
+    // It comes back (say the relink failed elsewhere): Swap in and Remove.
+    emit('crate-changed')
+    await userEvent.click(await within(needs).findByRole('button', { name: 'Swap in another copy…' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Song x/ }))
+    expect(called('crate_swap_in')).toEqual([{ song: 'm', replacement: 'x' }])
+
+    emit('crate-changed')
+    await userEvent.click(await within(needs).findByRole('button', { name: 'Remove' }))
+    const dialog = screen.getByRole('dialog', { name: 'Remove Song m?' })
+    expect(dialog).toHaveTextContent('It leaves the Library and 2 Playlists. Its Plays stay in Listening History.')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+    expect(called('crate_remove')).toEqual([{ songs: ['m'] }])
+  })
+
+  it('lists unmatched playlist entries under their Playlist, with Find… and Remove entry', async () => {
+    renderCrate()
+    const list = await waitFor(() => kindList('Playlist entries that matched no Song'))
+    expect(within(list).getAllByRole('link', { name: 'Mix' })).toHaveLength(1)
+
+    await userEvent.click(within(list).getAllByRole('button', { name: 'Find…' })[0])
+    const dialog = screen.getByRole('dialog', { name: 'Find the Song for this entry' })
+    expect(within(dialog).getByRole('textbox')).toHaveValue('Lost Song')
+    await userEvent.click(await within(dialog).findByRole('button', { name: /Lost Song/ }))
+    expect(called('crate_find_entry')).toEqual([{ subject: '1:Mix.m3u8', song: 'found' }])
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(list).queryByText('../Old/03 Lost Song.mp3')).not.toBeInTheDocument()
+
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove entry' }))
+    expect(called('crate_remove_entry')).toEqual([{ subject: '4:Mix.m3u8' }])
+  })
+
+  it('dismisses an item, and the Dismissed filter shows dismissed ones to undismiss', async () => {
+    renderCrate()
+    const list = await waitFor(() => kindList('Missing Songs'))
+    await userEvent.click(within(list).getByRole('button', { name: 'Dismiss' }))
+    expect(called('crate_dismiss')).toEqual([{ kind: 'missing', subjects: ['m'] }])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dismissed (1)' }))
+    await openSection('Tag gaps')
+    const loose = await waitFor(() => kindList('Loose tracks'))
+    expect(called('crate_items').at(-1)).toEqual({ kind: 'loose_track', show: 'dismissed', offset: 0, limit: 50 })
+    await userEvent.click(within(loose).getByRole('button', { name: 'Undismiss' }))
+    expect(called('crate_undismiss')).toEqual([{ kind: 'loose_track', subjects: ['c'] }])
+  })
+
+  it('marks New Songs reviewed: a selection, or all after asking', async () => {
+    renderCrate()
+    await screen.findByRole('region', { name: 'New' })
+    await openSection('New')
+    const list = await waitFor(() => kindList('New Songs'))
+    const boxes = within(list).getAllByRole('checkbox', { name: 'Select' })
+    await userEvent.click(boxes[0])
+    await userEvent.click(boxes[2])
+    const bar = screen.getByRole('toolbar', { name: '2 selected' })
+    await userEvent.click(within(bar).getByRole('button', { name: 'Mark reviewed' }))
+    expect(called('crate_mark_reviewed')).toEqual([{ songs: ['n1', 'n3'] }])
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+
+    await userEvent.click(within(list).getByRole('button', { name: 'Dismiss' }))
+    expect(called('crate_dismiss')).toEqual([{ kind: 'new', subjects: ['n2'] }])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mark all reviewed' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark all reviewed' }))
+    expect(called('crate_mark_reviewed').at(-1)).toEqual({ songs: null })
+  })
+
+  it('pages a long list', async () => {
+    active.new = Array.from({ length: 120 }, (_, i) => item('new', `s${i}`, { type: 'song', song: `s${i}` }))
+    renderCrate()
+    await screen.findByRole('region', { name: 'New' })
+    await openSection('New')
+    expect(await screen.findByText('1–50 of 120')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('51–100 of 120')).toBeInTheDocument()
+    expect(called('crate_items').at(-1)).toMatchObject({ kind: 'new', offset: 50, limit: 50 })
+  })
+
+  it('shows the Crate of a read-only Library with its fixes off, saying why', async () => {
+    status = { ...OPEN, readOnly: { reason: 'openElsewhere', deviceName: 'Studio Mac' } }
+    renderCrate()
+    expect(await screen.findByText('Fixes are off: Studio Mac has this Library open for changes.')).toBeInTheDocument()
+    const retry = await within(section('Problems')).findByRole('button', { name: 'Retry write' })
+    expect(retry).toBeDisabled()
+    expect(retry).toHaveAttribute('title', 'Fixes are off: Studio Mac has this Library open for changes.')
+    expect(within(section('Needs a decision')).getByRole('button', { name: 'Relink…' })).toBeDisabled()
+  })
+
+  it('picks the spelling to keep, splits or never splits a joiner, and links Recordings', async () => {
+    active = {
+      spelling_variant: [
+        item('spelling_variant', 'artist\u001facdc', {
+          type: 'spellingVariant',
+          field: 'artist',
+          spellings: [
+            { value: 'AC/DC', songs: 12 },
+            { value: 'Ac/Dc', songs: 1 },
+          ],
+        }),
+      ],
+      suspicious_separator: [
+        item('suspicious_separator', 'b', {
+          type: 'suspiciousSeparator',
+          song: 'b',
+          facet: 'artist',
+          field: 'ARTIST',
+          value: 'A feat. B',
+          joiners: [' feat. '],
+        }),
+      ],
+      recording_suggestion: [item('recording_suggestion', 'a+b', { type: 'recordingSuggestion', song: 'a', other: 'b' })],
+    }
+    renderCrate()
+    await screen.findByRole('region', { name: 'Tag gaps' })
+    await openSection('Tag gaps')
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep “AC/DC”' }))
+    expect(called('crate_pick_spelling')).toEqual([{ subject: 'artist\u001facdc', spelling: 'AC/DC', allowDownloads: false }])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Split on “feat.”' }))
+    expect(called('crate_split_on')).toEqual([{ facet: 'artist', joiner: ' feat. ', scope: { type: 'library' } }])
+    emit('crate-changed')
+    await userEvent.click(await screen.findByRole('button', { name: 'More ways to split on “feat.”' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'For this Song only' }))
+    expect(called('crate_split_on').at(-1)).toEqual({
+      facet: 'artist',
+      joiner: ' feat. ',
+      scope: { type: 'song', song: 'b' },
+    })
+    emit('crate-changed')
+    await userEvent.click(await screen.findByRole('button', { name: 'Never split' }))
+    expect(called('crate_never_split')).toEqual([{ facet: 'artist', value: 'A feat. B' }])
+
+    await userEvent.click(within(section('Needs a decision')).getByRole('button', { name: 'Accept link' }))
+    expect(called('crate_accept_link')).toEqual([{ song: 'a', other: 'b' }])
+  })
+
+  it('re-imports a changed playlist file after asking, or keeps mine; picks the right match', async () => {
+    active = {
+      playlist_changed: [
+        item('playlist_changed', 'Mix.m3u8', {
+          type: 'playlistChanged',
+          relPath: 'Mix.m3u8',
+          playlist: 'p1',
+          playlistName: 'Mix',
+          changedAt: 0,
+        }),
+      ],
+      unresolved_match: [
+        item('unresolved_match', 'x.mp3', { type: 'unresolvedMatch', relPath: 'x.mp3', size: 1, mtime: 1, candidates: ['a', 'b'] }),
+      ],
+    }
+    renderCrate()
+    const needs = await screen.findByRole('region', { name: 'Needs a decision' })
+    await userEvent.click(await within(needs).findByRole('button', { name: 'Re-import' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Re-import Mix?' })).getByRole('button', { name: 'Re-import' }))
+    expect(called('crate_reimport_playlist')).toEqual([{ relPath: 'Mix.m3u8' }])
+    emit('crate-changed')
+    await userEvent.click(await within(needs).findByRole('button', { name: 'Keep mine' }))
+    expect(called('crate_keep_my_playlist')).toEqual([{ relPath: 'Mix.m3u8' }])
+
+    await userEvent.click(within(needs).getByRole('button', { name: 'This one: Song b' }))
+    expect(called('crate_pick_match')).toEqual([{ relPath: 'x.mp3', song: 'b' }])
+  })
+
+  it('edits the tag-gap checklist', async () => {
+    renderCrate()
+    await screen.findByRole('region', { name: 'Tag gaps' })
+    await userEvent.click(screen.getByRole('button', { name: 'Checklist…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Tag gap checklist' })
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Style' }))
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Cover art/ }))
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Another field' }), 'mood{Enter}')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(called('crate_set_gap_checklist')).toEqual([
+      { fields: ['TITLE', 'ARTIST', 'ALBUMARTIST', 'GENRE', 'YEAR', 'STYLE', 'MOOD'] },
+    ])
+  })
+
+  it('shows how much is not read yet, and says Download & read is coming', async () => {
+    active = { not_read_yet: [item('not_read_yet', 'c', { type: 'song', song: 'c' })] }
+    notReadYetBytes = 1_900_000_000
+    renderCrate()
+    await screen.findByRole('region', { name: 'Not read yet' })
+    await openSection('Not read yet')
+    expect(screen.getByText(/1 file \(1\.9 GB\) only in the cloud/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download & read' })).toBeDisabled()
+    expect(screen.getByText('Download & read is coming in a later version.')).toBeInTheDocument()
+  })
+
+  it('guesses what an unmatched entry names', () => {
+    expect(guessQuery('../Old/03 Lost Song.mp3')).toBe('Lost Song')
+    expect(guessQuery('C:\\Music\\Artist - Title.flac')).toBe('Artist - Title')
+    expect(guessQuery('http://radio/stream')).toBe('stream')
+  })
+})

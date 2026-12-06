@@ -5,6 +5,7 @@ import { songName } from '../player'
 import type { Route } from '../routes'
 import { Link } from '../router'
 import { useRouter } from '../routes'
+import { CrateBadge } from '../crate/Badge'
 import { PlaylistsPanel } from '../playlists/Panels'
 import { SearchBox } from '../search/SearchBox'
 import type { ThemeChoice } from '../theme'
@@ -97,6 +98,7 @@ export function Tabs() {
           aria-current={active === to.view ? 'page' : undefined}
         >
           {label}
+          {to.view === 'crate' && <CrateBadge />}
         </Link>
       ))}
     </nav>

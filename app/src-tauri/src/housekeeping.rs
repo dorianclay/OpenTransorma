@@ -297,3 +297,31 @@ pub async fn crate_set_gap_checklist(
     })
     .await
 }
+
+/// **Find…** for a playlist entry that matched no Song: `song` goes into its Playlist
+/// where the entry stood. Returns the position.
+#[tauri::command]
+pub async fn crate_find_entry(
+    subject: String,
+    song: SongId,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<usize, String> {
+    change(app, state.library.clone(), true, move |l| {
+        housekeeping::find_unmatched_entry(l, &subject, song)
+    })
+    .await
+}
+
+/// **Remove entry**: forgets a playlist entry that matched no Song.
+#[tauri::command]
+pub async fn crate_remove_entry(
+    subject: String,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<(), String> {
+    change(app, state.library.clone(), false, move |l| {
+        housekeeping::remove_unmatched_entry(l, &subject)
+    })
+    .await
+}

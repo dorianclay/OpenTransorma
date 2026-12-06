@@ -107,6 +107,7 @@ pub(super) fn collect(library: &Library, kind: ItemKind) -> Result<Vec<Found>, C
         ItemKind::UnresolvedMatch => unresolved_matches(conn)?,
         ItemKind::RecordingSuggestion => recording_suggestions(library)?,
         ItemKind::PlaylistChanged => changed_playlists(conn)?,
+        ItemKind::UnmatchedEntry => unmatched_entries(conn)?,
         ItemKind::New => new_songs(conn)?,
         ItemKind::TagGap => tag_gaps(conn, &super::actions::checklist_in(conn)?)?,
         ItemKind::LooseTrack => loose_tracks(conn)?,
@@ -325,6 +326,54 @@ fn changed_playlists(conn: &Connection) -> rusqlite::Result<Vec<Found>> {
         ));
     }
     Ok(out)
+}
+
+/// Entries of imported playlist files that matched no Song, grouped by Playlist (by
+/// name, then file) in file order. Only while their Playlist exists. Based on the
+/// entry's text.
+fn unmatched_entries(conn: &Connection) -> rusqlite::Result<Vec<Found>> {
+    let mut stmt = conn.prepare(
+        "SELECT i.rel_path, i.playlist_id, p.name, u.ord, u.entry
+         FROM playlist_import_unresolved u
+         JOIN playlist_import i ON i.id = u.import_id
+         JOIN playlist p ON p.id = i.playlist_id
+         ORDER BY p.name COLLATE NOCASE, i.rel_path, u.ord",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let rel_path: String = r.get(0)?;
+        let Ok(playlist) = uuid::Uuid::from_slice(&r.get::<_, Vec<u8>>(1)?) else {
+            continue;
+        };
+        let ord: i64 = r.get(3)?;
+        let ord = usize::try_from(ord).unwrap_or(0);
+        let entry: String = r.get(4)?;
+        out.push(found(
+            ItemKind::UnmatchedEntry,
+            unmatched_subject(&rel_path, ord),
+            Detail::UnmatchedEntry {
+                rel_path,
+                playlist: PlaylistId(playlist),
+                playlist_name: r.get(2)?,
+                ord,
+                entry: entry.clone(),
+            },
+            Basis::new().text(&entry),
+        ));
+    }
+    Ok(out)
+}
+
+/// An unmatched entry's subject: its position, `:`, and the playlist file's path.
+pub(super) fn unmatched_subject(rel_path: &str, ord: usize) -> String {
+    format!("{ord}:{rel_path}")
+}
+
+/// The playlist file's path and the entry's position, from its subject.
+pub(super) fn parse_unmatched_subject(subject: &str) -> Option<(&str, usize)> {
+    let (ord, rel_path) = subject.split_once(':')?;
+    Some((rel_path, ord.parse().ok()?))
 }
 
 /// Songs first seen after the first scan and not reviewed, newest first.

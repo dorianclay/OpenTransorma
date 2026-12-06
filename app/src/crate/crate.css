@@ -1,0 +1,261 @@
+/* The Housekeeping Crate page and its tab badge. */
+
+.crate-badge {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.crate-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.crate-filter {
+  display: flex;
+  gap: 4px;
+}
+
+.crate-filter .pill[aria-pressed='true'] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: transparent;
+}
+
+.crate-readonly {
+  margin: 0 0 12px;
+}
+
+.crate-section {
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.crate-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+}
+
+.crate-section-head h2 {
+  font-size: 16px;
+}
+
+.crate-section-head h2 button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-weight: 600;
+}
+
+.crate-section-head h2 button:hover {
+  background: var(--chip);
+}
+
+.crate-chevron {
+  width: 1em;
+  color: var(--muted);
+}
+
+.crate-count {
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.crate-nothing,
+.crate-loading {
+  padding: 4px 16px 12px;
+}
+
+.crate-kind {
+  padding: 4px 16px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.crate-kind-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+
+.crate-kind-head h3 {
+  margin: 0;
+  font-size: 14px;
+  flex: 1;
+}
+
+.crate-bulk,
+.crate-pager,
+.crate-download {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.crate-download {
+  padding: 8px 16px;
+}
+
+.crate-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.crate-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.crate-item.selectable {
+  grid-template-columns: auto 1fr auto;
+}
+
+.crate-item > .crate-failure {
+  grid-column: 1 / -1;
+}
+
+.crate-playlist {
+  padding: 10px 0 4px;
+  font-weight: 600;
+}
+
+.crate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.crate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.crate-fix {
+  padding: 3px 12px;
+  font-size: 13px;
+}
+
+.crate-song {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.crate-path {
+  flex-basis: 100%;
+}
+
+.crate-choices {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.crate-choices li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.crate-entry {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.crate-spelling {
+  font-weight: 500;
+}
+
+.crate-find {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.crate-find-song {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+}
+
+.crate-find-song:hover {
+  background: var(--chip);
+}
+
+.crate-checklist {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 16px;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+
+.crate-other {
+  display: flex;
+  gap: 8px;
+}
+
+.crate-other input {
+  flex: 1;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.crate-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -38,10 +38,10 @@ use crate::scan::ScanError;
 use items::{Found, collect};
 
 pub use actions::{
-    PlaylistReimport, SplitScope, accept_link, clear_write_failures, dismiss, gap_checklist,
-    keep_my_playlist, mark_all_reviewed, mark_reviewed, never_split, pick_match,
+    PlaylistReimport, SplitScope, accept_link, clear_write_failures, dismiss, find_unmatched_entry,
+    gap_checklist, keep_my_playlist, mark_all_reviewed, mark_reviewed, never_split, pick_match,
     record_write_failure, reimport_playlist, reject_link, relink, remove_missing,
-    set_gap_checklist, split_on, swap_in, undismiss, variant_songs,
+    remove_unmatched_entry, set_gap_checklist, split_on, swap_in, undismiss, variant_songs,
 };
 pub(crate) use items::{parse_variant_subject, variant_key};
 
@@ -138,6 +138,9 @@ pub enum ItemKind {
     RecordingSuggestion,
     /// An imported playlist file that changed on disk.
     PlaylistChanged,
+    /// An entry of an imported playlist file that matched no Song
+    /// (`playlist_import_unresolved`), shown under its Playlist.
+    UnmatchedEntry,
     /// A Song first seen after the first scan, not reviewed yet.
     New,
     /// Fields on the Library's checklist that a Song leaves empty.
@@ -154,13 +157,14 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
-    pub const ALL: [ItemKind; 12] = [
+    pub const ALL: [ItemKind; 13] = [
         ItemKind::WriteFailure,
         ItemKind::Unimportable,
         ItemKind::Missing,
         ItemKind::UnresolvedMatch,
         ItemKind::RecordingSuggestion,
         ItemKind::PlaylistChanged,
+        ItemKind::UnmatchedEntry,
         ItemKind::New,
         ItemKind::TagGap,
         ItemKind::LooseTrack,
@@ -178,6 +182,7 @@ impl ItemKind {
             ItemKind::UnresolvedMatch => "unresolved_match",
             ItemKind::RecordingSuggestion => "recording_suggestion",
             ItemKind::PlaylistChanged => "playlist_changed",
+            ItemKind::UnmatchedEntry => "unmatched_entry",
             ItemKind::New => "new",
             ItemKind::TagGap => "tag_gap",
             ItemKind::LooseTrack => "loose_track",
@@ -193,7 +198,8 @@ impl ItemKind {
             ItemKind::Missing
             | ItemKind::UnresolvedMatch
             | ItemKind::RecordingSuggestion
-            | ItemKind::PlaylistChanged => Section::NeedsDecision,
+            | ItemKind::PlaylistChanged
+            | ItemKind::UnmatchedEntry => Section::NeedsDecision,
             ItemKind::New => Section::New,
             ItemKind::TagGap
             | ItemKind::LooseTrack
@@ -292,6 +298,16 @@ pub enum Detail {
         playlist_name: String,
         changed_at: i64,
     },
+    UnmatchedEntry {
+        /// The playlist file, root-relative.
+        rel_path: String,
+        playlist: PlaylistId,
+        playlist_name: String,
+        /// Its position among the file's entries, counted from 0.
+        ord: usize,
+        /// The entry as written in the file.
+        entry: String,
+    },
     TagGap {
         song: SongId,
         /// The checklist fields it leaves empty.
@@ -326,7 +342,9 @@ impl Detail {
                 .collect(),
             Detail::UnresolvedMatch { candidates, .. } => candidates.clone(),
             Detail::RecordingSuggestion { song, other } => vec![*song, *other],
-            Detail::PlaylistChanged { .. } | Detail::SpellingVariant { .. } => Vec::new(),
+            Detail::PlaylistChanged { .. }
+            | Detail::UnmatchedEntry { .. }
+            | Detail::SpellingVariant { .. } => Vec::new(),
         }
     }
 }
@@ -387,7 +405,7 @@ pub struct SectionCount {
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
     /// The Crate tab's badge: the active items that need the user (Problems and Needs
-    /// a decision). New, Tag gaps and Not read yet are counted in their sections only,
+    /// a decision), unmatched playlist entries counting once per Playlist. New, Tag gaps and Not read yet are counted in their sections only,
     /// so a big Library's gentler housekeeping doesn't swamp it.
     pub badge: usize,
     /// Every dismissed item still in the Crate's data (the Dismissed filter).
@@ -410,6 +428,7 @@ pub fn overview(library: &Library) -> Result<Overview, CrateError> {
             kinds: Vec::new(),
         })
         .collect();
+    let mut badge = 0;
     for kind in ItemKind::ALL {
         let found = collect(library, kind)?;
         let mut count = KindCount {
@@ -417,12 +436,24 @@ pub fn overview(library: &Library) -> Result<Overview, CrateError> {
             active: 0,
             dismissed: 0,
         };
+        // Unmatched playlist entries count once per Playlist in the badge.
+        let mut playlists = HashSet::new();
         for f in &found {
             if dismissals.hides(conn, kind, f)? {
                 count.dismissed += 1;
             } else {
                 count.active += 1;
+                if let Detail::UnmatchedEntry { playlist, .. } = &f.item.detail {
+                    playlists.insert(*playlist);
+                }
             }
+        }
+        if kind.section().in_badge() {
+            badge += if kind == ItemKind::UnmatchedEntry {
+                playlists.len()
+            } else {
+                count.active
+            };
         }
         let section = sections
             .iter_mut()
@@ -439,11 +470,7 @@ pub fn overview(library: &Library) -> Result<Overview, CrateError> {
         |r| r.get(0),
     )?;
     Ok(Overview {
-        badge: sections
-            .iter()
-            .filter(|s| s.section.in_badge())
-            .map(|s| s.active)
-            .sum(),
+        badge,
         dismissed: sections.iter().map(|s| s.dismissed).sum(),
         sections,
         not_read_yet_bytes: u64::try_from(not_read_yet_bytes).unwrap_or(0),
