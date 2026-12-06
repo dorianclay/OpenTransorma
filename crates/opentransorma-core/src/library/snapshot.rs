@@ -544,7 +544,10 @@ pub(crate) fn remove_if_exists(path: &Path) {
     if let Err(e) = std::fs::remove_file(path)
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        log::warn!("could not remove {}: {e}", path.display());
+        log::warn!(
+            "could not remove {}: {e}",
+            path.file_name().unwrap_or_default().display()
+        );
     }
 }
 

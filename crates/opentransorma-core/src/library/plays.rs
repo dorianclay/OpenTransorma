@@ -115,10 +115,8 @@ impl Library {
         heard: &HeardPlay,
     ) -> Result<Option<Play>, LibraryError> {
         let Some(song) = self.song_at(&heard.path)? else {
-            log::warn!(
-                "not recording a Play of {}: not a Song of this Library",
-                heard.path.display()
-            );
+            log::warn!("not recording a Play: not a Song of this Library");
+            log::debug!("not recording a Play of {}", heard.path.display());
             return Ok(None);
         };
         let play = Play {
@@ -176,7 +174,7 @@ impl Library {
             match read_after(&path, folded) {
                 Ok(Some((start, bytes))) => new.push((key, folded, start, bytes)),
                 Ok(None) => {}
-                Err(e) => log::warn!("couldn't read Plays from {}: {e}", path.display()),
+                Err(e) => log::warn!("couldn't read Plays from {key}: {e}"),
             }
         }
         if new.is_empty() {
@@ -249,13 +247,15 @@ impl Library {
         let path = self.event_file(play);
         if let Err(e) = append_line(&path, &line) {
             log::warn!(
-                "couldn't write a Play to {}: {e}; keeping it in app-data until the Root \
-                 Folder can be written",
-                path.display()
+                "couldn't write a Play to its event file: {e}; keeping it in app-data until \
+                 the Root Folder can be written"
             );
             let pending = self.dir.join(PENDING_FILE);
             if let Err(e) = append_line(&pending, &line) {
-                log::error!("couldn't keep a Play in {}: {e}", pending.display());
+                log::error!(
+                    "couldn't keep a Play in {}: {e}",
+                    pending.file_name().unwrap_or_default().display()
+                );
             }
         }
     }
@@ -268,7 +268,10 @@ impl Library {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return,
             Err(e) => {
-                log::warn!("couldn't read {}: {e}", pending.display());
+                log::warn!(
+                    "couldn't read {}: {e}",
+                    pending.file_name().unwrap_or_default().display()
+                );
                 return;
             }
         };
@@ -278,7 +281,10 @@ impl Library {
                 continue;
             }
             let Ok(event) = serde_json::from_slice::<PlayEvent>(line) else {
-                log::warn!("dropping a damaged line from {}", pending.display());
+                log::warn!(
+                    "dropping a damaged line from {}",
+                    pending.file_name().unwrap_or_default().display()
+                );
                 continue;
             };
             // On failure the whole file stays; lines already moved are folded once.
@@ -287,7 +293,10 @@ impl Library {
             }
         }
         if let Err(e) = std::fs::remove_file(&pending) {
-            log::warn!("couldn't remove {}: {e}", pending.display());
+            log::warn!(
+                "couldn't remove {}: {e}",
+                pending.file_name().unwrap_or_default().display()
+            );
         }
     }
 

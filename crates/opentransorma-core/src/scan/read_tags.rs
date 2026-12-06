@@ -122,7 +122,7 @@ fn local_audio_key(path: &Path) -> Option<AudioKey> {
     match audio_key::audio_key(path) {
         Ok(key) => Some(key),
         Err(e) => {
-            log::info!("no audio key for {}: {e}", path.display());
+            log::debug!("no audio key for {}: {e}", path.display());
             None
         }
     }
@@ -260,12 +260,14 @@ impl TagReading {
             match outcome {
                 Outcome::Read(..) => self.progress.read += 1,
                 Outcome::Unimportable { reason, .. } => {
-                    log::info!("unimportable: {}: {reason}", job.path.display());
+                    log::debug!("unimportable: {}: {reason}", job.path.display());
                     self.progress.unimportable += 1;
                 }
                 Outcome::Deferred => self.progress.deferred += 1,
                 Outcome::Failed(e) => {
-                    log::warn!("couldn't read {}: {e}", job.path.display());
+                    // The path only at Debug: the log file is for sharing (#168).
+                    log::warn!("couldn't read a file's Tags: {e}");
+                    log::debug!("couldn't read {}: {e}", job.path.display());
                     self.progress.failed += 1;
                 }
             }
@@ -531,8 +533,8 @@ pub(crate) fn record_written(
                 ])?;
         }
         // Then the watcher or the next scan finds it changed and reads it again.
-        Ok(_) => log::info!("{rel_path} isn't a file after its Tags were written"),
-        Err(e) => log::info!("couldn't look at {rel_path} after writing its Tags: {e}"),
+        Ok(_) => log::debug!("{rel_path} isn't a file after its Tags were written"),
+        Err(e) => log::debug!("couldn't look at {rel_path} after writing its Tags: {e}"),
     }
     let p = &tags.properties;
     let f = tags.song_fields();

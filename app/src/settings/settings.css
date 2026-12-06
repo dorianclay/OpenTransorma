@@ -63,6 +63,17 @@
   font: inherit;
 }
 
+/* A folder path (Diagnostics → Log file): selectable, so it can be copied. */
+.settings-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* App icon (AppIconSettings.tsx): swatches and switch on the left, the preview on the
    right. */
 .app-icon-body {

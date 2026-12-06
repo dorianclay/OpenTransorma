@@ -45,6 +45,17 @@ Packages are unsigned in v1. Each GitHub Release publishes SHA-256 checksums.
 
 Publishing the Snapshot before the computer sleeps uses systemd-logind's `PrepareForSleep` signal and a delay inhibitor, over the system D-Bus. On a system without logind (or without a system bus) the app logs a warning and relies on its 10-minute publish timer and publishing on quit.
 
+## The log file
+
+Every build, installed ones included, keeps a log file (#168, `app/src-tauri/src/diagnostics.rs`), so a tester has something to attach to a problem report.
+
+- **Where:** the OS's log folder for the app (Tauri's `app_log_dir`): `~/Library/Logs/io.github.dorianclay.opentransorma` on macOS, `%LOCALAPPDATA%\io.github.dorianclay.opentransorma\logs` on Windows, `~/.local/share/io.github.dorianclay.opentransorma/logs` on Linux. The file is `opentransorma.log`; development builds also print to the terminal.
+- **Size:** a file grows to about 2 MB, then a new one starts; the current file and up to four older ones (`opentransorma_<date>.log`) are kept, about 10 MB at most.
+- **Levels:** Info and above from the app's own crates (`opentransorma_core`, `opentransorma_app_lib`), Warn and above from the libraries it uses, and only errors from the audio and tag readers (`symphonia*`, `lofty`), which warn about harmless quirks in nearly every file. Timestamps are local time (UTC where the OS won't say the offset, as on Linux once threads are running). The first line names the app version and OS.
+- **Panics** are logged (message, file and line, thread) by a panic hook before the default hook runs.
+- **No personal library details at Info and above:** no Song or file names, Tag values, full paths into the Library, other devices' names or lookup service responses; those lines are at Debug, which isn't written. Errors from the Library's own files (the Snapshot, the lease) can name the Root Folder. Credentials are never logged.
+- **Settings → Diagnostics:** the log folder's path (selectable, to copy) and **Show log file**, which selects the log in Finder (`open -R`) or Explorer (`explorer /select,`), or opens the folder (Linux: `xdg-open`, or before a log exists).
+
 ## Updates
 
 - **Mechanism:** the Tauri updater plugin, reading `latest.json` from **GitHub Releases**. Covers macOS, Windows and AppImage. `.deb` and `.rpm` update through the system's package manager instead.

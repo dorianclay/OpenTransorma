@@ -70,7 +70,7 @@ pub(crate) fn read_lease(path: &Path) -> Result<Option<Lease>, LibraryError> {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(lease) => Ok(Some(lease)),
             Err(e) => {
-                log::warn!("ignoring unreadable lease {}: {e}", path.display());
+                log::warn!("ignoring an unreadable lease: {e}");
                 Ok(None)
             }
         },

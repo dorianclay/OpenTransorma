@@ -563,7 +563,10 @@ pub(super) fn track_changes(
         if !hook_flag.swap(true, Ordering::SeqCst)
             && let Err(e) = std::fs::write(&marker, b"")
         {
-            log::warn!("could not write {}: {e}", marker.display());
+            log::warn!(
+                "could not write {}: {e}",
+                marker.file_name().unwrap_or_default().display()
+            );
         }
         false
     }))?;

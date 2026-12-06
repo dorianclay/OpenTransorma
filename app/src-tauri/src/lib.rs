@@ -8,6 +8,7 @@
 
 mod app_icon;
 mod browse;
+mod diagnostics;
 mod download;
 mod housekeeping;
 mod import;
@@ -615,16 +616,20 @@ fn shut_down(state: &AppState) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    diagnostics::install_panic_hook();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
+            app.handle()
+                .plugin(diagnostics::log_plugin(diagnostics::log_config(cfg!(
+                    debug_assertions
+                ))))?;
+            log::info!(
+                "OpenTransorma {} starting on {} {}",
+                app.package_info().version,
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
             updates::register(app.handle())?;
             setup(app.handle())
         })
@@ -768,7 +773,9 @@ pub fn run() {
             import::import_trash_originals,
             app_icon::app_icon_settings,
             app_icon::set_app_icon,
-            app_icon::app_icon_preview
+            app_icon::app_icon_preview,
+            diagnostics::log_folder,
+            diagnostics::reveal_log_folder
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenTransorma");

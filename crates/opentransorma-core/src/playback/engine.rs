@@ -577,7 +577,8 @@ impl Engine {
             && let Some(next) = &mut self.next
             && let Err(e) = next.rewind()
         {
-            log::warn!("forgetting the next Song, {}: {e}", next.path.display());
+            log::warn!("forgetting the next Song: {e}");
+            log::debug!("forgot the next Song, {}", next.path.display());
             self.next = None;
         }
     }
@@ -846,7 +847,8 @@ impl Engine {
         // The event goes out before the status says stopped, so anyone who sees the
         // player stopped also finds the event waiting.
         if let Some((path, e)) = failure {
-            log::warn!("stopping {}: {e}", path.display());
+            log::warn!("stopping a Song: {e}");
+            log::debug!("stopped {}", path.display());
             self.shared.emit(PlayerEvent::Failed {
                 path,
                 message: e.to_string(),

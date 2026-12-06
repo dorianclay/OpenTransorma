@@ -8,3 +8,5 @@ Download the file for your system from **Assets** below. `SHA256SUMS.txt` lists 
 
 Installed apps offer each new release with **Update available · Restart to update**. They never update while a Song is playing.
 
+Something not working? [Open an issue](https://github.com/dorianclay/OpenTransorma/issues/new) and attach the log file: **Settings → Diagnostics → Show log file**.
+

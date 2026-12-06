@@ -145,7 +145,7 @@ pub fn scan(library: &mut Library, device_id: Uuid) -> Result<ScanReport, ScanEr
         }
         let path = read_tags::absolute(&root, &file.rel_path);
         audio_key(&path)
-            .inspect_err(|e| log::info!("no audio key for {}: {e}", path.display()))
+            .inspect_err(|e| log::debug!("no audio key for {}: {e}", path.display()))
             .ok()
     };
     let report = record(library, device_id, &walk, now_ms(), &mut key_of);

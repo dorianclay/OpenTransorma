@@ -474,14 +474,14 @@ impl Session {
     /// Records a listening that counts as a Play in the open Library.
     pub fn record_play(&self, heard: &HeardPlay) {
         let Some(library) = self.library() else {
-            log::warn!(
-                "not recording a Play of {}: no Library open",
-                heard.path.display()
-            );
+            // Paths only at Debug: the log file is for sharing (#168).
+            log::warn!("not recording a Play: no Library open");
+            log::debug!("not recording a Play of {}", heard.path.display());
             return;
         };
         if let Err(e) = library.record_play(&self.app, heard) {
-            log::warn!("couldn't record a Play of {}: {e}", heard.path.display());
+            log::warn!("couldn't record a Play: {e}");
+            log::debug!("couldn't record a Play of {}", heard.path.display());
         }
     }
 
@@ -781,7 +781,8 @@ impl Session {
                     match library.heartbeat() {
                         Ok(Heartbeat::Held) => {}
                         Ok(Heartbeat::Lost(holder)) => {
-                            log::warn!("{} took over the Library", holder.device_name);
+                            log::warn!("another device took over the Library");
+                            log::debug!("{} took over the Library", holder.device_name);
                             self.announce();
                         }
                         Err(e) => log::warn!("heartbeat failed: {e}"),
@@ -866,10 +867,9 @@ impl Session {
                     Ok(Some(PublishOutcome::Diverged(_))) => {
                         log::warn!("closed without publishing: the Snapshot diverged")
                     }
-                    Ok(Some(PublishOutcome::LeaseLost(holder))) => log::warn!(
-                        "closed without publishing: {} holds the lease",
-                        holder.device_name
-                    ),
+                    Ok(Some(PublishOutcome::LeaseLost(_))) => {
+                        log::warn!("closed without publishing: another device holds the lease")
+                    }
                     Ok(_) => {}
                     Err(e) => log::warn!("couldn't close the Library cleanly: {e}"),
                 }
