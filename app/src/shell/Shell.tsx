@@ -10,6 +10,7 @@ import { CrateBadge } from '../crate/Badge'
 import { PlaylistsPanel } from '../playlists/Panels'
 import { SearchBox } from '../search/SearchBox'
 import { Icon } from './Icon'
+import { PlayerArtwork } from './PlayerArtwork'
 import { RepeatButton, SeekBar, ShuffleButton, VolumeControl } from './PlayerControls'
 
 export const LEFT_SIDEBAR_ID = 'sidebar-playlists'
@@ -152,13 +153,7 @@ export function PlayerBar({
         {nowPlaying ? (
           <>
             {/* The artwork and title open the Song: its Album with it highlighted, else its page. */}
-            <button
-              type="button"
-              className="artwork small player-open"
-              tabIndex={-1}
-              aria-hidden="true"
-              onClick={() => void openSong(nowPlaying.id)}
-            />
+            <PlayerArtwork song={nowPlaying} onOpen={() => void openSong(nowPlaying.id)} />
             <div className="ell">
               <button
                 type="button"

@@ -408,19 +408,13 @@ p {
   box-shadow: var(--shadow);
 }
 
-.artwork.small {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  box-shadow: none;
-}
-
 /* ---------- Player bar ---------- */
 
+/* The centre column (controls over the seek bar) takes half the width, the sides a
+   quarter each so it stays centred; the seek bar fills it up to its max-width (#158). */
 .player-bar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 2fr) minmax(0, 1fr);
   align-items: center;
   gap: 20px;
   height: 84px;
@@ -436,10 +430,23 @@ p {
   min-width: 0;
 }
 
-/* The playing Song's artwork and title open it. */
-.player-open {
+/* The playing Song's artwork (or a placeholder) at the lower left; it and the title open it. */
+.player-art {
+  flex: none;
+  width: 60px;
+  height: 60px;
   padding: 0;
   border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--art-from), var(--art-to));
+}
+
+.player-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .player-title {
@@ -462,6 +469,7 @@ p {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  min-width: 0;
 }
 
 .player-controls {
@@ -935,12 +943,13 @@ p {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(440px, 36vw);
+  width: 100%;
+  max-width: 720px;
 }
 
 .seek input {
   flex: 1;
-  accent-color: var(--accent);
+  min-width: 0;
 }
 
 .seek .time {
@@ -961,7 +970,69 @@ p {
 
 .volume input {
   width: 90px;
-  accent-color: var(--accent);
+}
+
+/* ---------- Sliders (seek, volume) ---------- */
+
+/* A plain track with no thumb (#158): the part up to the value (`--fill`, set by the
+   component) is filled, and the track thickens on hover and focus. The input stays
+   taller than the track, so it is easy to hit. WebKit (macOS, Linux) and WebView2
+   (Windows) read the -webkit- rules; the -moz- ones are for completeness. */
+.range {
+  --fill: 0%;
+  --track: 4px;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.range:hover:not(:disabled),
+.range:focus-visible {
+  --track: 6px;
+}
+
+.range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.range:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.range::-webkit-slider-runnable-track {
+  height: var(--track);
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--line) var(--fill));
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0;
+  height: var(--track);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.range::-moz-range-track {
+  height: var(--track);
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--line) var(--fill));
+}
+
+.range::-moz-range-thumb {
+  width: 0;
+  height: 0;
+  border: 0;
+  background: transparent;
 }
 
 /* ---------- Toast ---------- */

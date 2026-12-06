@@ -90,4 +90,32 @@ describe('Player controls', () => {
     fireEvent.change(volume, { target: { value: '25' } })
     expect(player.setVolume).toHaveBeenCalledWith(0.25)
   })
+
+  it('fills the seek and volume tracks up to their value, as they have no thumb', () => {
+    const player = playing({ volume: 0.8 })
+    render(
+      <>
+        <SeekBar player={player} />
+        <VolumeControl player={player} />
+      </>,
+    )
+    const seek = screen.getByRole('slider', { name: 'Seek' })
+    expect(seek).toHaveClass('range')
+    // 65 s of 200 s.
+    expect(seek.style.getPropertyValue('--fill')).toBe('32.5%')
+    const volume = screen.getByRole('slider', { name: 'Volume' })
+    expect(volume).toHaveClass('range')
+    expect(volume.style.getPropertyValue('--fill')).toBe('80%')
+
+    // Dragging moves the fill before it seeks.
+    fireEvent.pointerDown(seek)
+    fireEvent.change(seek, { target: { value: '100000' } })
+    expect(seek.style.getPropertyValue('--fill')).toBe('50%')
+    fireEvent.pointerUp(window)
+  })
+
+  it('leaves an unknown length empty', () => {
+    render(<SeekBar player={fakePlayer()} />)
+    expect(screen.getByRole('slider', { name: 'Seek' }).style.getPropertyValue('--fill')).toBe('0%')
+  })
 })
