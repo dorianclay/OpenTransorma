@@ -19,6 +19,8 @@ base64 = "0.23"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
+# Encoding the app icon (bundled icons, Settings' preview, the Dock icon); already in the tree through Tauri.
+png = "0.18.1"
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
@@ -35,11 +37,12 @@ tempfile = "3.27.0"
 [lints]
 workspace = true
 
-# Reading the drag pasteboard for the paths of files dropped on the window (Import).
+# Reading the drag pasteboard for the paths of files dropped on the window (Import), and
+# setting the Dock icon (app icon).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSApplication", "NSResponder", "NSImage"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSString", "NSURL"] }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Power", "Win32_UI_WindowsAndMessaging"] }

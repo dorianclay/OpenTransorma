@@ -1,0 +1,107 @@
+{
+  "about": "The app icon (option A of the logo round, #155): a 32x32 pixel-art milk crate of records. Each character of rows is one pixel. Uppercase letters are the crate, painted with a crate palette by role; lowercase letters are the records, always these colours; . is transparent. option-a.json is the art as the logo round exported it (the tests check the blue crate against it pixel for pixel, so a change to the art changes both). After editing, regenerate the bundled icons in icons/: cargo test -p opentransorma --lib app_icon::bundle::regenerate -- --ignored",
+  "size": 32,
+  "roles": {
+    "T": "light",
+    "L": "mid",
+    "R": "dark",
+    "I": "inner",
+    "H": "hole",
+    "O": "outline"
+  },
+  "records": {
+    "b": "#16161c",
+    "c": "#5a5a70",
+    "d": "#ffd23f",
+    "e": "#9df0e8",
+    "f": "#2ec4b6",
+    "g": "#ffa3b8",
+    "h": "#ffc690",
+    "i": "#ff8c2e",
+    "j": "#ff4f7b",
+    "k": "#c9b8ff",
+    "l": "#8f6bff",
+    "m": "#b8264d",
+    "n": "#fff0a8",
+    "o": "#c79a00",
+    "q": "#17877d",
+    "s": "#c25e0d",
+    "u": "#5a3fc0"
+  },
+  "crates": {
+    "blue": {
+      "light": "#5b8cff",
+      "mid": "#2f5fe0",
+      "dark": "#1f3fa8",
+      "inner": "#17307e",
+      "hole": "#0b1640",
+      "outline": "#0a1233"
+    },
+    "red": {
+      "light": "#ff6a5c",
+      "mid": "#e0362b",
+      "dark": "#a8231d",
+      "inner": "#7e1a16",
+      "hole": "#3a0a08",
+      "outline": "#2a0706"
+    },
+    "yellow": {
+      "light": "#ffe066",
+      "mid": "#f5b800",
+      "dark": "#c98a00",
+      "inner": "#9a6a00",
+      "hole": "#4a3000",
+      "outline": "#2e1d00"
+    },
+    "black": {
+      "light": "#7a8294",
+      "mid": "#454b59",
+      "dark": "#323743",
+      "inner": "#23262e",
+      "hole": "#0c0d10",
+      "outline": "#050507"
+    },
+    "green": {
+      "light": "#6ee06e",
+      "mid": "#2fb54a",
+      "dark": "#1f8a36",
+      "inner": "#176a2a",
+      "hole": "#08300f",
+      "outline": "#062109"
+    }
+  },
+  "rows": [
+    "................................",
+    ".............OOOOO..............",
+    "............ObbbbbO.............",
+    "...........ObbccbbbO............",
+    "..........ObbcbbbbbbO...........",
+    "..........ObcbdddbbbOO..........",
+    ".........OObcbdbdbbbefOO........",
+    ".......OOggbbbdddbbbfhhiOO......",
+    "......OggjjbbbbbbbbhhiikklO.....",
+    ".....OmjjnndbbbbbhhiikklllO.....",
+    ".....OmjoddeebbhhiikklllllO.....",
+    "...OOTmjodqffhhiikklllllllTOO...",
+    "..OTTImjodqfsiikklllllllllITTO..",
+    "..OLLTTjodqfsiullllllllllTTRRO..",
+    "..OLLLLTTdqfsiullllllllTTRRRRO..",
+    "..OLLLLLLTTfsiullllllTTRRRRRRO..",
+    "..OLHLLLLLLTTiullllTTRRRRRRHRO..",
+    "..OLHHLLLLLLLTTllTTRRRRRRRHHRO..",
+    "..OLLHLHHLLLLLLTTRRRRRRHHRHRRO..",
+    "..OLHLLHHLHLLLLLRRRRRHRHHRRHRO..",
+    "..OLHHLLLLHHLLLLRRRRHHRRRRHHRO..",
+    "..OLHHLHHLLHLHHLRHHRHRRHHRHHRO..",
+    "..OLLHLHHLHLLHHLRHHRRHRHHRHRRO..",
+    "..OLLLLHHLHHLLLLRRRRHHRHHRRRRO..",
+    "...OOLLLLLHHLHHLRHHRHHRRRRROO...",
+    ".....OOLLLLHLHHLRHHRHRRRROO.....",
+    ".......OOLLLLHHLRHHRRRROO.......",
+    ".........OOLLLLLRRRRROO.........",
+    "...........OOLLLRRROO...........",
+    ".............OOLROO.............",
+    "...............OO...............",
+    "................................"
+  ]
+}

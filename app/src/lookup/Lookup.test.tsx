@@ -46,6 +46,10 @@ beforeEach(() => {
         return { queued: settings.enabled ? (args!.songs as string[]).length : 0, enabled: settings.enabled }
       case 'playlist_tree':
         return { folders: [], playlists: [] }
+      case 'app_icon_settings':
+        return { settings: { crateColour: 'blue', tile: null }, crates: [], tiles: [], platform: 'macos' }
+      case 'app_icon_preview':
+        return 'data:image/png;base64,'
       default:
         throw new Error(`unexpected command ${cmd}`)
     }
