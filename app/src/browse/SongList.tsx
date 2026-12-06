@@ -8,6 +8,7 @@ import { addToCrate } from '../crate/addToCrate'
 import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
 import { Menu, MenuItem } from '../playlists/Overlays'
 import { useRouter } from '../routes'
+import { useLookUp } from '../lookup/lookUp'
 import { editTags } from '../tags/open'
 import { ROW_HEIGHT, SongTable } from '../views/SongTable'
 import { queueSongs } from './util'
@@ -46,11 +47,12 @@ export function QueueMenuItems({ songs, onClose }: { songs: string[]; onClose: (
 
 /**
  * The menu of one or more Song rows: Play next, Add to end of Queue, Show song details
- * (one row), Add to Playlist…, Edit tags…, Add to Housekeeping Crate….
+ * (one row), Add to Playlist…, Edit tags…, Look up online…, Add to Housekeeping Crate….
  */
 export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () => void }) {
   const { navigate } = useRouter()
   const [adding, setAdding] = useState(false)
+  const lookUp = useLookUp()
   if (adding) return <AddToPlaylistMenu songs={menu.songs} at={menu.at} onClose={onClose} />
   return (
     <Menu at={menu.at} label="Songs" onClose={onClose}>
@@ -73,6 +75,14 @@ export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () =>
         }}
       >
         Edit tags…
+      </MenuItem>
+      <MenuItem
+        onSelect={() => {
+          onClose()
+          lookUp(menu.songs)
+        }}
+      >
+        Look up online…
       </MenuItem>
       <MenuItem
         onSelect={() => {

@@ -26,6 +26,7 @@ Each section is collapsible and shows its count.
   - Afterwards, every Song seen for the first time enters New. It leaves on **Mark reviewed** or when its Tags are edited.
   - New items never expire on their own.
 - **Tag gaps:** checked against a **per-Library checklist**. The default is Title (when it is only a filename), Artist, Album Artist, Genre, Year and Cover art. Style and other fields can be ticked on.
+- **Online suggestions** for Tag gaps (MusicBrainz, Discogs; off until turned on in Settings) are found by [online lookup](metadata-lookup.md) and stored per Song and field; showing them here is #109.
 - **Loose tracks:** a missing **Album** is not an error, because Singles & Loose Tracks is a legitimate home. It shows as a gentle "Loose track: add an Album?" that is easy to dismiss.
 - **Spelling variants:**
   - **Matching:** Artist, Album, Genre and Style values that are identical once case, accents, whitespace and `&`/`and` are ignored. Exact matches after folding only; no fuzzy matching in v1.

@@ -19,7 +19,7 @@ export const RIGHT_SIDEBAR_ID = 'sidebar-now-playing'
 type Toggle = { open: boolean; toggle: () => void }
 
 export function TopBar({ left, theme }: { left: Toggle; theme: { theme: ThemeChoice; cycle: () => void } }) {
-  const { back, forward, canGoBack, canGoForward } = useRouter()
+  const { back, forward, canGoBack, canGoForward, navigate } = useRouter()
   return (
     <header className="topbar">
       <div className="topbar-start">
@@ -51,6 +51,15 @@ export function TopBar({ left, theme }: { left: Toggle; theme: { theme: ThemeCho
       </div>
       <SearchBox />
       <div className="topbar-end">
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Settings"
+          title="Settings"
+          onClick={() => navigate({ view: 'settings' })}
+        >
+          <Icon name="settings" />
+        </button>
         <button
           type="button"
           className="icon-button"
