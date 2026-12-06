@@ -1,6 +1,7 @@
 // The player bar's controls beyond play/pause and previous/next: shuffle, repeat,
 // the seek bar and volume.
 import { useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import type { Repeat } from '../api'
 import { formatDuration } from '../format'
 import type { Player } from '../player'
@@ -8,6 +9,15 @@ import { Icon } from './Icon'
 
 const REPEAT_LABEL: Record<Repeat, string> = { off: 'Off', all: 'All', one: 'One' }
 const NEXT_REPEAT: Record<Repeat, Repeat> = { off: 'all', all: 'one', one: 'off' }
+
+/**
+ * How much of a slider's track is filled, as the `--fill` its stylesheet draws: the
+ * sliders have no thumb (#158), so the filled part is what shows where they are.
+ */
+function fillStyle(value: number, max: number): CSSProperties {
+  const percent = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
+  return { '--fill': `${percent}%` } as CSSProperties
+}
 
 export function ShuffleButton({ player }: { player: Player }) {
   const on = player.queue.shuffle
@@ -44,13 +54,13 @@ export function RepeatButton({ player }: { player: Player }) {
 }
 
 /**
- * Where playback is in the current Song. Dragging moves the thumb and seeks on
- * release; the keyboard seeks at once. Seeking needs a Song loaded in the player,
- * so a Queue reopened paused can't seek until it resumes.
+ * Where playback is in the current Song: a filled track with no thumb. Dragging moves
+ * the fill and seeks on release; the keyboard seeks at once. Seeking needs a Song
+ * loaded in the player, so a Queue reopened paused can't seek until it resumes.
  */
 export function SeekBar({ player }: { player: Player }) {
   const { status, queue, nowPlaying } = player
-  // While the thumb is dragged: where it is (state, to draw it; ref, to seek on release).
+  // While the bar is dragged: where it is (state, to draw it; ref, to seek on release).
   const [scrub, setScrubState] = useState<number | null>(null)
   const scrubRef = useRef<number | null>(null)
   const setScrub = (value: number | null) => {
@@ -83,12 +93,14 @@ export function SeekBar({ player }: { player: Player }) {
       <span className="small muted time">{nowPlaying ? formatDuration(shown) : ''}</span>
       <input
         type="range"
+        className="range"
         aria-label="Seek"
         min={0}
         max={duration ?? 0}
         step={1000}
         value={shown}
         disabled={!canSeek}
+        style={fillStyle(shown, duration ?? 0)}
         aria-valuetext={`${formatDuration(shown)} of ${formatDuration(duration)}`}
         onPointerDown={startScrub}
         onChange={(e) => {
@@ -109,12 +121,14 @@ export function VolumeControl({ player }: { player: Player }) {
       <Icon name="volume" size={16} />
       <input
         type="range"
+        className="range"
         aria-label="Volume"
         min={0}
         max={100}
         step={1}
         value={percent}
         aria-valuetext={`${percent}%`}
+        style={fillStyle(percent, 100)}
         onChange={(e) => player.setVolume(Number(e.target.value) / 100)}
       />
     </label>
