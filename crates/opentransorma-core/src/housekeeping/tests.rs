@@ -902,13 +902,23 @@ fn accepting_or_rejecting_a_suggestion_settles_it() {
     assert_eq!(pairs.len(), 2);
     assert!(pairs.contains(&vec![a, b]) && pairs.contains(&vec![c, d]));
 
-    accept_link(&f.library, a, b).unwrap();
-    reject_link(&f.library, d, c).unwrap();
+    let accepted = accept_link(&f.library, a, b).unwrap();
+    let rejected = reject_link(&f.library, d, c).unwrap();
     assert!(f.items(ItemKind::RecordingSuggestion).is_empty());
     assert!(
         crate::recordings::recording_songs(&f.library, a)
             .unwrap()
             .contains(&b)
+    );
+
+    // Undo brings both suggestions back, and the copies apart again.
+    undo_link(&f.library, &accepted).unwrap();
+    undo_link(&f.library, &rejected).unwrap();
+    assert_eq!(f.items(ItemKind::RecordingSuggestion).len(), 2);
+    assert!(
+        crate::recordings::recording_songs(&f.library, a)
+            .unwrap()
+            .is_empty()
     );
 }
 
@@ -1235,8 +1245,14 @@ fn a_read_only_library_shows_the_crate_but_refuses_every_change() {
     refused(swap_in(&ro, a, a).map(drop));
     refused(remove_missing(&ro, &[a]).map(drop));
     refused(pick_match(&ro, "a.mp3", a, f.device));
-    refused(accept_link(&ro, a, a));
-    refused(reject_link(&ro, a, a));
+    refused(accept_link(&ro, a, a).map(drop));
+    refused(reject_link(&ro, a, a).map(drop));
+    let undo = crate::recordings::LinkUndo {
+        song: a,
+        other: a,
+        removed: Vec::new(),
+    };
+    refused(undo_link(&ro, &undo));
     refused(reimport_playlist(&ro, "Mix.m3u8").map(drop));
     refused(keep_my_playlist(&ro, "Mix.m3u8"));
     refused(find_unmatched_entry(&ro, "0:Mix.m3u8", a).map(drop));

@@ -16,6 +16,7 @@ import { editTags } from '../tags/open'
 import { CloudBadge } from '../views/SongTable'
 import * as browse from './api'
 import { useLoad } from './load'
+import { OtherCopies } from './SongRecordings'
 import { Hero, Shelf } from './tiles'
 
 const STATUS: Record<SongRow['status'], string> = {
@@ -147,19 +148,7 @@ export function SongPage({ id }: { id: string }) {
         </dl>
       </section>
 
-      {copies.length > 0 && (
-        <section className="shelf" aria-label="Other copies">
-          <h2 className="shelf-title">Other copies of this Recording</h2>
-          <ul className="song-copies">
-            {copies.map((c) => (
-              <li key={c.id}>
-                <Link to={{ view: 'song', id: c.id }}>{songName(c)}</Link>
-                <span className="muted"> · {c.relPath}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <OtherCopies song={id} copies={copies} />
 
       {details.tags.length > 0 && (
         <section className="shelf" aria-label="Tag details">

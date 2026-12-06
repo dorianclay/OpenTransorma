@@ -44,7 +44,7 @@ pub use actions::{
     done_by_hand, find_unmatched_entry, gap_checklist, keep_my_playlist, mark_all_reviewed,
     mark_reviewed, never_split, pick_match, record_write_failure, reimport_playlist, reject_link,
     relink, remove_missing, remove_unmatched_entry, set_gap_checklist, set_note, split_on, swap_in,
-    undismiss, variant_songs,
+    undismiss, undo_link, variant_songs,
 };
 pub(crate) use items::{parse_variant_subject, title_is_only_the_file_name, variant_key};
 

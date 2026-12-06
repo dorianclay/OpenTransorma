@@ -16,7 +16,13 @@
 //!
 //! **Stored:** `recording_link` holds one decision per pair of Songs, `link` or `unlink`,
 //! stored with the smaller Song id first. It is never touched by reading Tags, so it
-//! survives rescans; only [`link`], [`unlink`] and [`forget`] change it.
+//! survives rescans; only [`link`], [`unlink`], [`forget`] and [`undo`] change it.
+//!
+//! **Undo:** [`link`] and [`unlink`] return a [`LinkUndo`], the decisions they replaced
+//! (the pair's own, and for a link the unlinks it removed). [`undo`] removes the pair's
+//! decision and puts those back with their original times, then regroups, so the
+//! grouping is what it was. For a Housekeeping Crate suggestion nothing was replaced, so
+//! undoing it is [`forget`] for that pair and the suggestion comes back.
 //!
 //! **Suggestions:** Songs in different Recordings whose folded Title and set of folded
 //! Artists are the same, and whose durations are within [`DURATION_TOLERANCE_MS`], are
@@ -37,7 +43,7 @@ mod title;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app_data::now_ms;
@@ -63,7 +69,7 @@ pub enum RecordingError {
 }
 
 /// A user decision about two Songs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkKind {
     /// The same Recording.
@@ -80,6 +86,36 @@ impl LinkKind {
             LinkKind::Unlink => "unlink",
         }
     }
+
+    fn parse(s: &str) -> Self {
+        if s == "link" {
+            LinkKind::Link
+        } else {
+            LinkKind::Unlink
+        }
+    }
+}
+
+/// A `recording_link` row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredDecision {
+    pub song: SongId,
+    pub other: SongId,
+    pub kind: LinkKind,
+    pub decided_at: i64,
+}
+
+/// What a [`link`] or [`unlink`] replaced, for [`undo`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkUndo {
+    /// The pair decided about.
+    pub song: SongId,
+    pub other: SongId,
+    /// The decisions the change removed: the pair's earlier one, and for a link the
+    /// unlinks that kept the two Recordings apart.
+    pub removed: Vec<StoredDecision>,
 }
 
 /// An Album another copy of a Song's Recording is on.
@@ -180,13 +216,7 @@ pub fn decision(
             |r| r.get(0),
         )
         .optional()?;
-    Ok(kind.map(|k| {
-        if k == "link" {
-            LinkKind::Link
-        } else {
-            LinkKind::Unlink
-        }
-    }))
+    Ok(kind.as_deref().map(LinkKind::parse))
 }
 
 /// Recording-link suggestions for the Housekeeping Crate, computed on demand: one per
@@ -326,21 +356,99 @@ fn suggestions_in(conn: &Connection) -> rusqlite::Result<Vec<LinkSuggestion>> {
 // Decisions
 
 /// Records that two Songs are the same Recording, and regroups them. Unlinks that kept
-/// their two Recordings apart are removed: the latest decision wins.
-pub fn link(library: &Library, song: SongId, other: SongId) -> Result<(), RecordingError> {
-    decide(library, song, other, Some(LinkKind::Link)).map(|_| ())
+/// their two Recordings apart are removed: the latest decision wins. Returns what it
+/// replaced, for [`undo`].
+pub fn link(library: &Library, song: SongId, other: SongId) -> Result<LinkUndo, RecordingError> {
+    decide(library, song, other, Some(LinkKind::Link))
 }
 
 /// Records that two Songs are different Recordings, and regroups them. Survives
-/// rescans and Tag edits.
-pub fn unlink(library: &Library, song: SongId, other: SongId) -> Result<(), RecordingError> {
-    decide(library, song, other, Some(LinkKind::Unlink)).map(|_| ())
+/// rescans and Tag edits. Returns what it replaced, for [`undo`].
+pub fn unlink(library: &Library, song: SongId, other: SongId) -> Result<LinkUndo, RecordingError> {
+    decide(library, song, other, Some(LinkKind::Unlink))
 }
 
 /// Removes the decision about two Songs, if any, so their grouping is automatic again.
 /// Returns whether there was one.
 pub fn forget(library: &Library, song: SongId, other: SongId) -> Result<bool, RecordingError> {
-    decide(library, song, other, None)
+    decide(library, song, other, None).map(|undo| !undo.removed.is_empty())
+}
+
+/// Undoes a [`link`] or [`unlink`]: the pair's decision is removed and the decisions it
+/// replaced come back with their original times, then the Songs are regrouped. Rows
+/// naming a Song no longer in the Library are skipped.
+pub fn undo(library: &Library, undo: &LinkUndo) -> Result<(), RecordingError> {
+    library.require_read_write()?;
+    if undo.song == undo.other {
+        return Err(RecordingError::SameSong);
+    }
+    let tx = library.conn().unchecked_transaction()?;
+    let (a, b) = ordered(undo.song, undo.other);
+    tx.execute(
+        "DELETE FROM recording_link
+         WHERE (song_id = ?1 AND other_song_id = ?2) OR (song_id = ?2 AND other_song_id = ?1)",
+        params![a, b],
+    )?;
+    let mut touched = vec![a, b];
+    for d in &undo.removed {
+        if d.song == d.other {
+            continue;
+        }
+        let (x, y) = ordered(d.song, d.other);
+        tx.execute(
+            "INSERT OR REPLACE INTO recording_link (song_id, other_song_id, kind, decided_at)
+             SELECT ?1, ?2, ?3, ?4
+             WHERE EXISTS (SELECT 1 FROM song WHERE id = ?1)
+               AND EXISTS (SELECT 1 FROM song WHERE id = ?2)",
+            params![x, y, d.kind.as_str(), d.decided_at],
+        )?;
+        touched.extend([x, y]);
+    }
+    regroup_songs(&tx, &touched)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Two Songs' ids as stored: the smaller first.
+fn ordered(song: SongId, other: SongId) -> (Vec<u8>, Vec<u8>) {
+    let (x, y) = (song.0.as_bytes().to_vec(), other.0.as_bytes().to_vec());
+    if x < y { (x, y) } else { (y, x) }
+}
+
+/// `recording_link` rows matching `condition`, after an optional `WITH` clause (`?1`
+/// and `?2` are the pair).
+fn stored_where(
+    conn: &Connection,
+    with: &str,
+    condition: &str,
+    a: &[u8],
+    b: &[u8],
+) -> rusqlite::Result<Vec<StoredDecision>> {
+    let mut stmt = conn.prepare(&format!(
+        "{with} SELECT song_id, other_song_id, kind, decided_at FROM recording_link
+         WHERE {condition}"
+    ))?;
+    let rows = stmt.query_map(params![a, b], |r| {
+        Ok((
+            r.get::<_, Vec<u8>>(0)?,
+            r.get::<_, Vec<u8>>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, i64>(3)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (x, y, kind, decided_at) = row?;
+        if let (Ok(x), Ok(y)) = (Uuid::from_slice(&x), Uuid::from_slice(&y)) {
+            out.push(StoredDecision {
+                song: SongId(x),
+                other: SongId(y),
+                kind: LinkKind::parse(&kind),
+                decided_at,
+            });
+        }
+    }
+    Ok(out)
 }
 
 fn decide(
@@ -348,7 +456,7 @@ fn decide(
     song: SongId,
     other: SongId,
     kind: Option<LinkKind>,
-) -> Result<bool, RecordingError> {
+) -> Result<LinkUndo, RecordingError> {
     library.require_read_write()?;
     if song == other {
         return Err(RecordingError::SameSong);
@@ -366,25 +474,25 @@ fn decide(
             return Err(RecordingError::UnknownSong(id.0));
         }
     }
-    let (a, b) = {
-        let (x, y) = (song.0.as_bytes().to_vec(), other.0.as_bytes().to_vec());
-        if x < y { (x, y) } else { (y, x) }
-    };
-    let removed = tx.execute(
-        "DELETE FROM recording_link
-         WHERE (song_id = ?1 AND other_song_id = ?2) OR (song_id = ?2 AND other_song_id = ?1)",
+    let (a, b) = ordered(song, other);
+    let pair = "(song_id = ?1 AND other_song_id = ?2) OR (song_id = ?2 AND other_song_id = ?1)";
+    let mut removed = stored_where(&tx, "", pair, &a, &b)?;
+    tx.execute(
+        &format!("DELETE FROM recording_link WHERE {pair}"),
         params![a, b],
     )?;
     if kind == Some(LinkKind::Link) {
-        tx.execute(
-            "WITH ra(id) AS (SELECT ?1 UNION SELECT id FROM song
+        // The unlinks that kept the two Recordings apart.
+        let recordings = "WITH ra(id) AS (SELECT ?1 UNION SELECT id FROM song
                              WHERE recording_id = (SELECT recording_id FROM song WHERE id = ?1)),
                   rb(id) AS (SELECT ?2 UNION SELECT id FROM song
-                             WHERE recording_id = (SELECT recording_id FROM song WHERE id = ?2))
-             DELETE FROM recording_link
-             WHERE kind = 'unlink'
+                             WHERE recording_id = (SELECT recording_id FROM song WHERE id = ?2))";
+        let apart = "kind = 'unlink'
                AND ((song_id IN (SELECT id FROM ra) AND other_song_id IN (SELECT id FROM rb))
-                 OR (song_id IN (SELECT id FROM rb) AND other_song_id IN (SELECT id FROM ra)))",
+                 OR (song_id IN (SELECT id FROM rb) AND other_song_id IN (SELECT id FROM ra)))";
+        removed.extend(stored_where(&tx, recordings, apart, &a, &b)?);
+        tx.execute(
+            &format!("{recordings} DELETE FROM recording_link WHERE {apart}"),
             params![a, b],
         )?;
     }
@@ -397,7 +505,11 @@ fn decide(
     }
     regroup_songs(&tx, &[a, b])?;
     tx.commit()?;
-    Ok(removed > 0)
+    Ok(LinkUndo {
+        song,
+        other,
+        removed,
+    })
 }
 
 // ---------------------------------------------------------------------------------------

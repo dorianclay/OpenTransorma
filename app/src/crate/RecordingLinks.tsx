@@ -2,7 +2,8 @@
 // by side, each with the Album it is on, its length and (when the Titles are the same)
 // its file name, and what Accept link and Reject link do, said where the user decides.
 // The explanation follows what the code does: `recordings::link` / `unlink`, the Song
-// page's Appears on and other copies, and Swap in for Missing Songs.
+// page's Appears on and other copies, and Swap in for Missing Songs. The decisions and
+// their toasts with Undo are in `decide.ts`.
 import type { SongRow } from '../api'
 import { formatDuration } from '../format'
 import { songName } from '../player'

@@ -207,6 +207,15 @@ img.hero-art {
   padding-left: 18px;
 }
 
+.song-copies li + li {
+  margin-top: 4px;
+}
+
+.song-unlink {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
 /* ---------- Home with nothing to browse ---------- */
 
 .add-library {

@@ -213,6 +213,9 @@ beforeEach(() => {
         return { songs: (args!.songs as string[] | null)?.length ?? active.not_read_yet?.length ?? 0, bytes: notReadYetBytes }
       case 'crate_download_and_read':
         return new Promise((resolve) => (finishDownload = resolve))
+      case 'crate_accept_link':
+      case 'crate_reject_link':
+        return { song: args!.song, other: args!.other, removed: [] }
       case 'crate_add_by_hand':
         if (status.state === 'open' && status.readOnly) throw 'the Library is open read-only'
         return (args!.songs as string[]).length
@@ -460,10 +463,39 @@ describe('Housekeeping Crate', () => {
     await userEvent.click(more)
     for (const line of LINK_EXPLAINED) expect(within(kind).getByText(line)).toBeVisible()
     expect(within(kind).getByText(/Nothing in either file changes/)).toBeInTheDocument()
-    expect(within(kind).getByText(/never suggested again/)).toBeInTheDocument()
+    expect(within(kind).getByText(/isn’t suggested again/)).toBeInTheDocument()
+    expect(within(kind).getByText(/Undo, on the message that appears after either choice/)).toBeInTheDocument()
+    expect(within(kind).queryByText(/can.t be undone/)).toBeNull()
 
     await userEvent.click(within(kind).getByRole('button', { name: 'Reject link' }))
     expect(called('crate_reject_link')).toEqual([{ song: 'r1', other: 'r2' }])
+  })
+
+  it('undoes an Accept link or Reject link from its toast', async () => {
+    const pair = item('recording_suggestion', 'r1+r2', {
+      type: 'recordingSuggestion',
+      song: 'r1',
+      other: 'r2',
+      songAlbum: null,
+      otherAlbum: null,
+    })
+    active = { recording_suggestion: [pair] }
+    renderCrate()
+    const kind = await screen.findByRole('region', { name: /Same Recording\?/ })
+    await within(kind).findAllByRole('group', { name: '360' })
+
+    await userEvent.click(within(kind).getByRole('button', { name: 'Accept link' }))
+    const accepted = await screen.findByText('Linked “360” and “360” as one Recording')
+    expect(within(kind).queryByRole('button', { name: 'Accept link' })).toBeNull()
+    await userEvent.click(within(accepted.parentElement!).getByRole('button', { name: 'Undo' }))
+    expect(called('recording_undo')).toEqual([{ undo: { song: 'r1', other: 'r2', removed: [] } }])
+
+    // The suggestion comes back when the Crate reads again.
+    emit('crate-changed')
+    await userEvent.click(await within(kind).findByRole('button', { name: 'Reject link' }))
+    const rejected = await screen.findByText('Marked “360” and “360” as different Recordings')
+    await userEvent.click(within(rejected.parentElement!).getByRole('button', { name: 'Undo' }))
+    expect(called('recording_undo')).toHaveLength(2)
   })
 
   it('shows no file names when the Titles differ', async () => {

@@ -354,6 +354,13 @@ describe('Genre page', () => {
   })
 })
 
+async function openSongPage() {
+  render(<App />)
+  await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
+  fireEvent.contextMenu(await screen.findByRole('cell', { name: 'First' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Show song details' }))
+}
+
 describe('Song page', () => {
   it('shows every Album its Recording appears on, its file and its Tags', async () => {
     render(<App />)
@@ -372,5 +379,34 @@ describe('Song page', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Play next' }))
     expect(invoke).toHaveBeenCalledWith('queue_play_next', { songs: ['a1'] })
+  })
+
+  it('unlinks another copy of its Recording, with Undo', async () => {
+    const undo = { song: 'a1', other: 'c1', removed: [{ song: 'a1', other: 'c1', kind: 'link', decidedAt: 5 }] }
+    const before = invoke.getMockImplementation()!
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'recording_unlink') return undo
+      if (cmd === 'recording_undo') return undefined
+      return before(cmd, args)
+    })
+    await openSongPage()
+    const copies = await screen.findByRole('region', { name: 'Other copies' })
+    await userEvent.click(within(copies).getByRole('button', { name: 'Unlink First' }))
+    expect(invoke).toHaveBeenCalledWith('recording_unlink', { song: 'a1', other: 'c1' })
+
+    const toast = await screen.findByText('Unlinked “First”: it’s no longer a copy of this Recording')
+    await userEvent.click(within(toast.parentElement!).getByRole('button', { name: 'Undo' }))
+    expect(invoke).toHaveBeenCalledWith('recording_undo', { undo })
+  })
+
+  it('offers no Unlink in a read-only Library', async () => {
+    const before = invoke.getMockImplementation()!
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'library_status') return { ...OPEN, readOnly: { reason: 'openElsewhere', deviceName: 'Laptop' } }
+      return before(cmd, args)
+    })
+    await openSongPage()
+    const copies = await screen.findByRole('region', { name: 'Other copies' })
+    await waitFor(() => expect(within(copies).getByRole('button', { name: 'Unlink First' })).toBeDisabled())
   })
 })
