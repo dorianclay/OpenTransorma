@@ -31,7 +31,9 @@ export type Player = {
   queue: QueueView
   /** The Queue's current Song. */
   nowPlaying: SongRow | null
-  error: string | null
+  /** Something to tell the user (a Song skipped, an action that failed), shown as a toast. */
+  notice: PlayerNotice | null
+  dismissNotice: () => void
   /** Play: replace the Queue with every Song in `folder`, in the order shown, from `index`. */
   playFolder: (folder: string, index: number, song: SongRow) => Promise<void>
   togglePause: () => Promise<void>
@@ -57,6 +59,38 @@ export type Player = {
   dismissUndo: () => void
 }
 
+/**
+ * A player notice, in plain words. `link` says where it can be looked into or fixed; the
+ * raw error, if any, goes in `detail`, shown only under "Details".
+ */
+export type PlayerNotice = {
+  /** Changes with every notice, so each one starts its own clock. */
+  id: number
+  text: string
+  link?: { to: 'song'; id: string } | { to: 'crate' }
+  detail?: string
+  /** An action failed: cleared by the next one that works. */
+  action?: boolean
+}
+
+type SkipReason = Extract<api.QueueEvent, { type: 'skipped' }>['reason']
+
+/** Why a Song was skipped, in plain words. */
+export function skipText(name: string | null, reason: SkipReason): string {
+  const song = name ? `“${name}”` : 'a Song'
+  const message = reason.message ?? ''
+  switch (reason.type) {
+    case 'missing':
+      return `Couldn't play ${song}: its file is missing`
+    case 'unfetchable':
+      return `Couldn't play ${song}: it couldn't be downloaded`
+    default:
+      return /unsupported|no suitable format reader/i.test(message)
+        ? `Couldn't play ${song}: this file's format isn't supported`
+        : `Couldn't play ${song}: the file couldn't be read`
+  }
+}
+
 /** A Song's name for messages: its title, else its file name. */
 export function songName(song: SongRow): string {
   return song.title ?? song.relPath.split('/').pop() ?? song.relPath
@@ -65,7 +99,10 @@ export function songName(song: SongRow): string {
 export function usePlayer(): Player {
   const [status, setStatus] = useState<PlayerStatus>(STOPPED)
   const [queue, setQueue] = useState<QueueView>(EMPTY_QUEUE)
-  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<PlayerNotice | null>(null)
+  const noticeCount = useRef(0)
+  const tell = useCallback((n: Omit<PlayerNotice, 'id'>) => setNotice({ ...n, id: ++noticeCount.current }), [])
+  const dismissNotice = useCallback(() => setNotice(null), [])
   const [replaced, setReplaced] = useState<number | null>(null)
   const [volume, setVolumeState] = useState(1)
   // The engine starts at this device's saved volume; take it from the first status.
@@ -89,7 +126,15 @@ export function usePlayer(): Player {
     const stops = [
       api.on('queue-event', (event) => {
         if (event.type === 'skipped') {
-          setError(`Skipped a Song: ${event.reason.message ?? event.reason.type}`)
+          const { song, reason } = event
+          // Name the Song; Unimportable ones are explained in the Housekeeping Crate.
+          const say = (row: SongRow | undefined) =>
+            tell({
+              text: skipText(row ? songName(row) : null, reason),
+              link: row?.status === 'unimportable' || reason.type === 'missing' ? { to: 'crate' } : { to: 'song', id: song },
+              detail: reason.message,
+            })
+          api.songsById([song]).then((rows) => say(rows[0]), () => say(undefined))
         }
         if (event.type === 'replaced') setReplaced((n) => (n ?? 0) + 1)
         refresh()
@@ -97,7 +142,7 @@ export function usePlayer(): Player {
       api.on('player-event', refresh),
     ]
     return () => stops.forEach((stop) => stop())
-  }, [refresh])
+  }, [refresh, tell])
   // The current Song's row (its title, Artist…) as the Library has it now.
   useSongsChanged(refresh)
 
@@ -121,20 +166,20 @@ export function usePlayer(): Player {
 
   const act = useCallback(
     async (call: () => Promise<QueueView>, failure: string) => {
-      setError(null)
       try {
         setQueue(await call())
+        setNotice((n) => (n?.action ? null : n))
         setStatus(await api.playerStatus())
       } catch (e) {
-        setError(`${failure}: ${e}`)
+        tell({ text: failure, detail: String(e), action: true })
       }
     },
-    [],
+    [tell],
   )
 
   const playFolder = useCallback(
     (folder: string, index: number, song: SongRow) =>
-      act(() => api.queuePlayFolder(folder, index), `Couldn't play ${songName(song)}`),
+      act(() => api.queuePlayFolder(folder, index), `Couldn't play “${songName(song)}”`),
     [act],
   )
   const togglePause = useCallback(
@@ -145,13 +190,16 @@ export function usePlayer(): Player {
   const next = useCallback(() => act(api.queueNext, "Couldn't skip"), [act])
   const previous = useCallback(() => act(api.queuePrevious, "Couldn't go back"), [act])
 
-  const seek = useCallback(async (positionMs: number) => {
-    try {
-      setStatus(await api.seek(Math.round(positionMs)))
-    } catch (e) {
-      setError(`Couldn't seek: ${e}`)
-    }
-  }, [])
+  const seek = useCallback(
+    async (positionMs: number) => {
+      try {
+        setStatus(await api.seek(Math.round(positionMs)))
+      } catch (e) {
+        tell({ text: "Couldn't move to that point in the Song", detail: String(e), action: true })
+      }
+    },
+    [tell],
+  )
   const setVolume = useCallback((v: number) => setVolumeState(Math.min(1, Math.max(0, v))), [setVolumeState])
   const setShuffle = useCallback(
     (on: boolean) => act(() => api.queueSetShuffle(on), "Couldn't change shuffle"),
@@ -180,7 +228,8 @@ export function usePlayer(): Player {
     status,
     queue,
     nowPlaying: queue.current,
-    error,
+    notice,
+    dismissNotice,
     playFolder,
     togglePause,
     next,

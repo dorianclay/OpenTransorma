@@ -18,6 +18,8 @@ Ready to be broken into build issues. Vocabulary is in [`GLOSSARY.md`](../../GLO
 
 **UI direction:** search-first shelves with tabs and a bottom player bar, plus a left sidebar (Playlists) and a right sidebar (now playing, then the Queue) that can be opened and closed. Light-paper theme with a warm-charcoal dark theme that follows the OS. See the decision on [Navigation and look](https://github.com/dorianclay/OpenTransorma/issues/7) and the throwaway prototype on the `prototype/navigation` branch.
 
+The top bar holds only the Playlists toggle, Back and Forward on the left, Settings on the right, and the search box filling all the width between them; no app name (the window title has it). Light or dark is chosen in Settings → **Appearance**: System (the default, following the OS as it changes), Light or Dark, kept per device. Notices (a Song the player skipped, an action that failed) appear as toasts over the page above the player bar, never as a bar that moves the page: in plain words naming the Song, with a link to where it can be looked into (its Song page, or the Housekeeping Crate for Unimportable and Missing Songs), the raw error only under **Details**, a dismiss button, and they go away by themselves.
+
 ## Rules that apply everywhere
 
 1. **Tags are the ground truth.** The Library Database caches them and owns only what files can't hold.
