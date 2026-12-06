@@ -48,7 +48,9 @@ pub use actions::{
     set_gap_checklist, set_note, split_on, swap_in, undismiss, undo_link, undo_version,
     variant_songs,
 };
-pub(crate) use items::{parse_variant_subject, title_is_only_the_file_name, variant_key};
+pub(crate) use items::{
+    GapFacts, gaps_in, parse_variant_subject, title_is_only_the_file_name, variant_key,
+};
 
 /// The `library_setting` key holding when the Library's first scan ran (Unix ms).
 pub const FIRST_SCAN_SETTING: &str = "crate.first_scan_at";
