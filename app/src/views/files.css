@@ -1,0 +1,35 @@
+/* The Files tab's folder tree (views/FileTree.tsx), on top of the song table's styles. */
+
+.file-tree .folder-row {
+  cursor: default;
+}
+
+.file-tree .folder-row .folder-name {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.file-tree .folder-name .small {
+  flex: none;
+  margin-inline-start: 4px;
+}
+
+/* The disclosure triangle, and the same space on song rows so titles line up. */
+.file-tree .twisty {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+  transition: transform 0.12s ease;
+}
+
+.file-tree .folder-row .twisty {
+  margin-inline-end: 0;
+}
+
+.file-tree .folder-row[aria-expanded='true'] .twisty {
+  transform: rotate(90deg);
+}

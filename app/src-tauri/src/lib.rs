@@ -126,6 +126,16 @@ async fn folder_page(
     blocking(move || library.folder_page(folder, offset, limit).map_err(err)).await
 }
 
+/// Where a Song is in the Files tree: its folder and its position among the files there.
+#[tauri::command]
+async fn file_position(
+    song: SongId,
+    state: Shared<'_>,
+) -> Result<Option<opentransorma_core::library::songs::FilePosition>, String> {
+    let library = state.library.clone();
+    blocking(move || library.file_position(song).map_err(err)).await
+}
+
 #[tauri::command]
 async fn songs_by_id(ids: Vec<SongId>, state: Shared<'_>) -> Result<Vec<SongRow>, String> {
     let library = state.library.clone();
@@ -621,6 +631,7 @@ pub fn run() {
             rescan,
             folder_listing,
             folder_page,
+            file_position,
             songs_by_id,
             queue_state,
             queue_play_folder,

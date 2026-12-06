@@ -97,13 +97,22 @@ fn choosing_a_folder_creates_a_library_scans_it_and_reads_tags() {
     let listing = device.handle.folder_listing(String::new()).unwrap();
     assert_eq!(listing.root_name, "Music");
     assert_eq!(listing.count, 3);
-    assert_eq!(listing.subfolders, ["Album"]);
-    let rows = device.handle.folder_page(String::new(), 0, 10).unwrap();
-    let paths: Vec<_> = rows.iter().map(|r| r.rel_path.as_str()).collect();
     assert_eq!(
-        paths,
-        ["Album/01 tone.flac", "Album/02 tone.mp3", "loose.wav"]
+        listing.subfolders,
+        [opentransorma_core::library::songs::Subfolder {
+            name: "Album".into(),
+            songs: 2
+        }]
     );
+    assert_eq!(listing.files, 1);
+    let loose = device.handle.folder_page(String::new(), 0, 10).unwrap();
+    assert_eq!(loose.len(), 1);
+    assert_eq!(loose[0].rel_path, "loose.wav");
+    let rows = device.handle.folder_page("Album".into(), 0, 10).unwrap();
+    let paths: Vec<_> = rows.iter().map(|r| r.rel_path.as_str()).collect();
+    assert_eq!(paths, ["Album/01 tone.flac", "Album/02 tone.mp3"]);
+    let position = device.handle.file_position(rows[1].id).unwrap().unwrap();
+    assert_eq!((position.folder.as_str(), position.index), ("Album", 1));
     assert!(rows.iter().all(|r| r.tags_state == "read"), "{rows:?}");
     assert!(rows.iter().all(|r| r.duration_ms.is_some()));
 
@@ -143,7 +152,7 @@ fn quitting_publishes_and_releases_the_lease_and_restarting_reopens_without_resc
     let device = Device::start(&app_data);
     device.handle.open_folder(root.clone()).unwrap();
     device.wait_until_idle();
-    let first = device.handle.folder_page(String::new(), 0, 10).unwrap();
+    let first = every_song(&device, 10);
 
     device.handle.shutdown();
 
@@ -159,7 +168,7 @@ fn quitting_publishes_and_releases_the_lease_and_restarting_reopens_without_resc
     let device = Device::start(&app_data);
     device.handle.open_last().unwrap();
     device.wait_until_idle();
-    let again = device.handle.folder_page(String::new(), 0, 10).unwrap();
+    let again = every_song(&device, 10);
     assert_eq!(again, first, "same Songs, Tags kept, nothing read again");
 }
 
@@ -310,11 +319,19 @@ fn the_song_playing_when_the_library_closes_still_counts_as_a_play() {
     assert_eq!(history[0].played_ms, 300_000);
 }
 
+/// Up to `limit` of the Library's Songs, subfolders included, by path.
+fn every_song(device: &Device, limit: usize) -> Vec<SongRow> {
+    device
+        .handle
+        .with_library(move |l| Ok(songs::list_songs(l, "", 0, limit)?))
+        .unwrap()
+}
+
 /// Polls the Root Folder's Songs until `want` holds, failing on timeout.
 fn wait_for_songs(device: &Device, what: &str, want: impl Fn(&[SongRow]) -> bool) -> Vec<SongRow> {
     let deadline = Instant::now() + WAIT;
     loop {
-        let rows = device.handle.folder_page(String::new(), 0, 100).unwrap();
+        let rows = every_song(device, 100);
         if want(&rows) {
             return rows;
         }
@@ -333,7 +350,7 @@ fn files_changed_while_open_are_picked_up_within_seconds() {
     let device = Device::start(&dir.path().join("app-data"));
     device.handle.open_folder(root.clone()).unwrap();
     device.wait_until_idle();
-    let before = device.handle.folder_page(String::new(), 0, 10).unwrap();
+    let before = every_song(&device, 10);
     let song = before[0].clone();
     assert_eq!(song.rel_path, "Album/01 tone.flac");
 

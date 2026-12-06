@@ -158,7 +158,7 @@ beforeEach(() => {
             outputDevice: null,
           };
         case "folder_listing":
-          return { rootName: "music", count: SONGS.length, subfolders: [] };
+          return { rootName: "music", count: SONGS.length, subfolders: [], files: SONGS.length };
         case "folder_page":
           return SONGS;
         case "playlist_tree":
@@ -576,6 +576,9 @@ describe("Playlists tab", () => {
 });
 
 describe("Adding Songs", () => {
+  // Files opens with the root folder expanded, so its Songs show.
+  beforeEach(() => localStorage.setItem("files.expanded", JSON.stringify({ "lib-1": [""] })));
+
   it("drops Songs onto a Playlist in the sidebar, asking about ones already there", async () => {
     alreadyThere = ["s1"];
     render(<App />);
@@ -585,7 +588,7 @@ describe("Adding Songs", () => {
         { name: "Files" },
       ),
     );
-    const row = await screen.findByRole("cell", { name: "Alpha" });
+    const row = await screen.findByRole("gridcell", { name: "Alpha" });
     const mix = within(sidebar()).getByRole("link", { name: "Mix" });
     const dt = dataTransfer();
     fireEvent.dragStart(row.parentElement!, { dataTransfer: dt });
@@ -615,11 +618,11 @@ describe("Adding Songs", () => {
         { name: "Files" },
       ),
     );
-    await userEvent.click(await screen.findByRole("cell", { name: "Alpha" }));
-    fireEvent.click(screen.getByRole("cell", { name: "Charlie" }), {
+    await userEvent.click(await screen.findByRole("gridcell", { name: "Alpha" }));
+    fireEvent.click(screen.getByRole("gridcell", { name: "Charlie" }), {
       metaKey: true,
     });
-    fireEvent.contextMenu(screen.getByRole("cell", { name: "Charlie" }));
+    fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Charlie" }));
     // Two Songs: the row menu offers only Add to Playlist….
     expect(screen.queryByRole("menuitem", { name: "Show song details" })).toBeNull();
     await userEvent.click(
@@ -646,7 +649,7 @@ describe("Adding Songs", () => {
     ).toBeInTheDocument();
 
     // Drive is now the recent one.
-    fireEvent.contextMenu(screen.getByRole("cell", { name: "Alpha" }));
+    fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Alpha" }));
     await userEvent.click(
       screen.getByRole("menuitem", { name: "Add to Playlist…" }),
     );
