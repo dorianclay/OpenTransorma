@@ -76,7 +76,9 @@ pub(super) fn apply(
     id3_chunk_id: Option<[u8; 4]>,
 ) -> Result<(), WriteError> {
     // Pictures must be read, or they'd be dropped from the rewritten tag.
-    let parse = ParseOptions::new().read_cover_art(true);
+    let parse = ParseOptions::new()
+        .read_cover_art(true)
+        .max_junk_bytes(crate::tags::MAX_JUNK_BYTES);
     let base = WriteOptions::new().parse_options(parse);
     let cover = edit.cover.as_ref().map(cover_picture).transpose()?;
     match file_type {

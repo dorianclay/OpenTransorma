@@ -26,7 +26,7 @@ use super::{ScanError, forbid_downloads_on_this_thread, matching};
 use crate::audio_key::{self, AUDIO_KEY_VERSION, AudioKey};
 use crate::library::Library;
 use crate::playback::{self, PlayerError};
-use crate::tags::{self, FileTags, ReadError};
+use crate::tags::{self, FileTags, ReadError, Unimportable};
 
 /// How far a [`TagReading`] has got. Serialised for the UI's progress bar.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -73,7 +73,7 @@ pub(crate) enum Outcome {
     /// Couldn't be decoded. Whatever Tags could still be read are kept, so the
     /// Housekeeping Crate can show which Song it is.
     Unimportable {
-        reason: String,
+        reason: Unimportable,
         tags: Option<Box<FileTags>>,
     },
     /// Cloud-only: the read was refused rather than download it.
@@ -107,7 +107,7 @@ impl FileReader for LocalFiles {
                 Ok(()) => Outcome::Read(Box::new(tags), local_audio_key(path)),
                 Err(PlayerError::Open(e)) => outcome(Err(ReadError::from_io(e))),
                 Err(e) => Outcome::Unimportable {
-                    reason: e.to_string(),
+                    reason: Unimportable::from_player(&e),
                     tags: Some(Box::new(tags)),
                 },
             },
@@ -393,7 +393,8 @@ pub(super) fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<()
                  duration_ms = ?8, id3_version = ?9,
                  title = ?10, album = ?11, album_artist = ?12, year = ?13,
                  track_no = ?14, disc_no = ?15, is_compilation = ?16, isrc = ?17,
-                 audio_key = ?19, audio_key_version = ?20
+                 audio_key = ?19, audio_key_version = ?20,
+                 unimportable_cause = ?21, unimportable_detail = ?22
              WHERE {SAME_FILE}"
         ))?;
         let mut unimportable = tx.prepare_cached(&format!(
@@ -402,7 +403,8 @@ pub(super) fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<()
                  codec = NULL, sample_rate = NULL, bit_depth = NULL, channels = NULL,
                  duration_ms = NULL, id3_version = NULL,
                  title = NULL, album = NULL, album_artist = NULL, year = NULL,
-                 track_no = NULL, disc_no = NULL, is_compilation = 0, isrc = NULL
+                 track_no = NULL, disc_no = NULL, is_compilation = 0, isrc = NULL,
+                 unimportable_cause = ?4, unimportable_detail = ?5
              WHERE {SAME_FILE}"
         ))?;
         let mut deferred = tx.prepare_cached("UPDATE song SET is_cloud_only = 1 WHERE id = ?1")?;
@@ -412,14 +414,21 @@ pub(super) fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<()
 
         let mut keyed = Vec::new();
         for (job, outcome) in results {
-            let same_file = params![job.song_id, job.size, job.mtime];
-            let (status, tags, key) = match outcome {
-                Outcome::Read(tags, key) => ("present", tags, key.as_ref()),
+            let (status, tags, key, why) = match outcome {
+                Outcome::Read(tags, key) => ("present", tags, key.as_ref(), None),
                 Outcome::Unimportable {
-                    tags: Some(tags), ..
-                } => ("unimportable", tags, None),
-                Outcome::Unimportable { tags: None, .. } => {
-                    if unimportable.execute(same_file)? > 0 {
+                    tags: Some(tags),
+                    reason,
+                } => ("unimportable", tags, None, Some(reason)),
+                Outcome::Unimportable { tags: None, reason } => {
+                    let changed = unimportable.execute(params![
+                        job.song_id,
+                        job.size,
+                        job.mtime,
+                        reason.cause.as_str(),
+                        reason.detail,
+                    ])?;
+                    if changed > 0 {
                         clear_tags.execute([&job.song_id])?;
                         changed_songs.push(job.song_id.clone());
                     }
@@ -455,6 +464,8 @@ pub(super) fn record(library: &Library, results: &[(Job, Outcome)]) -> Result<()
                 status,
                 key.map(|k| k.as_bytes().as_slice()),
                 key.map(|_| AUDIO_KEY_VERSION),
+                why.map(|w| w.cause.as_str()),
+                why.map(|w| w.detail.as_str()),
             ])?;
             if changed == 0 {
                 continue;

@@ -119,6 +119,7 @@ export function songOf(item: Item): string | null {
   switch (d.type) {
     case 'writeFailure':
     case 'song':
+    case 'unimportable':
     case 'missing':
     case 'tagGap':
     case 'byHand':

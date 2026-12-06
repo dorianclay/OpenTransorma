@@ -70,6 +70,7 @@ Decisions made while building the guard (#41), where the steps above are silent.
 **Known limits** (the guard refuses these files, so they go to the Housekeeping Crate instead of losing data):
 
 - lofty merges two *fully identical* ID3 frames into one, so a file with an exact duplicate GEOB can't be edited.
+- An MP3 whose Tags were read leniently because lofty refuses the file (a malformed ID3v2 frame, a wrong APE tag size; see [Scanning: Unimportable files](scanning.md#unimportable-files)) is read-only: the guard refuses it before anything is copied (`WriteError::ReadOnly`, "this file's Tags are partly damaged, so OpenTransorma only reads them and won't write to the file…", with lofty's message), since lofty can't read it back and rewriting the tag would drop the frames it couldn't parse. The refusal goes to the Crate as a write failure like any other.
 
 ### Round-trip suite
 

@@ -18,10 +18,17 @@
 
 mod dj_data;
 mod fingerprint;
+mod lenient;
 mod native;
+mod unimportable;
 pub mod write;
 
 pub use fingerprint::{DjFingerprint, DjItem, FingerprintError, dj_fingerprint};
+pub use unimportable::{Unimportable, UnimportableCause};
+
+/// An MP3 lofty refuses but the player plays, for other modules' tests.
+#[cfg(test)]
+pub(crate) use lenient::tests::mp3_lofty_refuses as lenient_fixture;
 
 use std::fs::File;
 use std::io::{self, BufReader, Seek};
@@ -30,6 +37,19 @@ use std::path::Path;
 use lofty::config::ParseOptions;
 use lofty::file::FileType;
 use lofty::probe::Probe;
+
+/// How far lofty looks past an ID3v2 tag (or from the start of the file) for the first
+/// MPEG frame. lofty's default, 1 KiB, misses MP3s with more padding or junk than that
+/// after their tag, which the player plays; this window is used for reading and for
+/// writing alike, so such files are read and written normally.
+pub(crate) const MAX_JUNK_BYTES: usize = 64 * 1024;
+
+/// The options every Tag read uses.
+pub(crate) fn parse_options() -> ParseOptions {
+    ParseOptions::new()
+        .read_cover_art(false)
+        .max_junk_bytes(MAX_JUNK_BYTES)
+}
 
 /// One text Tag value under its normalised field name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +66,9 @@ pub struct FileTags {
     /// values natively.
     pub values: Vec<TagValue>,
     pub properties: AudioProperties,
+    /// Set when lofty couldn't parse the file and its Tags were read leniently instead
+    /// (see [`lenient`]): lofty's message. The write guard refuses such files.
+    pub read_leniently: Option<String>,
 }
 
 /// Audio properties, as kept on `song`.
@@ -84,7 +107,7 @@ pub enum ReadError {
     CloudOnly,
     /// Not audio the app can import (unknown format, DRM, corrupt).
     #[error("can't import: {0}")]
-    Unimportable(String),
+    Unimportable(Unimportable),
     /// Couldn't read the file (gone, no permission…). Nothing is known about it.
     #[error(transparent)]
     Io(io::Error),
@@ -158,32 +181,57 @@ fn parse_number(n: &str) -> Option<i64> {
 ///
 /// This only reads; it doesn't check that the audio can be decoded. On a thread that
 /// forbids downloads, a cloud-only file fails with [`ReadError::CloudOnly`].
+///
+/// An MPEG file lofty refuses but the player decodes (a malformed ID3v2 frame, for
+/// instance) is read leniently instead: see [`lenient`]. Its [`FileTags::read_leniently`]
+/// says so, and the write guard won't write to it.
 pub fn read_file(path: &Path) -> Result<FileTags, ReadError> {
+    match read_with_lofty(path) {
+        Err(ReadError::Unimportable(why)) => lenient::read(path, why),
+        other => other,
+    }
+}
+
+fn read_with_lofty(path: &Path) -> Result<FileTags, ReadError> {
     let file = File::open(path).map_err(ReadError::from_io)?;
+    if file.metadata().map_err(ReadError::from_io)?.len() == 0 {
+        return Err(ReadError::Unimportable(Unimportable::new(
+            UnimportableCause::Empty,
+            "the file is empty (0 bytes)",
+        )));
+    }
     let mut reader = BufReader::new(file);
-    let options = ParseOptions::new().read_cover_art(false);
+    let options = parse_options();
     let probe = Probe::new(&mut reader)
         .options(options)
         .guess_file_type()
         .map_err(ReadError::from_io)?;
     let Some(file_type) = probe.file_type() else {
-        return Err(ReadError::Unimportable(
-            "not a recognised audio file".into(),
-        ));
+        return Err(ReadError::Unimportable(Unimportable::new(
+            UnimportableCause::NotAudio,
+            "not a recognised audio file",
+        )));
     };
     reader.rewind().map_err(ReadError::from_io)?;
     native::read(&mut reader, file_type, options).map_err(|e| classify(&*e))
 }
 
 /// An I/O error anywhere in lofty's error chain is about the file, not its format
-/// (except running out of data or invalid data, which mean the file is damaged).
+/// (except running out of data, invalid data or an invalid seek, which mean the file is
+/// damaged). Anything else lofty refuses is a damaged file, unless the reader refused
+/// it for a reason of its own ([`native::Refused`]: DRM, an unsupported codec).
 fn classify(e: &(dyn std::error::Error + 'static)) -> ReadError {
     let mut source = Some(e);
     while let Some(err) = source {
+        if let Some(refused) = err.downcast_ref::<native::Refused>() {
+            return ReadError::Unimportable(Unimportable::new(refused.0, refused.1));
+        }
         if let Some(io) = err.downcast_ref::<io::Error>() {
             if matches!(
                 io.kind(),
-                io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
+                io::ErrorKind::UnexpectedEof
+                    | io::ErrorKind::InvalidData
+                    | io::ErrorKind::InvalidInput
             ) {
                 break;
             }
@@ -194,7 +242,22 @@ fn classify(e: &(dyn std::error::Error + 'static)) -> ReadError {
         }
         source = err.source();
     }
-    ReadError::Unimportable(e.to_string())
+    ReadError::Unimportable(Unimportable::new(UnimportableCause::Damaged, chain(e)))
+}
+
+/// An error and its sources, joined with ": ".
+fn chain(e: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = e.to_string();
+    let mut source = e.source();
+    while let Some(err) = source {
+        let s = err.to_string();
+        if !out.ends_with(&s) {
+            out.push_str(": ");
+            out.push_str(&s);
+        }
+        source = err.source();
+    }
+    out
 }
 
 /// The codec a file type implies. MP3 and MP4 files are refined from their headers.

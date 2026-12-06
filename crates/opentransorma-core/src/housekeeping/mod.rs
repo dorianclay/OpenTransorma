@@ -36,6 +36,7 @@ use crate::playlists::PlaylistId;
 use crate::queue::SongId;
 use crate::recordings::RecordingError;
 use crate::scan::ScanError;
+use crate::tags::UnimportableCause;
 use items::{Found, collect};
 
 pub use actions::{
@@ -275,8 +276,17 @@ pub enum Detail {
         fields: Vec<String>,
         reason: String,
     },
-    /// Unimportable, New, Loose track and Not read yet items: just the Song.
+    /// New, Loose track and Not read yet items: just the Song.
     Song { song: SongId },
+    /// A file that can't be imported, and why. Both are `None` for a Song found
+    /// Unimportable before the reason was kept, until its file is read again.
+    Unimportable {
+        song: SongId,
+        /// What the Crate explains in plain words.
+        cause: Option<UnimportableCause>,
+        /// The reader's technical message.
+        detail: Option<String>,
+    },
     Missing {
         song: SongId,
         last_seen_at: i64,
@@ -350,6 +360,7 @@ impl Detail {
         match self {
             Detail::WriteFailure { song, .. }
             | Detail::Song { song }
+            | Detail::Unimportable { song, .. }
             | Detail::TagGap { song, .. }
             | Detail::ByHand { song, .. }
             | Detail::SuspiciousSeparator { song, .. } => vec![*song],

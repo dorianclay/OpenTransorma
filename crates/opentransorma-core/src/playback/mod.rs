@@ -210,6 +210,22 @@ pub(crate) fn check_decodable(path: &Path) -> Result<(), PlayerError> {
     decode::Decoder::open(path).map(drop)
 }
 
+/// What the player found in a file's headers, for files whose properties lofty can't
+/// read (see `tags::lenient`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StreamInfo {
+    /// `MP1`, `MP2` or `MP3` for MPEG audio; `None` for anything else.
+    pub mpeg_layer: Option<&'static str>,
+    pub sample_rate: Option<u32>,
+    pub channels: Option<u8>,
+    pub duration: Option<Duration>,
+}
+
+/// [`check_decodable`], returning what the headers say.
+pub(crate) fn stream_info(path: &Path) -> Result<StreamInfo, PlayerError> {
+    decode::Decoder::open(path).map(|d| d.info())
+}
+
 #[cfg(test)]
 pub(crate) mod test_support {
     use std::io::Write;
