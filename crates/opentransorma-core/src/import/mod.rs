@@ -69,12 +69,12 @@ pub use run::{
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
     #[error(
-        "the Library is open read-only, so nothing can be imported into it until it is open for changes on this device"
+        "the library is open read-only, so nothing can be imported into it until it is open for changes on this device"
     )]
     ReadOnly,
-    #[error("{0} isn't inside the Library's Root Folder")]
+    #[error("{0} isn't inside the library's root folder")]
     NotInRootFolder(String),
-    #[error("{0} is a hidden folder or a package, which the Library doesn't look in")]
+    #[error("{0} is a hidden folder or a package, which the library doesn't look in")]
     HiddenFolder(String),
     #[error("that file is no longer staged")]
     NotStaged,

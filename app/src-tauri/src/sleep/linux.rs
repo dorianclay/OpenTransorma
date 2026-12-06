@@ -54,7 +54,7 @@ fn inhibit(logind: &Proxy<'_>) -> zbus::Result<OwnedFd> {
         &(
             "sleep",
             "OpenTransorma",
-            "Publishing the Library before sleep",
+            "Publishing the library before sleep",
             "delay",
         ),
     )

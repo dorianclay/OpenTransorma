@@ -147,7 +147,7 @@ export function QueueList({ player }: { player: Player }) {
           const entry = entries[index]
           if (!entry) return null
           const row = rows.get(entry.song)
-          const name = row ? (row.title ?? fileName(row.relPath)) : row === null ? 'Unknown Song' : '…'
+          const name = row ? (row.title ?? fileName(row.relPath)) : row === null ? 'Unknown song' : '…'
           const artist = row?.artist ?? entry.artist
           const current = index === currentIndex
           const played = currentIndex !== null && index < currentIndex
@@ -186,7 +186,7 @@ export function QueueList({ player }: { player: Player }) {
               >
                 <span className="ell queue-title">
                   {name}
-                  {entry.flag === 'missing' && <span className="muted"> (Missing)</span>}
+                  {entry.flag === 'missing' && <span className="muted"> (missing)</span>}
                   {current && status === 'downloading' && <span className="muted"> (Downloading…)</span>}
                 </span>
                 {artist && <span className="ell small muted">{artist}</span>}
@@ -195,8 +195,8 @@ export function QueueList({ player }: { player: Player }) {
               <button
                 type="button"
                 className="icon-button queue-remove"
-                aria-label={`Remove ${name} from the Queue`}
-                title="Remove from the Queue"
+                aria-label={`Remove ${name} from the queue`}
+                title="Remove from the queue"
                 onClick={() => player.remove(entry.id)}
               >
                 <Icon name="close" size={14} />

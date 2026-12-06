@@ -41,7 +41,7 @@ export function PlayerNoticeToast({ player }: { player: Player }) {
                     dismissNotice()
                   }}
                 >
-                  {notice.link.to === 'song' ? 'Show the Song' : 'Open the Housekeeping Crate'}
+                  {notice.link.to === 'song' ? 'Show the song' : 'Open the housekeeping crate'}
                 </button>
               </>
             )}

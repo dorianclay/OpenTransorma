@@ -35,7 +35,7 @@ export function useLibrary(): Library {
   }, [])
 
   const chooseRootFolder = useCallback(async () => {
-    const picked = await open({ directory: true, multiple: false, title: 'Choose your Root Folder' })
+    const picked = await open({ directory: true, multiple: false, title: 'Choose your root folder' })
     if (typeof picked !== 'string') return false
     setError(null)
     try {

@@ -109,12 +109,12 @@ export async function downloadAndRead(songs: string[] | null): Promise<void> {
     return
   }
   if (size.songs === 0) {
-    showToast('Nothing left to download: those Songs are read already')
+    showToast('Nothing left to download: those songs are read already')
     return
   }
   const yes = await ask(
-    `Download & read ${plural(size.songs, 'Song')}?`,
-    `${filesAndSize(size.songs, size.bytes)} will be downloaded from the cloud, one at a time, and their Tags read.`,
+    `Download & read ${plural(size.songs, 'song')}?`,
+    `${filesAndSize(size.songs, size.bytes)} will be downloaded from the cloud, one at a time, and their tags read.`,
     'Download & read',
   )
   if (!yes || state.running) return
@@ -134,7 +134,7 @@ export async function downloadAndRead(songs: string[] | null): Promise<void> {
 
 /** "Read 10 · 1 can't be played · 2 not read: The network connection was lost". */
 export function summary(p: DownloadProgress): string {
-  const parts = [`Read ${plural(p.read, 'Song')}`]
+  const parts = [`Read ${plural(p.read, 'song')}`]
   if (p.unimportable > 0) parts.push(`${p.unimportable} can't be played (see Problems)`)
   if (p.notRead.length > 0) {
     const reasons = [...new Set(p.notRead.map((r) => (r.result.type === 'notRead' ? r.result.reason : '')))]

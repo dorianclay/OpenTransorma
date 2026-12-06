@@ -36,15 +36,15 @@ export function SaveQueueButton({ empty }: { empty: boolean }) {
       className="button"
       disabled={empty || readOnly}
       onClick={() =>
-        askName('Save Queue as Playlist', 'Save', async (name) => {
+        askName('Save queue as playlist', 'Save', async (name) => {
           const id = await playlists.playlistFromQueue(name)
           rememberPlaylist(id)
-          showToast(`Saved the Queue as ${name}`)
+          showToast(`Saved the queue as ${name}`)
           navigate({ view: 'playlist', id })
         })
       }
     >
-      Save Queue as Playlist
+      Save queue as playlist
     </button>
   )
 }

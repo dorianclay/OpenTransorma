@@ -179,10 +179,10 @@ export function DuplicateDialog({
 }) {
   const message =
     total === 1
-      ? 'This Song is already in this Playlist.'
+      ? 'This song is already in this playlist.'
       : already === total
-        ? `All ${total} Songs are already in this Playlist.`
-        : `${already} of these ${total} Songs ${already === 1 ? 'is' : 'are'} already in this Playlist.`
+        ? `All ${total} songs are already in this playlist.`
+        : `${already} of these ${total} songs ${already === 1 ? 'is' : 'are'} already in this playlist.`
   return (
     <Prompt
       title={`Already in ${name}`}

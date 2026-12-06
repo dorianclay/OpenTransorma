@@ -77,7 +77,7 @@ type SkipReason = Extract<api.QueueEvent, { type: 'skipped' }>['reason']
 
 /** Why a Song was skipped, in plain words. */
 export function skipText(name: string | null, reason: SkipReason): string {
-  const song = name ? `“${name}”` : 'a Song'
+  const song = name ? `“${name}”` : 'a song'
   const message = reason.message ?? ''
   switch (reason.type) {
     case 'missing':
@@ -195,7 +195,7 @@ export function usePlayer(): Player {
       try {
         setStatus(await api.seek(Math.round(positionMs)))
       } catch (e) {
-        tell({ text: "Couldn't move to that point in the Song", detail: String(e), action: true })
+        tell({ text: "Couldn't move to that point in the song", detail: String(e), action: true })
       }
     },
     [tell],
@@ -209,19 +209,19 @@ export function usePlayer(): Player {
     (repeat: Repeat) => act(() => api.queueSetRepeat(repeat), "Couldn't change repeat"),
     [act],
   )
-  const jumpTo = useCallback((entry: string) => act(() => api.queueJumpTo(entry), "Couldn't play that Song"), [act])
+  const jumpTo = useCallback((entry: string) => act(() => api.queueJumpTo(entry), "Couldn't play that song"), [act])
   const remove = useCallback(
-    (entry: string) => act(() => api.queueRemove(entry), "Couldn't remove that Song"),
+    (entry: string) => act(() => api.queueRemove(entry), "Couldn't remove that song"),
     [act],
   )
   const move = useCallback(
-    (entry: string, to: number) => act(() => api.queueMove(entry, to), "Couldn't move that Song"),
+    (entry: string, to: number) => act(() => api.queueMove(entry, to), "Couldn't move that song"),
     [act],
   )
   const dismissUndo = useCallback(() => setReplaced(null), [])
   const undo = useCallback(async () => {
     setReplaced(null)
-    await act(api.queueUndo, "Couldn't bring the Queue back")
+    await act(api.queueUndo, "Couldn't bring the queue back")
   }, [act])
 
   return {

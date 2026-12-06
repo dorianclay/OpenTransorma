@@ -62,7 +62,7 @@ pub const LATEST_VERSION: u32 = MIGRATIONS.len() as u32;
 #[derive(Debug, thiserror::Error)]
 pub enum MigrationError {
     #[error(
-        "the Library was saved by a newer version of OpenTransorma (schema {found}, this app knows {LATEST_VERSION})"
+        "the library was saved by a newer version of OpenTransorma (schema {found}, this app knows {LATEST_VERSION})"
     )]
     NewerSchema { found: u32 },
     #[error(transparent)]

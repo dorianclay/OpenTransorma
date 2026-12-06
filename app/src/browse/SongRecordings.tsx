@@ -13,7 +13,7 @@ import { Link } from '../router'
 import { searchLibrary } from '../search/api'
 import type { VersionRow } from './api'
 
-const READ_ONLY = 'This Library is open read-only.'
+const READ_ONLY = 'This library is open read-only.'
 
 const quoted = (song: SongRow) => `“${songName(song)}”`
 
@@ -25,7 +25,7 @@ export function OtherCopies({ song, copies }: { song: string; copies: SongRow[] 
   async function unlink(copy: SongRow) {
     try {
       const undo = await unlinkCopy(song, copy.id)
-      linkToast(`Unlinked ${quoted(copy)}: it’s no longer a copy of this Recording`, undo)
+      linkToast(`Unlinked ${quoted(copy)}: it’s no longer a copy of this recording`, undo)
     } catch (e) {
       showToast(`Couldn't unlink ${quoted(copy)}: ${e}`)
     }
@@ -33,7 +33,7 @@ export function OtherCopies({ song, copies }: { song: string; copies: SongRow[] 
 
   return (
     <section className="shelf" aria-label="Other copies">
-      <h2 className="shelf-title">Other copies of this Recording</h2>
+      <h2 className="shelf-title">Other copies of this recording</h2>
       <ul className="song-copies">
         {copies.map((c) => (
           <li key={c.id}>
@@ -43,7 +43,7 @@ export function OtherCopies({ song, copies }: { song: string; copies: SongRow[] 
               type="button"
               className="button song-unlink"
               aria-label={`Unlink ${songName(c)}`}
-              title={readOnly ? READ_ONLY : 'Mark it as a different Recording'}
+              title={readOnly ? READ_ONLY : 'Mark it as a different recording'}
               disabled={readOnly}
               onClick={() => void unlink(c)}
             >
@@ -73,7 +73,7 @@ export function OtherVersions({ song, versions }: { song: SongRow; versions: Ver
   async function unlink(v: VersionRow) {
     try {
       const undo = await unlinkVersion(song.id, v.song.id)
-      versionToast(`Unlinked ${quoted(v.song)}: it’s no longer listed as a version of this Song`, undo)
+      versionToast(`Unlinked ${quoted(v.song)}: it’s no longer listed as a version of this song`, undo)
     } catch (e) {
       showToast(`Couldn't unlink ${quoted(v.song)}: ${e}`)
     }
@@ -90,7 +90,7 @@ export function OtherVersions({ song, versions }: { song: SongRow; versions: Ver
         <button
           type="button"
           className="button song-unlink"
-          title={readOnly ? READ_ONLY : 'Link a remix, edit, live or other version of this Song'}
+          title={readOnly ? READ_ONLY : 'Link a remix, edit, live or other version of this song'}
           disabled={readOnly}
           onClick={linkOne}
         >
@@ -98,7 +98,7 @@ export function OtherVersions({ song, versions }: { song: SongRow; versions: Ver
         </button>
       </div>
       {versions.length === 0 ? (
-        <p className="small muted">No other versions linked. Remixes, edits and live takes linked to this Song show here.</p>
+        <p className="small muted">No other versions linked. Remixes, edits and live takes linked to this song show here.</p>
       ) : (
         <ul className="song-copies">
           {versions.map((v) => (
@@ -113,7 +113,7 @@ export function OtherVersions({ song, versions }: { song: SongRow; versions: Ver
                     <Link to={{ view: 'album', artist: v.album.albumArtist, title: v.album.title }}>{v.album.title}</Link>
                   </>
                 ) : (
-                  'on no Album'
+                  'on no album'
                 )}
               </span>{' '}
               {v.linked && (
@@ -121,7 +121,7 @@ export function OtherVersions({ song, versions }: { song: SongRow; versions: Ver
                   type="button"
                   className="button song-unlink"
                   aria-label={`Unlink ${songName(v.song)}`}
-                  title={readOnly ? READ_ONLY : 'Stop listing it as a version of this Song'}
+                  title={readOnly ? READ_ONLY : 'Stop listing it as a version of this song'}
                   disabled={readOnly}
                   onClick={() => void unlink(v)}
                 >
@@ -184,11 +184,11 @@ function LinkVersionDialog({ song, exclude, close }: { song: SongRow; exclude: s
       }
     >
       <p className="small muted">
-        Pick a remix, edit, live or other version of this Song. Both stay separate Recordings; each Song page lists the
+        Pick a remix, edit, live or other version of this song. Both stay separate recordings; each song page lists the
         other under Other versions.
       </p>
       <label className="pl-field">
-        Search the Library
+        Search the library
         <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onFocus={(e) => e.target.select()} />
       </label>
       <ul className="crate-find" aria-label="Songs found">
@@ -200,7 +200,7 @@ function LinkVersionDialog({ song, exclude, close }: { song: SongRow; exclude: s
             </button>
           </li>
         ))}
-        {shown?.length === 0 && query.trim() && <li className="muted small">No Songs found.</li>}
+        {shown?.length === 0 && query.trim() && <li className="muted small">No songs found.</li>}
       </ul>
       {error && (
         <p role="alert" className="error">

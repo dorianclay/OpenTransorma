@@ -160,7 +160,7 @@ describe('App shell', () => {
   it('switches views from the tabs', async () => {
     render(<App />)
     await userEvent.click(within(tabs()).getByRole('link', { name: 'Housekeeping' }))
-    expect(screen.getByRole('heading', { level: 1, name: 'Housekeeping Crate' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Housekeeping crate' })).toBeInTheDocument()
     expect(within(tabs()).getByRole('link', { name: 'Housekeeping' })).toHaveAttribute('aria-current', 'page')
 
     await userEvent.click(within(tabs()).getByRole('link', { name: 'Genres' }))
@@ -382,9 +382,9 @@ describe('Files', () => {
     status = { state: 'noLibrary' }
     open.mockResolvedValue('/new/music')
     await openFiles()
-    expect(await screen.findByText(/Choose the Root Folder where your music lives/)).toBeInTheDocument()
+    expect(await screen.findByText(/Choose the root folder where your music lives/)).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Choose Root Folder…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Choose root folder…' }))
 
     expect(invoke).toHaveBeenCalledWith('open_library_folder', { path: '/new/music' })
   })
@@ -437,8 +437,8 @@ describe('Files', () => {
     emit('library-status', { ...OPEN, activity: { kind: 'readingTags', progress } })
     emit('tag-progress', progress)
 
-    expect(await screen.findByRole('progressbar', { name: 'Reading Tags' })).toHaveAttribute('value', '4')
-    expect(screen.getByText('Reading Tags: 4 of 10')).toBeInTheDocument()
+    expect(await screen.findByRole('progressbar', { name: 'Reading tags' })).toHaveAttribute('value', '4')
+    expect(screen.getByText('Reading tags: 4 of 10')).toBeInTheDocument()
   })
 
   it('asks what to do when another device holds the lease', async () => {

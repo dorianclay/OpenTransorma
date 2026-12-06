@@ -21,7 +21,7 @@ export const EXPLANATIONS: Record<UnimportableCause, Explanation> = {
   },
   unsupported: {
     why: "This format isn't supported.",
-    todo: 'Convert it to MP3, AAC, ALAC, FLAC, Ogg Vorbis, Opus, WAV or AIFF to add it to the Library.',
+    todo: 'Convert it to MP3, AAC, ALAC, FLAC, Ogg Vorbis, Opus, WAV or AIFF to add it to the library.',
   },
   protected: {
     why: 'The file is copy-protected (DRM).',

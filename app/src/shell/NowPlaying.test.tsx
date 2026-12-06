@@ -164,11 +164,11 @@ describe('Queue', () => {
     expect(first).toHaveClass('played')
     expect(second).not.toHaveClass('played')
     expect(second).toHaveAttribute('aria-current', 'true')
-    expect(third).toHaveTextContent('Song s3 (Missing)')
+    expect(third).toHaveTextContent('Song s3 (missing)')
     // Not in the Library any more.
-    expect(fourth).toHaveTextContent('Unknown Song')
+    expect(fourth).toHaveTextContent('Unknown song')
     expect(screen.getByRole('tab', { name: 'Queue: 4 songs' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.queryByText(/in the Queue/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/in the queue/i)).not.toBeInTheDocument()
   })
 
   it('plays a clicked entry, played or not, but leaves the playing one alone', async () => {
@@ -187,7 +187,7 @@ describe('Queue', () => {
   it('removes an entry', async () => {
     const player = fakePlayer({ entries: four() })
     show(player, 'queue')
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove Song s2 from the Queue' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Song s2 from the queue' }))
     expect(player.remove).toHaveBeenCalledWith('e2')
   })
 

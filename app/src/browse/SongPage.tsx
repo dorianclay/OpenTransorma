@@ -23,7 +23,7 @@ import { Hero, Shelf } from './tiles'
 const STATUS: Record<SongRow['status'], string> = {
   present: '',
   missing: 'Missing: its file can no longer be found.',
-  unresolved: 'Unresolved: more than one file could be this Song.',
+  unresolved: 'Unresolved: more than one file could be this song.',
   unimportable: "Unimportable: its file couldn't be read.",
 }
 
@@ -51,7 +51,7 @@ export function SongPage({ id }: { id: string }) {
             {error}
           </p>
         ) : (
-          !loading && <p className="empty muted">This Song isn't in your Library.</p>
+          !loading && <p className="empty muted">This song isn't in your library.</p>
         )}
       </section>
     )
@@ -95,22 +95,22 @@ export function SongPage({ id }: { id: string }) {
           Play next
         </button>
         <button type="button" className="button" onClick={() => queue('add')}>
-          Add to Queue
+          Add to queue
         </button>
         <button type="button" className="button" onClick={(e) => setAdding({ x: e.clientX, y: e.clientY })}>
-          Add to Playlist…
+          Add to playlist…
         </button>
         <button type="button" className="button" onClick={() => editTags([id])}>
           Edit tags
         </button>
         <button type="button" className="button" onClick={() => addToCrate([id])}>
-          Add to Housekeeping Crate…
+          Add to housekeeping crate…
         </button>
       </Hero>
 
       {unread && (
         <p className="muted">
-          Its Tags haven't been read yet, so it shows its file name and isn't under any Artist, Album, Genre or Style.
+          Its tags haven't been read yet, so it shows its file name and isn't under any artist, album, genre or style.
           They are read when it is played.
         </p>
       )}

@@ -28,7 +28,7 @@ function NotFound({ kind, title, loading, error }: { kind: string; title: string
           {error}
         </p>
       ) : (
-        !loading && <p className="empty muted">No Songs in your Library have this {kind}.</p>
+        !loading && <p className="empty muted">No songs in your library have this {kind.toLowerCase()}.</p>
       )}
     </section>
   )
@@ -81,7 +81,7 @@ export function ArtistPage({ name, player }: { name: string; player: Player }) {
         kind="Artist"
         title={artist.name}
         cover={artist.albums[0]?.cover ?? artist.appearsOn[0]?.cover ?? null}
-        meta={[songCount(artist.songs), albums > 0 && `${albums} ${albums === 1 ? 'Album' : 'Albums'}`]
+        meta={[songCount(artist.songs), albums > 0 && `${albums} ${albums === 1 ? 'album' : 'albums'}`]
           .filter(Boolean)
           .join(' · ')}
       >
@@ -90,9 +90,9 @@ export function ArtistPage({ name, player }: { name: string; player: Player }) {
       <TileWrap title="Albums" kind="album" tiles={artist.albums} />
       <TileWrap title="Appears on" kind="album" tiles={artist.appearsOn} />
       {loose.length > 0 && (
-        <Section title="Singles & Loose Tracks">
+        <Section title="Singles & loose tracks">
           <SongList
-            label="Singles & Loose Tracks"
+            label="Singles & loose tracks"
             count={loose.length}
             rowAt={(i) => loose[i]}
             player={player}
@@ -174,7 +174,7 @@ export function AlbumPage({
           type="button"
           className="button"
           disabled={songs.length === 0}
-          title="Look up this Album's missing Tags and cover online"
+          title="Look up this album's missing tags and cover online"
           onClick={() => lookUp(songs.map((s) => s.id))}
         >
           Look up online…

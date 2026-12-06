@@ -11,7 +11,7 @@ export const FIELD_LABEL: Record<SuggestionField, string> = {
   TITLE: 'Title',
   ARTIST: 'Artist',
   ALBUM: 'Album',
-  ALBUMARTIST: 'Album Artist',
+  ALBUMARTIST: 'Album artist',
   DATE: 'Year',
   TRACKNUMBER: 'Track no.',
   DISCNUMBER: 'Disc no.',

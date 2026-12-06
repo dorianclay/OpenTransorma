@@ -149,7 +149,7 @@ export function PlaylistTree() {
             >
               {node.name}
             </Link>
-            <span className="muted small pl-count" aria-label={`${node.songs} Songs`}>
+            <span className="muted small pl-count" aria-label={`${node.songs} songs`}>
               {node.songs}
             </span>
             {more}
@@ -184,7 +184,7 @@ export function PlaylistTree() {
     <div className="pl-tree">
       <div className="pl-actions">
         <button type="button" className="button" disabled={readOnly} onClick={() => newPlaylistIn(null)}>
-          New Playlist
+          New playlist
         </button>
         <button type="button" className="button" disabled={readOnly} onClick={() => newFolder(null)}>
           New folder
@@ -206,7 +206,7 @@ export function PlaylistTree() {
         onDrop={(e) => onDrop(e, null)}
       >
         {nodes.length === 0 ? (
-          <p className="muted small">No Playlists yet.</p>
+          <p className="muted small">No playlists yet.</p>
         ) : (
           <ul role="tree" aria-label="Playlists">
             {nodes.map((n) => renderNode(n, 0))}

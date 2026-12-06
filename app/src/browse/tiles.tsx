@@ -123,7 +123,7 @@ export function PlayButtons({ source, what, disabled }: { source: PlaySource; wh
         Shuffle play
       </button>
       <button type="button" className="button hero-queue" disabled={disabled} onClick={() => queuePage(source, what)}>
-        Add to Queue
+        Add to queue
       </button>
     </>
   )

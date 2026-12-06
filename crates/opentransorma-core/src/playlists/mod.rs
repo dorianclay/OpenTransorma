@@ -53,15 +53,15 @@ pub struct FolderId(pub Uuid);
 
 #[derive(Debug, thiserror::Error)]
 pub enum PlaylistError {
-    #[error("that Playlist no longer exists")]
+    #[error("that playlist no longer exists")]
     NoPlaylist,
-    #[error("that Playlist folder no longer exists")]
+    #[error("that playlist folder no longer exists")]
     NoFolder,
-    #[error("a Playlist folder can't be moved into itself or one of its own folders")]
+    #[error("a playlist folder can't be moved into itself or one of its own folders")]
     IntoItself,
     #[error("a name can't be empty")]
     EmptyName,
-    #[error("that Undo belongs to another Library")]
+    #[error("that Undo belongs to another library")]
     OtherLibrary,
     #[error("{path}: {source}")]
     Io {

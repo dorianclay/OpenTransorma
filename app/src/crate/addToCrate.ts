@@ -10,12 +10,12 @@ export function addToCrate(songs: string[]) {
   if (songs.length === 0) return
   openDialog((close) =>
     createElement(NoteDialog, {
-      title: songs.length === 1 ? 'Add to Housekeeping Crate' : `Add ${plural(songs.length, 'Song')} to Housekeeping Crate`,
+      title: songs.length === 1 ? 'Add to housekeeping crate' : `Add ${plural(songs.length, 'song')} to housekeeping crate`,
       action: 'Add',
       close,
       onSubmit: async (note: string) => {
         const added = await api.addByHand(songs, note)
-        showToast(`Added ${plural(added ?? songs.length, 'Song')} to the Housekeeping Crate`)
+        showToast(`Added ${plural(added ?? songs.length, 'song')} to the housekeeping crate`)
       },
     }),
   )

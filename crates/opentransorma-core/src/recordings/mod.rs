@@ -58,9 +58,9 @@ pub const DURATION_TOLERANCE_MS: i64 = 5_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RecordingError {
-    #[error("a Song can't be linked to or unlinked from itself")]
+    #[error("a song can't be linked to or unlinked from itself")]
     SameSong,
-    #[error("Song {0} is not in this Library")]
+    #[error("Song {0} is not in this library")]
     UnknownSong(Uuid),
     #[error(transparent)]
     Library(#[from] LibraryError),

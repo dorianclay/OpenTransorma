@@ -85,11 +85,11 @@ impl DjFingerprint {
         }
         if lost.is_empty() && gained.is_empty() {
             format!(
-                "the DJ Data items changed order ({} items)",
+                "the DJ data items changed order ({} items)",
                 self.items.len()
             )
         } else {
-            format!("DJ Data lost: {lost:?}; DJ Data new or changed: {gained:?}")
+            format!("DJ data lost: {lost:?}; DJ data new or changed: {gained:?}")
         }
     }
 }
@@ -101,7 +101,7 @@ pub enum FingerprintError {
     Io(#[from] io::Error),
     /// The container is damaged or not one the parser knows, so its DJ Data can't be
     /// checked.
-    #[error("can't read the file's DJ Data: {0}")]
+    #[error("can't read the file's DJ data: {0}")]
     Unreadable(String),
 }
 

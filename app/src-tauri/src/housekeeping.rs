@@ -55,7 +55,7 @@ fn facet(name: &str) -> Result<Facet, String> {
     Facet::ALL
         .into_iter()
         .find(|f| f.as_str() == name)
-        .ok_or_else(|| format!("unknown Facet {name:?}"))
+        .ok_or_else(|| format!("unknown facet {name:?}"))
 }
 
 /// Section and kind counts, and the badge.

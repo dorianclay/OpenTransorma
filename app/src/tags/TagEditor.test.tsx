@@ -94,7 +94,7 @@ function renderEditor(props: { songs?: string[]; album?: boolean } = {}) {
 describe('the tag editor', () => {
   it('shows ‹keep› where Songs differ and saves only the fields typed over', async () => {
     const close = renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     expect(within(dialog).getByLabelText('Title')).toHaveAttribute('placeholder', '‹keep›')
     expect(within(dialog).getByLabelText('Album')).toHaveValue('Brat')
 
@@ -124,9 +124,9 @@ describe('the tag editor', () => {
 
   it('adds a value to all and removes a value from all where Songs differ', async () => {
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Billie Eilish from all' }))
-    await userEvent.type(within(dialog).getByLabelText("Add a value to every Song's Artist"), 'Lorde{Enter}')
+    await userEvent.type(within(dialog).getByLabelText("Add a value to every song's Artist"), 'Lorde{Enter}')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(calls('tags_save')).toHaveLength(1))
@@ -161,11 +161,11 @@ describe('the tag editor', () => {
     await waitFor(() => expect(calls('tags_editor_view')).toHaveLength(2))
 
     // Separator for this Song…
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Separator for this Song…' }))
-    const box = within(dialog).getByLabelText('Separators of Artist for this Song, one per line')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Separator for this song…' }))
+    const box = within(dialog).getByLabelText('Separators of Artist for this song, one per line')
     expect(box).toHaveValue(', \n & ')
     fireEvent.change(box, { target: { value: ' + ' } })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Use for this Song' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Use for this song' }))
     await waitFor(() =>
       expect(calls('tags_set_song_separators')).toEqual([{ song: 'a', field: 'ARTIST', separators: [' + '] }]),
     )
@@ -182,7 +182,7 @@ describe('the tag editor', () => {
   it('renames, removes and adds custom fields, and replaces the cover', async () => {
     open.mockResolvedValue('/pictures/front.png')
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     const extended = within(dialog).getByRole('region', { name: 'Extended fields' })
     await userEvent.click(within(extended).getByRole('button', { name: 'Rename…' }))
     await userEvent.type(within(extended).getByLabelText('New name for CATALOGNUMBER'), '{Backspace>6}')
@@ -206,7 +206,7 @@ describe('the tag editor', () => {
   it('asks before downloading cloud-only files, and can skip them', async () => {
     view = { ...VIEW, cloudOnly: 312, cloudOnlyBytes: 1_900_000_000 }
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await userEvent.type(within(dialog).getByLabelText('Album'), '!')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
@@ -240,7 +240,7 @@ describe('the tag editor', () => {
       { saved: 0, unchanged: 1, skipped: [], conflicts: [], failed: [] },
     ]
     const close = renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await userEvent.clear(within(dialog).getByLabelText('Album'))
     await userEvent.type(within(dialog).getByLabelText('Album'), 'New')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
@@ -263,7 +263,7 @@ describe('the tag editor', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edit album' })
     expect(within(dialog).queryByLabelText('Title')).toBeNull()
     expect(within(dialog).getByLabelText('Album')).toBeInTheDocument()
-    expect(within(dialog).getByText('Album Artist')).toBeInTheDocument()
+    expect(within(dialog).getByText('Album artist')).toBeInTheDocument()
     expect(within(dialog).queryByRole('region', { name: 'Extended fields' })).toBeNull()
     expect(within(dialog).getByRole('region', { name: 'Cover art' })).toBeInTheDocument()
   })
@@ -271,11 +271,11 @@ describe('the tag editor', () => {
   it('shows why a save failed, such as a read-only Library', async () => {
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'tags_editor_view') return VIEW
-      if (cmd === 'tags_save') throw 'this Library is open read-only'
+      if (cmd === 'tags_save') throw 'this library is open read-only'
       return new ArrayBuffer(0)
     })
     const close = renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await userEvent.type(within(dialog).getByLabelText('Album'), '!')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('open read-only')
@@ -290,7 +290,7 @@ describe('the tag editor', () => {
       </RouterProvider>,
     )
     await userEvent.click(screen.getByRole('menuitem', { name: 'Edit tags…' }))
-    expect(await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })).toBeInTheDocument()
     expect(calls('tags_editor_view')).toEqual([{ songs: ['a', 'b'] }])
   })
 })
@@ -326,7 +326,7 @@ describe('completions', () => {
 
   it('suggests Library values for a single-value field, chosen with the arrows and Enter', async () => {
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     const album = within(dialog).getByRole('combobox', { name: 'Album' })
     await userEvent.clear(album)
     await userEvent.type(album, 'disc')
@@ -356,7 +356,7 @@ describe('completions', () => {
 
   it('completes each chip, leaving out values already there, and Tab takes the first', async () => {
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     const input = within(dialog).getByRole('combobox', { name: 'Add a value to Artist' })
     await userEvent.type(input, 'a')
     const list = await within(dialog).findByRole('listbox', { name: 'Suggestions' })
@@ -381,7 +381,7 @@ describe('completions', () => {
 
   it('closes the list on Escape, leaving the editor and the text as they are', async () => {
     const close = renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     const input = within(dialog).getByRole('combobox', { name: 'Add a value to Artist' })
     await userEvent.type(input, 'daf')
     await within(dialog).findByRole('listbox')
@@ -397,7 +397,7 @@ describe('completions', () => {
 
   it('gets the values ready on focus, ignores overtaken answers, and asks nothing for other fields', async () => {
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Album' }))
     await waitFor(() => expect(calls('tags_completions')).toEqual([{ field: 'ALBUM', typed: '', limit: 0, latestOnly: false }]))
 
@@ -435,7 +435,7 @@ describe('pasting a cover', () => {
 
   it('sets pasted image data as the front cover, and saves it as choosing a file does', async () => {
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await within(dialog).findByText('Unchanged')
     await act(async () => {})
     const notPrevented = fireEvent.paste(within(dialog).getByRole('button', { name: 'Replace…' }), {
@@ -453,7 +453,7 @@ describe('pasting a cover', () => {
 
   it('sets a copied image file as the front cover', async () => {
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await within(dialog).findByText('Unchanged')
     await act(async () => {})
     fireEvent.paste(dialog, {
@@ -468,7 +468,7 @@ describe('pasting a cover', () => {
 
   it('leaves text pastes into fields alone, and pastes an image even with a field focused', async () => {
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await within(dialog).findByText('Unchanged')
     await act(async () => {})
     const album = within(dialog).getByRole('combobox', { name: 'Album' })
@@ -492,7 +492,7 @@ describe('pasting a cover', () => {
 
   it('refuses images that are not a cover type or are too large, as choosing a file would', async () => {
     renderEditor()
-    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 Songs' })
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tags · 2 songs' })
     await within(dialog).findByText('Unchanged')
     await act(async () => {})
     fireEvent.paste(dialog, { clipboardData: clipboard({ files: [new File(['x'], 'a.webp', { type: 'image/webp' })] }) })

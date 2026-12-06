@@ -251,9 +251,9 @@ describe("Playlists sidebar", () => {
   it("makes a New Playlist and opens it", async () => {
     render(<App />);
     await userEvent.click(
-      within(sidebar()).getByRole("button", { name: "New Playlist" }),
+      within(sidebar()).getByRole("button", { name: "New playlist" }),
     );
-    const dialog = screen.getByRole("dialog", { name: "New Playlist" });
+    const dialog = screen.getByRole("dialog", { name: "New playlist" });
     await userEvent.type(
       within(dialog).getByRole("textbox", { name: "Name" }),
       "Late night{Enter}",
@@ -350,7 +350,7 @@ describe("Playlists sidebar", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Road trips?" });
     expect(
-      within(dialog).getByText(/1 Playlist and 1 folder/),
+      within(dialog).getByText(/1 playlist and 1 folder/),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByRole("button", { name: "Move contents out" }),
@@ -453,7 +453,7 @@ describe("Playlists sidebar", () => {
     render(<App />);
     await waitFor(() =>
       expect(
-        within(sidebar()).getByRole("button", { name: "New Playlist" }),
+        within(sidebar()).getByRole("button", { name: "New playlist" }),
       ).toBeDisabled(),
     );
     await userEvent.click(
@@ -483,8 +483,8 @@ describe("Playlists tab", () => {
     const grid = await openTab();
     const cards = within(grid).getAllByRole("listitem");
     expect(cards.map((c) => c.textContent)).toEqual([
-      expect.stringContaining("Road trips1 Playlist · 2 Songs"),
-      expect.stringContaining("Mix3 Songs"),
+      expect.stringContaining("Road trips1 playlist · 2 songs"),
+      expect.stringContaining("Mix3 songs"),
     ]);
     // Only the Playlists in view are asked for covers, folders never.
     await waitFor(() =>
@@ -626,15 +626,15 @@ describe("Adding Songs", () => {
     // Two Songs: the row menu offers only Add to Playlist….
     expect(screen.queryByRole("menuitem", { name: "Show song details" })).toBeNull();
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Add to Playlist…" }),
+      screen.getByRole("menuitem", { name: "Add to playlist…" }),
     );
 
-    const menu = await screen.findByRole("dialog", { name: "Add to Playlist" });
+    const menu = await screen.findByRole("dialog", { name: "Add to playlist" });
     expect(
-      within(menu).getByText("Add 2 Songs to Playlist"),
+      within(menu).getByText("Add 2 songs to playlist"),
     ).toBeInTheDocument();
     expect(
-      within(menu).getByRole("menuitem", { name: "New Playlist…" }),
+      within(menu).getByRole("menuitem", { name: "New playlist…" }),
     ).toBeInTheDocument();
     await userEvent.click(
       await within(menu).findByRole("menuitem", { name: /Drive/ }),
@@ -645,23 +645,23 @@ describe("Adding Songs", () => {
       ]),
     );
     expect(
-      await screen.findByText("Added 2 Songs to Drive"),
+      await screen.findByText("Added 2 songs to Drive"),
     ).toBeInTheDocument();
 
     // Drive is now the recent one.
     fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Alpha" }));
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Add to Playlist…" }),
+      screen.getByRole("menuitem", { name: "Add to playlist…" }),
     );
     const again = await screen.findByRole("dialog", {
-      name: "Add to Playlist",
+      name: "Add to playlist",
     });
     await waitFor(() =>
       expect(
         within(again)
           .getAllByRole("menuitem")
           .map((m) => m.textContent),
-      ).toEqual([expect.stringContaining("Drive"), "New Playlist…"]),
+      ).toEqual([expect.stringContaining("Drive"), "New playlist…"]),
     );
   });
 
@@ -686,7 +686,7 @@ describe("Adding Songs", () => {
     render(<App />);
     await userEvent.click(screen.getByRole("tab", { name: /^Queue/ }));
     const button = await screen.findByRole("button", {
-      name: "Save Queue as Playlist",
+      name: "Save queue as playlist",
     });
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
@@ -706,7 +706,7 @@ describe("A Playlist page", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(
       rows.map((r) => r.querySelector("[role=cell]")!.textContent),
-    ).toEqual(["Alpha", "Bravo (Missing)", "Charlie"]);
+    ).toEqual(["Alpha", "Bravo (missing)", "Charlie"]);
     expect(rows[1]).toHaveAttribute("data-status", "missing");
   });
 
@@ -793,11 +793,11 @@ describe("A Playlist page", () => {
     await openMix();
     fireEvent.contextMenu(screen.getByRole("cell", { name: "Charlie" }));
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Add to end of Queue" }),
+      screen.getByRole("menuitem", { name: "Add to end of queue" }),
     );
     expect(calls("queue_add")).toEqual([{ songs: ["s3"] }]);
     expect(
-      await screen.findByText("Added 1 Song to the Queue"),
+      await screen.findByText("Added 1 song to the queue"),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("cell", { name: "Charlie" }));
@@ -808,14 +808,14 @@ describe("A Playlist page", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Play next" }));
     expect(calls("queue_play_next")).toEqual([{ songs: ["s1", "s3"] }]);
     expect(
-      await screen.findByText("Playing 2 Songs next"),
+      await screen.findByText("Playing 2 songs next"),
     ).toBeInTheDocument();
   });
 
   it("removes Songs with Delete, by their place in the hand order", async () => {
     const table = await openMix();
     const bravo = within(table).getByRole("cell", {
-      name: /Bravo.*Missing/,
+      name: /Bravo.*missing/,
     }).parentElement!;
     bravo.focus();
     await userEvent.keyboard("{Delete}");

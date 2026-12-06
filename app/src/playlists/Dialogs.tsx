@@ -26,7 +26,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function DeleteFolderDialog({ folder, close }: { folder: Folder; close: () => void }) {
   const inside = count(folder.children)
   const parts = [
-    inside.playlists > 0 && plural(inside.playlists, 'Playlist', 'Playlists'),
+    inside.playlists > 0 && plural(inside.playlists, 'playlist', 'playlists'),
     inside.folders > 0 && plural(inside.folders, 'folder', 'folders'),
   ].filter(Boolean)
   async function remove(how: FolderDeletion) {
@@ -95,7 +95,7 @@ export function ExportFolderDialog({ folder, close }: { folder: Folder; close: (
             checked={layout === 'perPlaylist'}
             onChange={() => setLayout('perPlaylist')}
           />
-          One file per Playlist, in folders like these
+          One file per playlist, in folders like these
         </label>
         <label>
           <input type="radio" name="layout" checked={layout === 'combined'} onChange={() => setLayout('combined')} />

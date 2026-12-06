@@ -468,7 +468,7 @@ fn carry_tags(source: &Path, dest: &Path) -> Vec<String> {
     let fields = match crate::tags::read_file(source) {
         Ok(tags) if tags.read_leniently.is_none() => fields_of(&tags),
         Ok(_) | Err(_) => {
-            notes.push("Its Tags couldn't be read, so none were carried over.".to_owned());
+            notes.push("Its tags couldn't be read, so none were carried over.".to_owned());
             Vec::new()
         }
     };

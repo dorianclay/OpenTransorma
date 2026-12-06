@@ -57,9 +57,9 @@ const COLUMNS: [SortColumn, string][] = [
 
 const STATUS_LABEL: Record<SongRow['status'], string> = {
   present: '',
-  missing: 'Missing',
-  unresolved: 'Unresolved',
-  unimportable: 'Unimportable',
+  missing: 'missing',
+  unresolved: 'unresolved',
+  unimportable: 'unimportable',
 }
 
 /** Marks a cloud-only Song (docs/spec/scanning.md, "Cloud-only Songs"). */

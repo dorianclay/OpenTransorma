@@ -146,7 +146,7 @@ fn run(
             .with_library(move |l| {
                 // Not into another Library opened meanwhile.
                 if l.id() != id {
-                    return Ok((job, Err("the Library was closed".to_owned())));
+                    return Ok((job, Err("the library was closed".to_owned())));
                 }
                 let recorded = scan::record_download(l, &job, outcome).map_err(err);
                 Ok((job, recorded))

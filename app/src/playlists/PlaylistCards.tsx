@@ -90,7 +90,7 @@ export function PlaylistCards({ folder }: { folder: string | null }) {
           disabled={readOnly || (folder !== null && !here)}
           onClick={() => newPlaylist([], here?.id ?? null, (id) => navigate({ view: 'playlist', id }))}
         >
-          New Playlist
+          New playlist
         </button>
         <button
           type="button"
@@ -109,7 +109,7 @@ export function PlaylistCards({ folder }: { folder: string | null }) {
       {folder !== null && !path ? (
         <p className="empty muted">This folder no longer exists.</p>
       ) : items.length === 0 ? (
-        <p className="empty muted">{here ? 'This folder is empty.' : 'No Playlists yet.'}</p>
+        <p className="empty muted">{here ? 'This folder is empty.' : 'No playlists yet.'}</p>
       ) : (
         <VirtualGrid
           label={here ? here.name : 'Playlists'}
@@ -136,7 +136,7 @@ function PlaylistCard({
   if (node.type === 'playlist') sub = songCount(node.songs)
   else {
     const totals = folderTotals(node)
-    sub = `${totals.playlists} ${totals.playlists === 1 ? 'Playlist' : 'Playlists'} · ${songCount(totals.songs)}`
+    sub = `${totals.playlists} ${totals.playlists === 1 ? 'playlist' : 'playlists'} · ${songCount(totals.songs)}`
   }
   return (
     <div

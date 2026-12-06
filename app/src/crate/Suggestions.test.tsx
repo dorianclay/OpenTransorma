@@ -203,8 +203,8 @@ describe('Suggested tags in the Housekeeping Crate', () => {
     ])
     expect(within(fields('Song b')).getByRole('row', { name: /Title/ })).toHaveTextContent('b→ California')
     // A Song on no Album is a group of its own.
-    expect(screen.getByRole('region', { name: 'Loose one' })).toHaveTextContent('On no Album')
-    expect(screen.getByText('Online lookup: Up to date: 40 Songs checked.')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Loose one' })).toHaveTextContent('On no album')
+    expect(screen.getByText('Online lookup: Up to date: 40 songs checked.')).toBeInTheDocument()
   })
 
   it('previews the suggested cover, larger on click', async () => {
@@ -241,7 +241,7 @@ describe('Suggested tags in the Housekeeping Crate', () => {
 
   it("accepts all for an Album as one edit: each Song's changes, the cover pasted", async () => {
     renderGroup()
-    await userEvent.click(await screen.findByRole('button', { name: 'Accept all for the Album Blue' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept all for the album Blue' }))
     await waitFor(() => expect(called('tags_save')).toHaveLength(2))
     expect(called('lookup_accept')).toEqual([{ ids: [1, 2, 3, 4, 5] }])
     const [first, second] = called('tags_save')
@@ -319,10 +319,10 @@ describe('Suggested tags in the Housekeeping Crate', () => {
   })
 
   it('shows why a save was refused', async () => {
-    refuse = 'the Library is open read-only'
+    refuse = 'the library is open read-only'
     renderGroup()
     await userEvent.click(await screen.findByRole('button', { name: 'Accept Year for Song a' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't accept: the Library is open read-only")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't accept: the library is open read-only")
   })
 
   it('dismisses a field, a Song or an Album, and reads them again when they change', async () => {
@@ -340,7 +340,7 @@ describe('Suggested tags in the Housekeeping Crate', () => {
     emit('lookup-suggestions-changed')
     expect(await within(await screen.findByRole('table', { name: 'Suggestions for Song b' })).findByText('Folk')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss all for the Album Blue' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss all for the album Blue' }))
     expect(called('lookup_dismiss').at(-1)).toEqual({ ids: [2, 3, 7] })
 
     // A save elsewhere changed the file: its suggestions are hidden.
@@ -354,20 +354,20 @@ describe('Suggested tags in the Housekeeping Crate', () => {
   it('says lookup is off, with a way to Settings', async () => {
     lookup = { ...lookup, activity: 'off' }
     renderGroup()
-    const line = await screen.findByText(/Looking up missing Tags and covers online is off/)
+    const line = await screen.findByText(/Looking up missing tags and covers online is off/)
     expect(within(line).getByRole('link', { name: 'Turn it on in Settings' })).toBeInTheDocument()
     lookup = { ...lookup, activity: 'working', progress: { checked: 3, due: 9 } }
     emit('lookup-status', lookup)
-    expect(await screen.findByText('Online lookup: Looking up… 9 Songs still to check.')).toBeInTheDocument()
+    expect(await screen.findByText('Online lookup: Looking up… 9 songs still to check.')).toBeInTheDocument()
   })
 
   it('shows a read-only Library its suggestions with the fixes off, saying why', async () => {
-    renderGroup('the Library is open read-only')
+    renderGroup('the library is open read-only')
     const accept = await screen.findByRole('button', { name: 'Accept Year for Song a' })
     expect(accept).toBeDisabled()
-    expect(accept).toHaveAttribute('title', 'the Library is open read-only')
-    expect(screen.getByRole('button', { name: 'Dismiss all for the Album Blue' })).toBeDisabled()
-    expect(screen.getByText(/Accepting and dismissing are off: the Library is open read-only/)).toBeInTheDocument()
+    expect(accept).toHaveAttribute('title', 'the library is open read-only')
+    expect(screen.getByRole('button', { name: 'Dismiss all for the album Blue' })).toBeDisabled()
+    expect(screen.getByText(/Accepting and dismissing are off: the library is open read-only/)).toBeInTheDocument()
   })
 })
 
