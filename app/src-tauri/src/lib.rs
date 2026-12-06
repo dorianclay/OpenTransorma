@@ -6,6 +6,7 @@
 //!   back to it, and its own events are forwarded to the UI as `queue-event`.
 //! - Quitting saves the Queue, then publishes the Library and releases its lease.
 
+mod app_icon;
 mod browse;
 mod download;
 mod housekeeping;
@@ -459,6 +460,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         quit_done: AtomicBool::new(false),
     });
     app.manage(Arc::clone(&state));
+    app_icon::apply_saved(app, &data);
     lookup::start(app, library.clone(), data.clone());
     import::manage(app);
 
@@ -761,7 +763,10 @@ pub fn run() {
             import::import_dismiss,
             import::import_suggestion_cover,
             import::import_run,
-            import::import_trash_originals
+            import::import_trash_originals,
+            app_icon::app_icon_settings,
+            app_icon::set_app_icon,
+            app_icon::app_icon_preview
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenTransorma");

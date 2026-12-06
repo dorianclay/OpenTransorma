@@ -1,5 +1,7 @@
 // Settings' "Appearance" section: System (the default; follows the OS, and changes
-// when it does), Light or Dark. Kept on this device (theme.ts).
+// when it does), Light or Dark. Kept on this device (theme.ts). Then the app icon
+// (AppIconSettings.tsx).
+import { AppIconSettingsPanel } from './AppIconSettings'
 import { THEME_CHOICES, THEME_LABEL, setThemeChoice, useThemeChoice } from '../theme'
 
 export function AppearanceSection() {
@@ -24,6 +26,7 @@ export function AppearanceSection() {
         ))}
       </div>
       <p className="muted small settings-note">System follows this computer's light or dark setting as it changes.</p>
+      <AppIconSettingsPanel />
     </section>
   )
 }

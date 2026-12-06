@@ -129,6 +129,10 @@ beforeEach(() => {
         return { enabled: false, hasDiscogsToken: false }
       case 'lookup_status':
         return { activity: 'off', queued: 0, discogsRefused: false, progress: { checked: 0, due: 0 } }
+      case 'app_icon_settings':
+        return { settings: { crateColour: 'blue', tile: null }, crates: [], tiles: [], platform: 'macos' }
+      case 'app_icon_preview':
+        return 'data:image/png;base64,'
     }
   })
 })
