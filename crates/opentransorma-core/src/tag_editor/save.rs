@@ -86,6 +86,11 @@ struct Done {
 }
 
 impl Outcome {
+    /// What a successful write left in the file: its Tags and audio key.
+    pub(crate) fn written(&self) -> Option<(&FileTags, AudioKey)> {
+        self.done.as_ref().map(|d| (&d.after, d.key))
+    }
+
     fn of(result: SongResult) -> Self {
         Self { result, done: None }
     }

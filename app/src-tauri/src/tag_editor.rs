@@ -55,7 +55,7 @@ pub enum CoverInput {
 impl CoverInput {
     /// The cover edit to save, checked once (format and size) before any file is
     /// written, whichever way the image came.
-    fn into_edit(self) -> Result<CoverEdit, String> {
+    pub(crate) fn into_edit(self) -> Result<CoverEdit, String> {
         let bytes = match self {
             CoverInput::Remove => return Ok(CoverEdit::Remove),
             CoverInput::Replace { path } => {

@@ -14,6 +14,8 @@ export type Route =
   /** `folder` or `song`: one to show (expanded to, scrolled into view and highlighted). */
   | { view: 'files'; folder?: string; song?: string }
   | { view: 'crate' }
+  /** Files staged for import (docs/spec/import.md). */
+  | { view: 'import' }
   | { view: 'artist'; name: string }
   /** `song`: a Song on the Album to highlight and scroll into view. */
   | { view: 'album'; artist: string; title: string; song?: string }

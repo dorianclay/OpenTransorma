@@ -8,6 +8,7 @@ Ready to be broken into build issues. Vocabulary is in [`GLOSSARY.md`](../../GLO
 - **[Scanning and change detection](scanning.md):** first scan, cloud-only files, staying in step, matching moved files, playlist import.
 - **[Search](search.md):** what is searched, folding, queries and ranking, "did you mean", keeping the index up to date.
 - **[Tag editing](tag-editing.md):** what can be edited, where editing happens, multi-value fields, the write guard.
+- **[Import](import.md):** dropping files, staging and preparing them, duplicates, copying them into the Root Folder.
 - **[Queue and playback](queue-and-playback.md):** the Queue, shuffle and repeat, gapless playback, normalization, what counts as a Play.
 - **[Playlists and Playlist folders](playlists.md)**
 - **[Browse views and entity pages](browse.md)**

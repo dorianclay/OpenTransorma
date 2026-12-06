@@ -80,6 +80,12 @@ pub struct LookupWorker {
 }
 
 impl LookupWorker {
+    /// Online lookup itself (its cache and rate limits), shared with the Import page;
+    /// `None` if its cache couldn't be opened.
+    pub fn lookup(&self) -> Option<Arc<Lookup>> {
+        self.lookup.clone()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }

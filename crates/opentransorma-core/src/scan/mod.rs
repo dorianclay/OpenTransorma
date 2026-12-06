@@ -45,7 +45,9 @@ pub use download::{
 };
 pub use playlists::{IMPORTED_FOLDER, ImportedPlaylist, PlaylistImportReport, UnresolvedEntry};
 pub(crate) use playlists::{Reimported, keep_mine, read_playlist_file, reimport};
+pub(crate) use read_tags::Outcome as ReadOutcome;
 pub(crate) use read_tags::record_written;
+
 pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
 pub use refresh::{Refresh, refresh};
 pub use rules::FileKind;
@@ -298,6 +300,101 @@ fn record(
     crate::housekeeping::note_first_scan(&tx, now)?;
     tx.commit()?;
     Ok(report)
+}
+
+/// Records a file the app itself just put in the Root Folder (Import, docs/spec/import.md)
+/// as a Song, then its Tags as the tag readers would (`outcome`, from reading that
+/// copy): a new Song, or with `replaces`, the file of that Song, which keeps its id, so
+/// its Plays, Playlist entries and Recording links. Returns the Song's id.
+///
+/// A Song already at `rel_path` (the watcher's scan got there first) is that Song.
+pub(crate) fn record_imported(
+    library: &Library,
+    device_id: Uuid,
+    rel_path: &str,
+    replaces: Option<&[u8]>,
+    outcome: read_tags::Outcome,
+) -> Result<Vec<u8>, ScanError> {
+    let root = library.root_folder().to_owned();
+    let file = match walk::stat(&root, rel_path) {
+        Ok(walk::Stat::File(file)) if file.kind == FileKind::Audio => file,
+        Ok(_) => {
+            return Err(ScanError::RootFolder {
+                path: read_tags::absolute(&root, rel_path),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "the copy isn't an audio file in the Root Folder",
+                ),
+            });
+        }
+        Err(source) => {
+            return Err(ScanError::RootFolder {
+                path: read_tags::absolute(&root, rel_path),
+                source,
+            });
+        }
+    };
+    let now = now_ms();
+    let device = device_id.as_bytes().as_slice();
+    let tx = library.conn().unchecked_transaction()?;
+    let root_folder_id: i64 = tx
+        .query_row("SELECT min(id) FROM root_folder", [], |r| r.get(0))
+        .optional()?
+        .flatten()
+        .ok_or(ScanError::NoRootFolder)?;
+    let at_path: Option<Vec<u8>> = tx
+        .query_row(
+            "SELECT id FROM song WHERE root_folder_id = ?1 AND rel_path = ?2
+             ORDER BY status = 'present' DESC, first_seen_at LIMIT 1",
+            params![root_folder_id, rel_path],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let id = match replaces.map(<[u8]>::to_vec).or(at_path) {
+        Some(id) => {
+            let old: (Option<i64>, Option<i64>) =
+                tx.query_row("SELECT size, mtime FROM song WHERE id = ?1", [&id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+            found_at(&tx, &id, &file, old, device, now)?;
+            id
+        }
+        None => {
+            let id = Uuid::now_v7().as_bytes().to_vec();
+            tx.execute(
+                "INSERT INTO song (id, root_folder_id, rel_path, status, size, mtime,
+                                   is_cloud_only, tags_state, first_seen_at, last_seen_at)
+                 VALUES (?1, ?2, ?3, 'present', ?4, ?5, ?6, 'pending', ?7, ?7)",
+                params![
+                    id,
+                    root_folder_id,
+                    file.rel_path,
+                    size_of(&file),
+                    file.mtime_ms,
+                    file.cloud_only,
+                    now
+                ],
+            )?;
+            record_file_id(&tx, &id, &file, device)?;
+            id
+        }
+    };
+    tx.commit()?;
+    let job = read_tags::Job {
+        song_id: id.clone(),
+        path: read_tags::absolute(&root, rel_path),
+        size: Some(size_of(&file)),
+        mtime: Some(file.mtime_ms),
+    };
+    read_tags::record(library, &[(job, outcome)])?;
+    Ok(id)
+}
+
+/// Reads one local file as the tag readers do: its Tags, whether the player can decode
+/// it, and its audio key. Downloads are allowed unless the calling thread forbids them.
+pub(crate) fn read_one(path: &Path) -> read_tags::Outcome {
+    use read_tags::FileReader;
+    read_tags::LocalFiles.read(path)
 }
 
 fn size_of(file: &FoundFile) -> i64 {

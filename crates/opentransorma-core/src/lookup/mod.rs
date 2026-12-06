@@ -28,7 +28,7 @@ pub mod http;
 pub mod limit;
 pub mod matching;
 pub mod musicbrainz;
-mod store;
+pub(crate) mod store;
 #[cfg(test)]
 mod tests;
 

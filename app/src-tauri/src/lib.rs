@@ -9,6 +9,7 @@
 mod browse;
 mod download;
 mod housekeeping;
+mod import;
 mod lookup;
 mod now_playing;
 mod playlist_covers;
@@ -459,6 +460,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     });
     app.manage(Arc::clone(&state));
     lookup::start(app, library.clone(), data.clone());
+    import::manage(app);
 
     // Library events: tell the UI, and give each opened Library its own Queue.
     let handle = app.clone();
@@ -739,7 +741,22 @@ pub fn run() {
             lookup::lookup_suggestions,
             lookup::lookup_accept,
             lookup::lookup_dismiss,
-            lookup::lookup_suggestion_cover
+            lookup::lookup_suggestion_cover,
+            import::import_view,
+            import::import_count,
+            import::import_add,
+            import::import_add_contents,
+            import::import_dropped_paths,
+            import::import_remove,
+            import::import_set_duplicate,
+            import::import_editor_view,
+            import::import_save,
+            import::import_look_up,
+            import::import_accept,
+            import::import_dismiss,
+            import::import_suggestion_cover,
+            import::import_run,
+            import::import_trash_originals
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenTransorma");
