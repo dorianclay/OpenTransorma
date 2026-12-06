@@ -290,6 +290,45 @@ pub async fn import_set_duplicate(
     Ok(())
 }
 
+/// Where one staged file goes (root-relative, file name included), or with `None` where
+/// the pattern puts it.
+#[tauri::command]
+pub async fn import_set_destination(
+    file: Uuid,
+    destination: Option<String>,
+    app: AppHandle,
+    state: Shared<'_>,
+    imports: Imports<'_>,
+) -> Result<(), String> {
+    let state = Arc::clone(&state);
+    let slot = Arc::clone(&imports.staging);
+    blocking(move || with_staging(&state, &slot, |s| s.set_destination(file, destination))).await?;
+    changed(&app);
+    Ok(())
+}
+
+/// Sets the open Library's own pattern for organizing imported files (and the folder
+/// compilations go in), or with no `template` goes back to the learned one.
+#[tauri::command]
+pub async fn import_set_pattern(
+    template: Option<String>,
+    compilations: Option<String>,
+    app: AppHandle,
+    state: Shared<'_>,
+    imports: Imports<'_>,
+) -> Result<(), String> {
+    let state = Arc::clone(&state);
+    let slot = Arc::clone(&imports.staging);
+    blocking(move || {
+        on_library_with_staging(&state, &slot, move |l, s| {
+            s.set_pattern(l, template.as_deref(), compilations.as_deref())
+        })
+    })
+    .await?;
+    changed(&app);
+    Ok(())
+}
+
 /// What the tag editor shows for staged files.
 #[tauri::command]
 pub async fn import_editor_view(
@@ -485,12 +524,14 @@ struct ImportProgress {
     total: usize,
 }
 
-/// **Import**: copies every staged file that can go into `folder` (inside the Root
-/// Folder; `None` for the Root Folder), file by file, and records the copies as Songs.
-/// Refused while the Library is open read-only.
+/// **Import**: copies every staged file that can go where the Library's pattern puts it
+/// (`organize`), or else into `folder` (inside the Root Folder; `None` for the Root
+/// Folder), file by file, and records the copies as Songs. A file's own destination
+/// wins either way. Refused while the Library is open read-only.
 #[tauri::command]
 pub async fn import_run(
     folder: Option<PathBuf>,
+    organize: Option<bool>,
     app: AppHandle,
     state: Shared<'_>,
     imports: Imports<'_>,
@@ -502,7 +543,11 @@ pub async fn import_run(
         let app = progress;
         let device = state.data.device().map_err(err)?.device_id;
         let plan = on_library_with_staging(&state, &slot, move |l, s| {
-            import::plan_import(l, s, folder.as_deref())
+            if organize.unwrap_or(false) {
+                import::plan_organized_import(l, s)
+            } else {
+                import::plan_import(l, s, folder.as_deref())
+            }
         })?;
         let mut report = ImportReport {
             skipped: plan.skipped,

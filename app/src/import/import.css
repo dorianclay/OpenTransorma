@@ -172,3 +172,65 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Where files go: the pattern, one folder, and each file's destination. */
+
+.import-where {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.import-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.import-pattern {
+  margin: 6px 0 8px 24px;
+}
+
+.import-pattern p {
+  margin: 0 0 6px;
+}
+
+.import-pattern-form {
+  display: grid;
+  gap: 6px;
+}
+
+.import-pattern-form label {
+  display: grid;
+  gap: 2px;
+}
+
+.import-pattern-input {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+}
+
+.import-pattern-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.import-destination {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.import-destination label {
+  flex: 1;
+  min-width: 240px;
+}
+
+.import-path {
+  overflow-wrap: anywhere;
+}

@@ -19,11 +19,12 @@
 //! (the new copy becomes that Song, keeping its id, Plays and Playlist entries, and the
 //! old file goes to the Trash) or **Keep both**.
 //!
-//! Hooks for later work: each staged file has an optional `destination` (its
-//! root-relative path, set by the organizing ticket, #134) and `convert_to` (a target
-//! format, for converting, #135); without them the file keeps its name and format and
-//! goes into the folder the user picked.
+//! **Organizing** ([`organize`]): each file goes where the Library's own pattern (learned
+//! from its Songs, or the user's) puts it, unless the user typed its `destination`, or
+//! chose to put everything in one folder. Each staged file also has an optional
+//! `convert_to` (a target format, for converting, #135).
 
+pub mod organize;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ mod tests;
 use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -54,7 +56,7 @@ use crate::tags::{FileTags, SongFields, TagValue, UnimportableCause};
 
 pub use run::{
     Copied, ImportJob, ImportPlan, ImportReport, ImportResult, Imported, Skipped, plan_import,
-    record_import, run_import,
+    plan_organized_import, record_import, run_import,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -85,6 +87,8 @@ pub enum ImportError {
     Crate(#[from] housekeeping::CrateError),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Pattern(#[from] organize::PatternError),
 }
 
 impl From<LibraryError> for ImportError {
@@ -303,6 +307,8 @@ pub struct Staging {
     dir: PathBuf,
     library: LibraryId,
     manifest: Manifest,
+    /// The Library's pattern, learned once (it takes a moment on a large Library).
+    learned: OnceLock<organize::Learned>,
 }
 
 /// What [`Staging::add_paths`] did.
@@ -505,6 +511,7 @@ impl Staging {
             dir,
             library,
             manifest,
+            learned: OnceLock::new(),
         })
     }
 
@@ -676,15 +683,117 @@ impl Staging {
         self.save()
     }
 
-    /// Sets where in the Root Folder a file goes (root-relative, file name included), or
-    /// with `None` the folder picked for the Import. For the organizing ticket (#134).
+    /// Sets where in the Root Folder a file goes (root-relative, file name included; its
+    /// extension is added if missing, and each name is made valid on every system), or
+    /// with `None` where the pattern (or the folder picked for the Import) puts it.
     pub fn set_destination(
         &mut self,
         id: Uuid,
         destination: Option<String>,
     ) -> Result<(), ImportError> {
-        self.file_mut(id)?.destination = destination;
+        let file = self.file_mut(id)?;
+        let extension = extension(&file.name);
+        file.destination = match destination {
+            Some(d) => organize::clean_destination(&d, &extension)?,
+            None => None,
+        };
         self.save()
+    }
+
+    // ---- Organizing --------------------------------------------------------------------
+
+    /// What the Library's Songs say its pattern is (learned once per staging area).
+    pub fn learned(&self, library: &Library) -> Result<&organize::Learned, ImportError> {
+        if let Some(learned) = self.learned.get() {
+            return Ok(learned);
+        }
+        let learned = organize::learn(library)?;
+        Ok(self.learned.get_or_init(|| learned))
+    }
+
+    /// Computes each staged file's destination with the Library's pattern: the user's
+    /// own if they set one, else the learned one (or the fallback when it isn't clear).
+    pub fn organizer(&self, library: &Library) -> Result<organize::Organizer, ImportError> {
+        let learned = self.learned(library)?;
+        let (pattern, source) = match organize::custom_pattern(library)? {
+            Some(p) => (p, organize::PatternSource::Custom),
+            None if learned.clear => (learned.pattern.clone(), organize::PatternSource::Learned),
+            None => (learned.pattern.clone(), organize::PatternSource::Fallback),
+        };
+        let facts: Vec<organize::FileFacts> = self.manifest.files.iter().map(facts_of).collect();
+        Ok(organize::Organizer::new(
+            library, pattern, source, learned, &facts,
+        )?)
+    }
+
+    /// Sets the Library's own pattern (`template`, and the folder compilations go in), or
+    /// with `None` goes back to the learned one. A pattern that can't be used is refused.
+    pub fn set_pattern(
+        &self,
+        library: &Library,
+        template: Option<&str>,
+        compilations: Option<&str>,
+    ) -> Result<(), ImportError> {
+        let pattern = match template {
+            None => None,
+            Some(template) => {
+                let learned = &self.learned(library)?.pattern;
+                let compilations = organize::clean_component(
+                    compilations
+                        .map(str::trim)
+                        .filter(|c| !c.is_empty())
+                        .unwrap_or(&learned.compilations),
+                    120,
+                );
+                Some(organize::Pattern {
+                    template: template.trim().to_owned(),
+                    compilations: if compilations.is_empty() {
+                        crate::facets::VARIOUS_ARTISTS.to_owned()
+                    } else {
+                        compilations
+                    },
+                    replacements: learned.replacements.clone(),
+                })
+            }
+        };
+        organize::set_custom_pattern(library, pattern.as_ref())
+    }
+
+    /// Where each staged file would go, in order: its own destination or the pattern's,
+    /// with " (2)"… added as Import would when the name is taken (by a file, a Song, or
+    /// an earlier staged file). `(path, renamed)`.
+    fn planned(
+        &self,
+        library: &Library,
+        organizer: &organize::Organizer,
+    ) -> Result<Vec<(String, bool)>, ImportError> {
+        let taken = run::taken_paths(library)?;
+        let root = library.root_folder();
+        let mut claimed = HashSet::new();
+        let mut out = Vec::with_capacity(self.manifest.files.len());
+        for file in &self.manifest.files {
+            let wanted = match &file.destination {
+                Some(d) => d.clone(),
+                None => organizer.destination(&facts_of(file)),
+            };
+            let (folder, name) = wanted.rsplit_once('/').unwrap_or(("", &wanted));
+            let mut chosen = wanted.clone();
+            for n in 1..10_000 {
+                let candidate = run::join(folder, &run::numbered(name, n));
+                let key = candidate.to_lowercase();
+                if !taken.contains(&key)
+                    && !claimed.contains(&key)
+                    && std::fs::symlink_metadata(songs::absolute_path(root, &candidate)).is_err()
+                {
+                    chosen = candidate;
+                    break;
+                }
+            }
+            claimed.insert(chosen.to_lowercase());
+            let renamed = chosen != wanted;
+            out.push((chosen, renamed));
+        }
+        Ok(out)
     }
 
     /// Sets the format a file is converted to on Import (#135); `None` copies it as it is.
@@ -699,14 +808,20 @@ impl Staging {
     /// checklist) and the Songs that already have its audio.
     pub fn view(&self, library: &Library) -> Result<ImportView, ImportError> {
         let checklist = housekeeping::gap_checklist(library)?;
+        let organizer = self.organizer(library)?;
+        let planned = self.planned(library, &organizer)?;
         let mut files = Vec::with_capacity(self.manifest.files.len());
-        for file in &self.manifest.files {
-            files.push(self.file_view(library, &checklist, file)?);
+        for (file, (planned, renamed)) in self.manifest.files.iter().zip(planned) {
+            let mut view = self.file_view(library, &checklist, file)?;
+            view.planned = planned;
+            view.renamed = renamed;
+            files.push(view);
         }
         Ok(ImportView {
             files,
             read_only: library.is_read_only(),
             root_folder: library.root_folder().to_owned(),
+            pattern: organizer.view().clone(),
         })
     }
 
@@ -759,6 +874,8 @@ impl Staging {
             duplicates: duplicates(library, read.audio_key.as_deref())?,
             duplicate: file.duplicate,
             destination: file.destination.clone(),
+            planned: String::new(),
+            renamed: false,
             convert_to: file.convert_to.clone(),
             suggestions: file.suggestions.clone(),
         })
@@ -992,6 +1109,47 @@ impl Staging {
     }
 }
 
+/// What the pattern is filled with for a staged file: its Tags as they are now (its
+/// file name's stem stands in for a missing Title).
+fn facts_of(file: &StagedFile) -> organize::FileFacts {
+    let fields = file.read.fields();
+    let number = |text: &str| {
+        let digits: String = text
+            .trim()
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse::<i64>().ok()
+    };
+    let several_discs = file
+        .read
+        .first("DISCNUMBER")
+        .and_then(|d| d.split_once('/').and_then(|(_, total)| number(total)))
+        .or_else(|| file.read.first("DISCTOTAL").and_then(|t| number(&t)))
+        .or_else(|| file.read.first("TOTALDISCS").and_then(|t| number(&t)))
+        .is_some_and(|n| n > 1);
+    let stem = Path::new(&file.name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned());
+    let values = organize::Values {
+        title: fields.title.clone().or(stem),
+        album: fields.album.clone(),
+        album_artist: fields.album_artist.clone(),
+        artist: file.read.first("ARTIST"),
+        genre: file.read.first("GENRE"),
+        year: fields.year,
+        track: fields.track_no,
+        disc: fields.disc_no,
+        compilation: fields.is_compilation,
+    };
+    organize::FileFacts {
+        album_key: organize::file_album_key(&values),
+        values,
+        several_discs,
+        extension: extension(&file.name),
+    }
+}
+
 /// Plans saving the tag editor's changes to staged files, as [`Staging::prepare_edit`]
 /// got them ready: each job then writes its copy through the write guard
 /// ([`SongJob::write`]), and [`Staging::record_edit`] records it.
@@ -1051,6 +1209,8 @@ pub struct ImportView {
     /// Import is refused while the Library is open read-only.
     pub read_only: bool,
     pub root_folder: PathBuf,
+    /// The pattern files are organized with.
+    pub pattern: organize::PatternView,
 }
 
 /// One staged file on the Import page.
@@ -1081,7 +1241,13 @@ pub struct StagedView {
     /// Songs that already have its audio.
     pub duplicates: Vec<SongRow>,
     pub duplicate: Duplicate,
+    /// The destination the user typed for it, if any.
     pub destination: Option<String>,
+    /// Where it goes when organized (root-relative): `destination`, else the pattern's,
+    /// with " (2)"… added if that name is taken.
+    pub planned: String,
+    /// A number was added to `planned` because the name is taken.
+    pub renamed: bool,
     pub convert_to: Option<String>,
     pub suggestions: Vec<StagedSuggestion>,
 }

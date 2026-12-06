@@ -43,12 +43,31 @@ export type StagedFile = {
   /** Songs that already have its audio. */
   duplicates: SongRow[]
   duplicate: Duplicate
+  /** The destination the user typed for it, if any (root-relative). */
   destination: string | null
+  /** Where it goes when organized (root-relative), " (2)" added if the name is taken. */
+  planned: string
+  /** A number was added to `planned` because the name is taken. */
+  renamed: boolean
   convertTo: string | null
   suggestions: StagedSuggestion[]
 }
 
-export type ImportView = { files: StagedFile[]; readOnly: boolean; rootFolder: string }
+/** The pattern files are organized with. */
+export type PatternView = {
+  template: string
+  compilations: string
+  /** The pattern in plain words. */
+  words: string
+  source: 'learned' | 'fallback' | 'custom'
+  /** Songs looked at to learn it, and how many it fits. */
+  checked: number
+  explained: number
+  confidence: number
+  learnedTemplate: string
+}
+
+export type ImportView = { files: StagedFile[]; readOnly: boolean; rootFolder: string; pattern: PatternView }
 
 export type AddReport = {
   added: string[]
@@ -89,6 +108,12 @@ export const droppedPaths = (names: string[]) => invoke<string[] | null>('import
 export const remove = (files: string[]) => invoke<number>('import_remove', { files })
 export const setDuplicate = (files: string[], duplicate: Duplicate) =>
   invoke<void>('import_set_duplicate', { files, duplicate })
+/** Where one file goes (root-relative), or null for where the pattern puts it. */
+export const setDestination = (file: string, destination: string | null) =>
+  invoke<void>('import_set_destination', { file, destination })
+/** The library's own pattern, or null to go back to the learned one. */
+export const setPattern = (template: string | null, compilations: string | null) =>
+  invoke<void>('import_set_pattern', { template, compilations })
 export const editorView = (files: string[]) => invoke<EditorView>('import_editor_view', { files })
 export const save = (request: EditRequest, cover: CoverArg | null) =>
   invoke<SaveSummary>('import_save', {
@@ -100,8 +125,9 @@ export const accept = (file: string, fields: SuggestionField[]) =>
   invoke<SaveSummary>('import_accept', { file, fields })
 export const dismiss = (file: string, fields: SuggestionField[]) => invoke<void>('import_dismiss', { file, fields })
 export const suggestionCover = (sha: string) => invoke<ArrayBuffer>('import_suggestion_cover', { sha })
-/** `folder`: absolute, inside the Root Folder; null for the Root Folder itself. */
-export const run = (folder: string | null) => invoke<ImportReport>('import_run', { folder })
+/** `organize`: where the pattern puts each file; else into `folder` (absolute, inside the
+ * Root Folder; null for the Root Folder itself). */
+export const run = (folder: string | null, organize: boolean) => invoke<ImportReport>('import_run', { folder, organize })
 export const trashOriginals = () => invoke<Trashed>('import_trash_originals')
 
 /** Calls `handler` on `import-changed` (or `import-progress`) until the returned function is called. */

@@ -2,7 +2,7 @@
 // Tags, gaps and problems, and whether its audio is already in the library; the tag
 // editor and online lookup work on them without touching the originals; Import copies
 // them into the library's folder, and then offers to move the originals to the Trash.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import * as app from '../api'
 import type { Library } from '../library'
@@ -15,6 +15,7 @@ import { EXPLANATIONS } from '../crate/unimportable'
 import * as api from './api'
 import type { Duplicate, ImportReport, ImportView, StagedFile, StagedSuggestion, Trashed } from './api'
 import { ImportButtons } from './ImportControls'
+import { Destination, WhereFilesGo } from './Organize'
 import { editStaged } from './open'
 import { reportText } from './stage'
 import './import.css'
@@ -68,6 +69,7 @@ export function ImportPage({ library }: { library: Library }) {
   const { view, error, reload } = useImportView()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [folder, setFolder] = useState<string | null>(null)
+  const [organize, setOrganize] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [report, setReport] = useState<ImportReport | null>(null)
@@ -126,7 +128,7 @@ export function ImportPage({ library }: { library: Library }) {
   const runImport = () =>
     act('Importing…', async () => {
       setTrashed(null)
-      const done = await api.run(folder)
+      const done = await api.run(organize ? null : folder, organize)
       setReport(done)
       setSelected(new Set())
       showToast(reportText(done))
@@ -224,6 +226,16 @@ export function ImportPage({ library }: { library: Library }) {
             </button>
           </div>
 
+          <WhereFilesGo
+            pattern={view.pattern}
+            organize={organize}
+            folder={folderName(view.rootFolder, folder)}
+            busy={!!busy}
+            onOrganize={setOrganize}
+            onChooseFolder={() => void chooseFolder()}
+            onError={setProblem}
+          />
+
           <div className="import-list" role="list" aria-label="Files to import">
             {files.map((file) => (
               <StagedRow
@@ -233,17 +245,20 @@ export function ImportPage({ library }: { library: Library }) {
                 onToggle={() => toggle(file.id)}
                 onChange={reload}
                 onError={setProblem}
+                destination={
+                  <Destination
+                    file={file}
+                    organize={organize}
+                    folder={relativeFolder(view.rootFolder, folder)}
+                    onChange={reload}
+                    onError={setProblem}
+                  />
+                }
               />
             ))}
           </div>
 
           <div className="import-foot">
-            <span className="muted">
-              Import into <strong>{folderName(view.rootFolder, folder)}</strong>
-            </span>
-            <button type="button" className="button" disabled={!!busy} onClick={() => void chooseFolder()}>
-              Choose folder…
-            </button>
             <span className="import-spacer" />
             {busy && (
               <span className="muted" role="status">
@@ -271,6 +286,12 @@ function within(root: string, path: string): boolean {
   const norm = (p: string) => p.replace(/[\\/]+$/, '')
   const r = norm(root)
   return path === r || path.startsWith(`${r}/`) || path.startsWith(`${r}\\`)
+}
+
+/** "" or "Imports": the folder files go into, relative to the root folder. */
+function relativeFolder(root: string, folder: string | null): string {
+  if (!folder) return ''
+  return folder.slice(root.replace(/[\\/]+$/, '').length + 1).replace(/\\/g, '/')
 }
 
 /** "Music" or "Music/Imports": the folder files go into. */
@@ -337,12 +358,15 @@ function StagedRow({
   onToggle,
   onChange,
   onError,
+  destination,
 }: {
   file: StagedFile
   selected: boolean
   onToggle: () => void
   onChange: () => void
   onError: (e: string) => void
+  /** Where it goes, and a way to change that. */
+  destination: ReactNode
 }) {
   const [showSuggestions, setShowSuggestions] = useState(false)
   const title = file.title ?? file.name
@@ -370,6 +394,7 @@ function StagedRow({
         <div className="small muted import-name" title={file.original ?? undefined}>
           {file.name}
         </div>
+        {destination}
         {file.problem && (
           <p className="small error">
             Can't be played: {EXPLANATIONS[file.problem.cause]?.why ?? file.problem.detail} It won't be imported.
