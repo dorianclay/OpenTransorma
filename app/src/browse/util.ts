@@ -14,14 +14,14 @@ export function tileRoute(kind: TileKind, tile: Tile): Route {
 }
 
 export function songCount(n: number): string {
-  return `${n} ${n === 1 ? 'Song' : 'Songs'}`
+  return `${n} ${n === 1 ? 'song' : 'songs'}`
 }
 
 /** Add to Queue on a page: its Songs, in the order shown, go to the end of the Queue. */
 export async function queuePage(source: PlaySource, what: string) {
   try {
     const added = await browse.addToQueue(source)
-    showToast(added === 0 ? `Nothing to add from ${what}` : `Added ${songCount(added)} to the Queue`)
+    showToast(added === 0 ? `Nothing to add from ${what}` : `Added ${songCount(added)} to the queue`)
   } catch (e) {
     showToast(`Couldn't queue ${what}: ${e}`)
   }
@@ -37,9 +37,9 @@ export async function queueSongs(songs: string[], where: 'next' | 'end') {
   try {
     await (where === 'next' ? api.queuePlayNext(songs) : api.queueAdd(songs))
     const n = songCount(songs.length)
-    showToast(where === 'next' ? `Playing ${n} next` : `Added ${n} to the Queue`)
+    showToast(where === 'next' ? `Playing ${n} next` : `Added ${n} to the queue`)
   } catch (e) {
-    showToast(`Couldn't queue ${songs.length === 1 ? 'that Song' : 'those Songs'}: ${e}`)
+    showToast(`Couldn't queue ${songs.length === 1 ? 'that song' : 'those songs'}: ${e}`)
   }
 }
 

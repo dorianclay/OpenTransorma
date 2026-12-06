@@ -321,7 +321,7 @@ pub async fn playlist_from_queue(
 ) -> Result<PlaylistId, String> {
     let songs: Vec<SongId> = {
         let guard = state.queue.lock().unwrap();
-        let controller = guard.as_ref().ok_or("no Library is open")?;
+        let controller = guard.as_ref().ok_or("no library is open")?;
         controller
             .queue()
             .entries()

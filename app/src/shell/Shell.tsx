@@ -33,7 +33,7 @@ export function TopBar({ left, right }: { left: Toggle; right: Toggle }) {
           aria-label="Playlists sidebar"
           aria-expanded={left.open}
           aria-controls={LEFT_SIDEBAR_ID}
-          title={left.open ? 'Hide Playlists' : 'Show Playlists'}
+          title={left.open ? 'Hide playlists' : 'Show playlists'}
           onClick={left.toggle}
         >
           <Icon name="sidebarLeft" />

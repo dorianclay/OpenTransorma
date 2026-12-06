@@ -127,7 +127,7 @@ export function usePlaylistTree() {
       (e) => {
         setNodes([])
         // No Library open is not an error worth showing here.
-        setError(String(e).includes('no Library') ? null : String(e))
+        setError(String(e).includes('no library') ? null : String(e))
       },
     )
   }, [])
@@ -153,7 +153,7 @@ export function useReadOnly(): boolean {
 
 // ---- Actions ----
 
-const songs = (n: number) => `${n} ${n === 1 ? 'Song' : 'Songs'}`
+const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`
 
 /**
  * Adds Songs to a Playlist, asking "Already in *name* · Add anyway / Skip" first if

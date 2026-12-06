@@ -22,14 +22,14 @@ export const OPEN_AT_FIRST: Record<Section, boolean> = {
 export const KIND_TITLE: Record<ItemKind, string> = {
   write_failure: 'Failed tag writes',
   unimportable: "Files that can't be imported",
-  missing: 'Missing Songs',
-  unresolved_match: 'Files matching several Songs',
-  recording_suggestion: 'Same Recording?',
+  missing: 'Missing songs',
+  unresolved_match: 'Files matching several songs',
+  recording_suggestion: 'Same recording?',
   version_suggestion: 'Version links',
   playlist_changed: 'Playlist files changed on disk',
-  unmatched_entry: 'Playlist entries that matched no Song',
+  unmatched_entry: 'Playlist entries that matched no song',
   by_hand: 'Added by you',
-  new: 'New Songs',
+  new: 'New songs',
   tag_gap: 'Empty fields',
   loose_track: 'Loose tracks',
   spelling_variant: 'Spelling variants',
@@ -52,7 +52,7 @@ export const SONG_KINDS: ReadonlySet<ItemKind> = new Set<ItemKind>([
 
 export const VARIANT_FIELD: Record<VariantField, string> = {
   artist: 'Artist',
-  album_artist: 'Album Artist',
+  album_artist: 'Album artist',
   album: 'Album',
   genre: 'Genre',
   style: 'Style',
@@ -62,7 +62,7 @@ export const VARIANT_FIELD: Record<VariantField, string> = {
 export const FIELD_NAME: Record<string, string> = {
   TITLE: 'Title',
   ARTIST: 'Artist',
-  ALBUMARTIST: 'Album Artist',
+  ALBUMARTIST: 'Album artist',
   ALBUM: 'Album',
   GENRE: 'Genre',
   STYLE: 'Style',
@@ -137,10 +137,10 @@ export function readOnlyReason(status: LibraryStatus): string | null {
   const ro = status.readOnly
   switch (ro.reason) {
     case 'newerSchema':
-      return 'Fixes are off: a newer version of OpenTransorma saved this Library, so it is open read-only.'
+      return 'Fixes are off: a newer version of OpenTransorma saved this library, so it is open read-only.'
     case 'openElsewhere':
-      return `Fixes are off: ${ro.deviceName} has this Library open for changes.`
+      return `Fixes are off: ${ro.deviceName} has this library open for changes.`
     case 'leaseLost':
-      return `Fixes are off: ${ro.deviceName} took over this Library.`
+      return `Fixes are off: ${ro.deviceName} took over this library.`
   }
 }

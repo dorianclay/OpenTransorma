@@ -52,12 +52,12 @@ export function SearchPage({ query, library, player }: { query: string; library:
         </p>
       )}
       {!libraryKey ? (
-        <p className="empty muted">Open a Library to search it.</p>
+        <p className="empty muted">Open a library to search it.</p>
       ) : !view ? (
         !found.error && <p className="empty muted">Searching…</p>
       ) : nothing ? (
         <div className="empty">
-          <p>Nothing in your Library matches “{query}”.</p>
+          <p>Nothing in your library matches “{query}”.</p>
           {view.suggestion && (
             <p>
               Did you mean{' '}
@@ -84,7 +84,7 @@ export function SearchPage({ query, library, player }: { query: string; library:
                   </li>
                 ))}
               </ul>
-              {view.artists.more && <More>More Artists match.</More>}
+              {view.artists.more && <More>More artists match.</More>}
             </section>
           )}
           {view.albums.items.length > 0 && (
@@ -105,7 +105,7 @@ export function SearchPage({ query, library, player }: { query: string; library:
                   </li>
                 ))}
               </ul>
-              {view.albums.more && <More>More Albums match.</More>}
+              {view.albums.more && <More>More albums match.</More>}
             </section>
           )}
           {view.songs.length > 0 && (
@@ -128,7 +128,7 @@ export function SearchPage({ query, library, player }: { query: string; library:
                   }
                 />
               </div>
-              {view.moreSongs && <More>{`Showing the best ${view.songs.length} Songs.`}</More>}
+              {view.moreSongs && <More>{`Showing the best ${view.songs.length} songs.`}</More>}
             </section>
           )}
         </>

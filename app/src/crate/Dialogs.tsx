@@ -146,7 +146,7 @@ export function FindDialog({
   const shown = query.trim() ? found : []
   return (
     <Prompt
-      title={`Find the Song for this entry`}
+      title={`Find the song for this entry`}
       onCancel={close}
       actions={
         <button type="button" className="button" onClick={close}>
@@ -158,7 +158,7 @@ export function FindDialog({
         In {playlistName}: <code className="crate-entry">{entry}</code>
       </p>
       <label className="pl-field">
-        Search the Library
+        Search the library
         <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onFocus={(e) => e.target.select()} />
       </label>
       <ul className="crate-find" aria-label="Songs found">
@@ -172,7 +172,7 @@ export function FindDialog({
             </button>
           </li>
         ))}
-        {shown?.length === 0 && query.trim() && <li className="muted small">No Songs found.</li>}
+        {shown?.length === 0 && query.trim() && <li className="muted small">No songs found.</li>}
       </ul>
       {error && (
         <p role="alert" className="error">
@@ -234,7 +234,7 @@ export function ChecklistDialog({
         </>
       }
     >
-      <p className="small muted">A Song shows under Empty fields when it leaves a ticked field empty.</p>
+      <p className="small muted">A song shows under Empty fields when it leaves a ticked field empty.</p>
       <fieldset className="crate-checklist">
         <legend className="crate-visually-hidden">Fields</legend>
         {all.map((field) => (

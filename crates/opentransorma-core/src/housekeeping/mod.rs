@@ -70,21 +70,21 @@ pub const JOINERS: &[&str] = &[" feat. ", " ft. ", " x ", " / ", "; ", " & "];
 
 #[derive(Debug, thiserror::Error)]
 pub enum CrateError {
-    #[error("that item is no longer in the Housekeeping Crate")]
+    #[error("that item is no longer in the housekeeping crate")]
     NoItem,
-    #[error("Song {0} is not in this Library")]
+    #[error("Song {0} is not in this library")]
     UnknownSong(Uuid),
-    #[error("that Song isn't Missing")]
+    #[error("that song isn't missing")]
     NotMissing,
-    #[error("{0} is not in the Root Folder")]
+    #[error("{0} is not in the root folder")]
     NotInRootFolder(String),
-    #[error("{0} is not an audio file the Library can hold")]
+    #[error("{0} is not an audio file the library can hold")]
     NotAudio(String),
-    #[error("{0} is the Song's own file")]
+    #[error("{0} is the song's own file")]
     SameSong(String),
-    #[error("that Song is not another copy of the same Recording")]
+    #[error("that song is not another copy of the same recording")]
     NotSameRecording,
-    #[error("that Song is not one of the file's possible matches")]
+    #[error("that song is not one of the file's possible matches")]
     NotACandidate,
     #[error("{0:?} can't be a checklist field")]
     BadField(String),

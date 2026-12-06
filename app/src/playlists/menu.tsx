@@ -78,7 +78,7 @@ export function usePlaylistMenu(
         <Menu at={at} label={node.name} onClose={close}>
           {item('Play', () => run(`play ${node.name}`, () => playlists.playPlaylist(node.id, null, 0, false)))}
           {item('Shuffle play', () => run(`play ${node.name}`, () => playlists.playPlaylist(node.id, null, 0, true)))}
-          {item('Rename…', () => askName('Rename Playlist', 'Rename', (n) => playlists.renamePlaylist(node.id, n), node.name), readOnly)}
+          {item('Rename…', () => askName('Rename playlist', 'Rename', (n) => playlists.renamePlaylist(node.id, n), node.name), readOnly)}
           {item('Move to…', () => openDialog((c) => <MoveDialog item={node} tree={nodes} close={c} />), readOnly)}
           {item('Export…', () => exportPlaylistTo(node))}
           {item('Delete', () => deletePlaylist(node), readOnly)}
@@ -90,7 +90,7 @@ export function usePlaylistMenu(
         {item('Play', () => run(`play ${node.name}`, () => playlists.playFolder(node.id, false)))}
         {item('Shuffle play', () => run(`play ${node.name}`, () => playlists.playFolder(node.id, true)))}
         {item(
-          'New Playlist…',
+          'New playlist…',
           () => {
             onInside?.(node.id)
             newPlaylist([], node.id, (id) => navigate({ view: 'playlist', id }))

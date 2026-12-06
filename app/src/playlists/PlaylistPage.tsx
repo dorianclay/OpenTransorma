@@ -63,7 +63,7 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
   }
 
   const play = (start: number, shuffle: boolean) =>
-    run(`play ${view?.name ?? 'the Playlist'}`, () => playlists.playPlaylist(id, sort, start, shuffle))
+    run(`play ${view?.name ?? 'the playlist'}`, () => playlists.playPlaylist(id, sort, start, shuffle))
 
   const remove = (indexes: number[]) => {
     if (readOnly) return
@@ -93,8 +93,8 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
         <div className="muted small">
           {view.folders.map(([, name]) => name).join(' › ')}
           {view.folders.length > 0 && ' · '}
-          {view.entries.length} {view.entries.length === 1 ? 'Song' : 'Songs'}
-          {missing > 0 && ` · ${missing} Missing`}
+          {view.entries.length} {view.entries.length === 1 ? 'song' : 'songs'}
+          {missing > 0 && ` · ${missing} missing`}
           {imported && ` · imported from ${imported}`}
         </div>
         <div className="pl-buttons">
@@ -172,7 +172,7 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
 
       {view.entries.length === 0 ? (
         <p className="empty muted">
-          This Playlist is empty. Add Songs with <strong>Add to Playlist…</strong> on any Song, or drag them onto it
+          This playlist is empty. Add songs with <strong>Add to playlist…</strong> on any song, or drag them onto it
           in the sidebar.
         </p>
       ) : (
@@ -211,7 +211,7 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
               songs={menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? [])}
               onClose={() => setMenu(null)}
             />
-            <MenuItem onSelect={() => setMenu({ ...menu, adding: true })}>Add to Playlist…</MenuItem>
+            <MenuItem onSelect={() => setMenu({ ...menu, adding: true })}>Add to playlist…</MenuItem>
             <MenuItem
               onSelect={() => {
                 setMenu(null)
@@ -227,7 +227,7 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
                 addToCrate(menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? []))
               }}
             >
-              Add to Housekeeping Crate…
+              Add to housekeeping crate…
             </MenuItem>
             <MenuItem
               disabled={readOnly}
@@ -236,7 +236,7 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
                 remove(menu.indexes)
               }}
             >
-              Remove from Playlist
+              Remove from playlist
             </MenuItem>
           </Menu>
         ))}

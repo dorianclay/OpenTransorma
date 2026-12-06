@@ -113,7 +113,7 @@ fn canonical(field: &str) -> &str {
 
 /// Why a Song isn't written, whatever the request says.
 const MISSING: &str = "Missing: its file can no longer be found";
-const UNRESOLVED: &str = "Unresolved: more than one file could be this Song";
+const UNRESOLVED: &str = "Unresolved: more than one file could be this song";
 
 /// What the editor shows for the selected Songs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -259,17 +259,17 @@ pub enum EditorError {
     Crate(#[from] CrateError),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
-    #[error("Song {0} is not in this Library")]
+    #[error("Song {0} is not in this library")]
     UnknownSong(Uuid),
     #[error("the field {0} can't be edited")]
     NotEditable(String),
     #[error("{0:?} isn't a spelling of that value")]
     NotASpelling(String),
-    #[error("that failed write is no longer in the Housekeeping Crate")]
+    #[error("that failed write is no longer in the housekeeping crate")]
     NoFailure,
-    #[error("this write failed before failed edits were kept; edit the Tags again instead")]
+    #[error("this write failed before failed edits were kept; edit the tags again instead")]
     CantRetry,
-    #[error("the last edit was made in another Library")]
+    #[error("the last edit was made in another library")]
     OtherLibrary,
 }
 

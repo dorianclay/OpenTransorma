@@ -110,7 +110,7 @@ function LookupStatusLine() {
   if (status.activity === 'off') {
     return (
       <p className="small muted crate-suggest-status" role="status">
-        Looking up missing Tags and covers online is off.{' '}
+        Looking up missing tags and covers online is off.{' '}
         <Link to={{ view: 'settings' }} className="jump">
           Turn it on in Settings
         </Link>
@@ -120,7 +120,7 @@ function LookupStatusLine() {
   return (
     <p className="small muted crate-suggest-status" role="status">
       Online lookup: {activityText(status)}
-      {status.queued > 0 && ` ${plural(status.queued, 'Song')} asked for first.`}
+      {status.queued > 0 && ` ${plural(status.queued, 'song')} asked for first.`}
       {status.discogsRefused && (
         <>
           {' '}
@@ -136,7 +136,7 @@ function LookupStatusLine() {
 
 // ---- The group ----
 
-const songLabel = (s: SongSuggestions) => (s.song ? songName(s.song) : 'a Song no longer in the Library')
+const songLabel = (s: SongSuggestions) => (s.song ? songName(s.song) : 'a song no longer in the library')
 const idsOf = (songs: SongSuggestions[]) => songs.flatMap((s) => s.items.map((i) => i.id))
 
 export function SuggestedTags({ readOnly }: { readOnly: string | null }) {
@@ -242,7 +242,7 @@ function AlbumSuggestions({ group, fix }: { group: SuggestionGroup; fix: Fixes }
       <div className="crate-kind-head">
         {group.cover && <CoverThumb item={group.cover} where={where} />}
         <div className="crate-body">
-          <h3>{group.album ?? 'On no Album'}</h3>
+          <h3>{group.album ?? 'On no album'}</h3>
           <span className="small muted">
             From{' '}
             {group.releases.map((r, i) => (
@@ -255,10 +255,10 @@ function AlbumSuggestions({ group, fix }: { group: SuggestionGroup; fix: Fixes }
         </div>
         {whole && (
           <div className="crate-actions">
-            <Fix fix={fix} primary label={`Accept all for the Album ${where}`} onClick={() => void fix.accept(ids)}>
+            <Fix fix={fix} primary label={`Accept all for the album ${where}`} onClick={() => void fix.accept(ids)}>
               Accept all
             </Fix>
-            <Fix fix={fix} label={`Dismiss all for the Album ${where}`} onClick={() => void fix.dismiss(ids)}>
+            <Fix fix={fix} label={`Dismiss all for the album ${where}`} onClick={() => void fix.dismiss(ids)}>
               Dismiss all
             </Fix>
           </div>
@@ -289,7 +289,7 @@ function SongSuggestionsRow({ songs: s, fix }: { songs: SongSuggestions; fix: Fi
             <span className="ell small muted crate-path">{s.song.relPath}</span>
           </span>
         ) : (
-          <span className="muted">A Song no longer in the Library</span>
+          <span className="muted">A song no longer in the library</span>
         )}
         <div className="crate-actions">
           <Fix fix={fix} primary label={`Accept all for ${name}`} onClick={() => void fix.accept(ids)}>

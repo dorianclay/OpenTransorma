@@ -108,7 +108,7 @@ describe('Player notices', () => {
   it('link to the Song page, and close once followed', async () => {
     await renderListening()
     skipped({ type: 'failed', message: RAW })
-    await userEvent.click(await screen.findByRole('button', { name: 'Show the Song' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the song' }))
     expect(screen.getByRole('status', { name: 'route' })).toHaveTextContent('/song/s1')
     expect(screen.queryByRole('group', { name: 'Player notice' })).not.toBeInTheDocument()
   })
@@ -117,7 +117,7 @@ describe('Player notices', () => {
     rows = [songRow('s1', 'Charlie', { status: 'unimportable' })]
     await renderListening()
     skipped({ type: 'failed', message: RAW })
-    await userEvent.click(await screen.findByRole('button', { name: 'Open the Housekeeping Crate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open the housekeeping crate' }))
     expect(screen.getByRole('status', { name: 'route' })).toHaveTextContent('/crate')
   })
 
@@ -166,7 +166,7 @@ describe('skipText', () => {
       "Couldn't play “A”: the file couldn't be read",
     )
     expect(skipText(null, { type: 'unfetchable', message: 'offline' })).toBe(
-      "Couldn't play a Song: it couldn't be downloaded",
+      "Couldn't play a song: it couldn't be downloaded",
     )
   })
 })

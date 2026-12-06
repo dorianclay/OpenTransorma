@@ -27,7 +27,7 @@ Spec for v1 (#108). Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md). Sugge
 - **Lengths are never sent.** They are compared on this computer, which is stricter than the issue allows.
 - **Every request** carries only `User-Agent: OpenTransorma/<version> ( https://github.com/dorianclay/OpenTransorma )` besides the standard `Accept` and `Accept-Encoding`. It carries no user name or e-mail.
 - **The Discogs token** goes only to the Discogs API. Redirects never forward it (ureq's default), and image downloads go without it.
-- **Settings says:** "When this is on, OpenTransorma sends the Artist, Album and Title of Songs with missing Tags to MusicBrainz (and to Discogs, if you add a token below) and downloads the covers it finds from the Cover Art Archive or Discogs. Lengths are compared on this computer. No audio, file names or anything else about you or your files is sent. What it finds waits in the Housekeeping Crate as suggestions; no file changes until you accept one."
+- **Settings says:** "When this is on, OpenTransorma sends the artist, album and title of songs with missing tags to MusicBrainz (and to Discogs, if you add a token below) and downloads the covers it finds from the Cover Art Archive or Discogs. Lengths are compared on this computer. No audio, file names or anything else about you or your files is sent. What it finds waits in the housekeeping crate as suggestions; no file changes until you accept one."
 - **Tested** against a local mock server (`lookup/tests.rs`): every request's path, query parameters and headers are checked. No test contacts the real services.
 
 ## Which Songs, and in what groups

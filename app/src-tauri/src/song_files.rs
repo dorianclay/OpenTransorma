@@ -81,7 +81,7 @@ impl SongFiles for LibrarySongFiles {
             self.finish(song);
             let _ = self
                 .done
-                .send((song, Err("the Song is no longer in the Library".into())));
+                .send((song, Err("the song is no longer in the library".into())));
             return;
         };
         let (fetched, done) = (Arc::clone(&self.fetched), self.done.clone());

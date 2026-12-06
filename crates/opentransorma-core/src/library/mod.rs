@@ -73,31 +73,31 @@ impl FromStr for LibraryId {
 pub enum LibraryError {
     #[error("{0} is not a folder")]
     NotAFolder(PathBuf),
-    #[error("{0} already holds a Library; open it instead of creating a new one")]
+    #[error("{0} already holds a library; open it instead of creating a new one")]
     AlreadyALibrary(PathBuf),
-    #[error("this device already has a Library for {0}")]
+    #[error("this device already has a library for {0}")]
     AlreadyKnown(PathBuf),
-    #[error("this device doesn't know Library {0}")]
+    #[error("this device doesn't know library {0}")]
     Unknown(LibraryId),
-    #[error("the working copy of Library {0} is missing")]
+    #[error("the working copy of library {0} is missing")]
     WorkingCopyMissing(LibraryId),
-    #[error("the working copy for Library {expected} belongs to another Library")]
+    #[error("the working copy for library {expected} belongs to another library")]
     WrongWorkingCopy { expected: LibraryId },
-    #[error("{0} holds no Library")]
+    #[error("{0} holds no library")]
     NotALibrary(PathBuf),
-    #[error("the Snapshot in {0} belongs to another Library")]
+    #[error("the snapshot in {0} belongs to another library")]
     WrongSnapshot(PathBuf),
-    #[error("{0} is not a readable Library Database")]
+    #[error("{0} is not a readable library database")]
     DamagedSnapshot(PathBuf),
-    #[error("{0} is not a copy of this Library's Snapshot")]
+    #[error("{0} is not a copy of this library's snapshot")]
     NotASnapshotCopy(PathBuf),
-    #[error("the new Snapshot failed its check: {0}")]
+    #[error("the new snapshot failed its check: {0}")]
     SnapshotCheckFailed(String),
-    #[error("Library save pending: could not replace the Snapshot: {source}")]
+    #[error("Library save pending: could not replace the snapshot: {source}")]
     SavePending { source: std::io::Error },
-    #[error("this Library is already open in another OpenTransorma window on this computer")]
+    #[error("this library is already open in another OpenTransorma window on this computer")]
     OpenOnThisMachine,
-    #[error("this Library is open read-only")]
+    #[error("this library is open read-only")]
     ReadOnly,
     #[error("{0} can't be used by SQLite (not valid Unicode)")]
     UnsupportedPath(PathBuf),

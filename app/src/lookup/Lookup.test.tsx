@@ -65,7 +65,7 @@ describe('Settings: online lookup', () => {
     await waitFor(() => expect(toggle).not.toBeDisabled())
     expect(toggle).not.toBeChecked()
     expect(screen.getByText(WHAT_IS_SENT)).toBeInTheDocument()
-    expect(WHAT_IS_SENT).toMatch(/Artist, Album and Title/)
+    expect(WHAT_IS_SENT).toMatch(/artist, album and title/)
     expect(WHAT_IS_SENT).toMatch(/MusicBrainz/)
     expect(WHAT_IS_SENT).toMatch(/Discogs/)
     expect(WHAT_IS_SENT).toMatch(/No audio, file names/)
@@ -78,7 +78,7 @@ describe('Settings: online lookup', () => {
     await waitFor(() => expect(toggle).not.toBeDisabled())
     await user.click(toggle)
     expect(invoke).toHaveBeenCalledWith('lookup_set_enabled', { on: true })
-    expect(await screen.findByRole('status')).toHaveTextContent('Looking up… 12 Songs still to check.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Looking up… 12 songs still to check.')
     status = { ...status, activity: 'waiting' }
     act(() => listeners.get('lookup-status')?.forEach((h) => h()))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Offline or a service is busy/))

@@ -39,7 +39,7 @@ describe('LibraryPrompt', () => {
 
   it('offers Open read-only, Wait and Take over when another device holds the lease', async () => {
     const { onLease } = prompt(leaseHeld())
-    const dialog = screen.getByRole('dialog', { name: 'This Library is open on another device' })
+    const dialog = screen.getByRole('dialog', { name: 'This library is open on another device' })
     expect(dialog).toHaveTextContent('Studio iMac')
 
     await userEvent.click(screen.getByRole('button', { name: 'Open read-only' }))
@@ -64,7 +64,7 @@ describe('LibraryPrompt', () => {
         },
       }),
     )
-    expect(screen.getByRole('dialog', { name: 'This Library was changed on another device' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'This library was changed on another device' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Keep theirs' }))
     await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
     expect(onDivergence.mock.calls).toEqual([['keepTheirs'], ['keepMine']])
@@ -80,26 +80,26 @@ describe('LibraryNotice', () => {
 
   it('says who took the Library over', () => {
     render(<LibraryNotice status={open({ readOnly: { reason: 'leaseLost', deviceName: 'Laptop' } })} />)
-    expect(screen.getByRole('status')).toHaveTextContent('Laptop took over this Library')
+    expect(screen.getByRole('status')).toHaveTextContent('Laptop took over this library')
   })
 
   it('reports a Library that could not be opened', () => {
     render(<LibraryNotice status={{ state: 'failed', rootFolder: null, message: 'gone' }} />)
-    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't open the Library: gone")
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't open the library: gone")
   })
 })
 
 describe('ActivityIndicator', () => {
   it('shows the scan, then a tag-reading progress bar', () => {
     const { rerender } = render(<ActivityIndicator status={open({ activity: { kind: 'scanning' } })} progress={null} />)
-    expect(screen.getByRole('status')).toHaveTextContent('Scanning the Root Folder…')
+    expect(screen.getByRole('status')).toHaveTextContent('Scanning the root folder…')
 
     const progress = { total: 1200, done: 300, read: 300, unimportable: 0, deferred: 0, failed: 0, cloudOnly: 0 }
     rerender(<ActivityIndicator status={open({ activity: { kind: 'readingTags', progress } })} progress={progress} />)
-    const bar = screen.getByRole('progressbar', { name: 'Reading Tags' })
+    const bar = screen.getByRole('progressbar', { name: 'Reading tags' })
     expect(bar).toHaveAttribute('value', '300')
     expect(bar).toHaveAttribute('max', '1200')
-    expect(screen.getByRole('status')).toHaveTextContent('Reading Tags: 300 of 1,200')
+    expect(screen.getByRole('status')).toHaveTextContent('Reading tags: 300 of 1,200')
   })
 
   it('shows nothing when idle', () => {

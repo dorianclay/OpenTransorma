@@ -56,10 +56,10 @@ beforeEach(() => {
       case 'playlist_tree':
         return []
       case 'browse_home':
-        if (!home) throw 'no Library is open'
+        if (!home) throw 'no library is open'
         return home
       case 'folder_listing':
-        if (status.state !== 'open') throw 'no Library is open'
+        if (status.state !== 'open') throw 'no library is open'
         return { rootName: 'music', count: songs, subfolders: [], files: songs }
       case 'folder_page':
         return []
@@ -77,7 +77,7 @@ describe('Home with nothing to browse', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Add your music' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Choose Root Folder…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Choose root folder…' }))
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ directory: true }))
     expect(invoke).toHaveBeenCalledWith('open_library_folder', { path: '/Users/me/Music' })
     expect(await screen.findByRole('heading', { level: 1, name: 'Files' })).toBeInTheDocument()
@@ -87,7 +87,7 @@ describe('Home with nothing to browse', () => {
   it('stays on Home when the chooser is cancelled', async () => {
     open.mockResolvedValue(null)
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Choose Root Folder…' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose root folder…' }))
     expect(invoke).not.toHaveBeenCalledWith('open_library_folder', expect.anything())
     expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
   })
@@ -97,8 +97,8 @@ describe('Home with nothing to browse', () => {
     home = EMPTY_HOME
     open.mockResolvedValue('/Volumes/Music')
     render(<App />)
-    expect(await screen.findByText(/No Songs were found in \/music/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Change Root Folder…' }))
+    expect(await screen.findByText(/No songs were found in \/music/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Change root folder…' }))
     expect(invoke).toHaveBeenCalledWith('open_library_folder', { path: '/Volumes/Music' })
   })
 

@@ -63,8 +63,8 @@ describe('SongTable', () => {
   it('marks Missing, unimportable and cloud-only Songs', () => {
     const rows = [song(1, { status: 'missing' }), song(2, { status: 'unimportable' }), song(3, { cloudOnly: true })]
     table((i) => rows[i], 3)
-    expect(screen.getByText('(Missing)')).toBeInTheDocument()
-    expect(screen.getByText('(Unimportable)')).toBeInTheDocument()
+    expect(screen.getByText('(missing)')).toBeInTheDocument()
+    expect(screen.getByText('(unimportable)')).toBeInTheDocument()
     expect(screen.getByText('Cloud-only')).toHaveClass('badge')
   })
 

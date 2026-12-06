@@ -182,7 +182,7 @@ describe('Home', () => {
     expect(within(added).getByRole('link', { name: /Ace/ })).toHaveTextContent('Alpha · 2001')
     expect(screen.getByRole('region', { name: 'Recently played' })).toHaveTextContent('Albums you play will show up here.')
     expect(within(screen.getByRole('region', { name: 'Genres' })).getByRole('link', { name: /House/ })).toHaveTextContent(
-      '3 Songs',
+      '3 songs',
     )
     expect(screen.getByText('core not connected')).toBeInTheDocument()
 
@@ -196,8 +196,8 @@ describe('Grids', () => {
   it('lists every Artist as a tile, a page at a time, and reads them again as Songs change', async () => {
     await openTab('Artists')
     const grid = await screen.findByRole('list', { name: 'Artists' })
-    expect(await within(grid).findByRole('link', { name: /Alpha/ })).toHaveTextContent('5 Songs')
-    expect(within(grid).getByRole('link', { name: /Beta/ })).toHaveTextContent('1 Song')
+    expect(await within(grid).findByRole('link', { name: /Alpha/ })).toHaveTextContent('5 songs')
+    expect(within(grid).getByRole('link', { name: /Beta/ })).toHaveTextContent('1 song')
     expect(invoke).toHaveBeenCalledWith('browse_page', { grid: 'artists', offset: 0, limit: 200 })
 
     artists = [...artists, facet('Gamma', 2)]
@@ -226,7 +226,7 @@ describe('Grids', () => {
 
   it('says so when there is nothing to show', async () => {
     await openTab('Styles')
-    expect(await screen.findByText('No Styles yet.')).toBeInTheDocument()
+    expect(await screen.findByText('No styles yet.')).toBeInTheDocument()
   })
 })
 
@@ -235,10 +235,10 @@ describe('Artist page', () => {
     await openTab('Artists')
     await userEvent.click(await screen.findByRole('link', { name: /Alpha/ }))
 
-    expect(await screen.findByText('5 Songs · 2 Albums')).toBeInTheDocument()
+    expect(await screen.findByText('5 songs · 2 albums')).toBeInTheDocument()
     const sections = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))
     expect(sections.indexOf('Albums')).toBeLessThan(sections.indexOf('Appears on'))
-    expect(sections.indexOf('Appears on')).toBeLessThan(sections.indexOf('Singles & Loose Tracks'))
+    expect(sections.indexOf('Appears on')).toBeLessThan(sections.indexOf('Singles & loose tracks'))
     expect(within(screen.getByRole('region', { name: 'Albums' })).getByRole('link', { name: /Ace/ })).toBeInTheDocument()
 
     // The loose tracks come last in the Artist's play order.
@@ -248,9 +248,9 @@ describe('Artist page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Shuffle play' }))
     expect(playCalls()[1]).toEqual({ source: { kind: 'artist', key: 'alpha' }, start: 0, shuffle: true })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add to Queue' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add to queue' }))
     expect(invoke).toHaveBeenCalledWith('browse_add_to_queue', { source: { kind: 'artist', key: 'alpha' } })
-    expect(await screen.findByText('Added 5 Songs to the Queue')).toBeInTheDocument()
+    expect(await screen.findByText('Added 5 songs to the queue')).toBeInTheDocument()
   })
 
   it('still has a header when no Song is on it any more', async () => {
@@ -258,7 +258,7 @@ describe('Artist page', () => {
     await screen.findByRole('region', { name: 'Recently added' })
     // A jump-link from the Album page leads here.
     await userEvent.click(within(screen.getByRole('region', { name: 'Recently added' })).getByRole('link', { name: /Zed/ }))
-    expect(await screen.findByText('No Songs in your Library have this Album.')).toBeInTheDocument()
+    expect(await screen.findByText('No songs in your library have this album.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Zed' })).toBeInTheDocument()
   })
 })
@@ -270,7 +270,7 @@ describe('Album page', () => {
 
     expect(await screen.findByRole('cell', { name: 'First' })).toBeInTheDocument()
     const hero = screen.getByRole('heading', { level: 1, name: 'Ace' }).closest('header')!
-    expect(hero).toHaveTextContent('Alpha · 2001 · 2 Songs · 2:00')
+    expect(hero).toHaveTextContent('Alpha · 2001 · 2 songs · 2:00')
     expect(within(hero).getByRole('link', { name: 'Alpha' })).toBeInTheDocument()
 
     await userEvent.click(within(hero).getByRole('button', { name: 'Play' }))
@@ -286,11 +286,11 @@ describe('Album page', () => {
     await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
     const hero = (await screen.findByRole('heading', { level: 1, name: 'Ace' })).closest('header')!
     const buttons = within(hero).getAllByRole('button').map((b) => b.textContent)
-    expect(buttons.slice(0, 3)).toEqual(['Play', 'Shuffle play', 'Add to Queue'])
+    expect(buttons.slice(0, 3)).toEqual(['Play', 'Shuffle play', 'Add to queue'])
 
-    await userEvent.click(within(hero).getByRole('button', { name: 'Add to Queue' }))
+    await userEvent.click(within(hero).getByRole('button', { name: 'Add to queue' }))
     expect(invoke).toHaveBeenCalledWith('browse_add_to_queue', { source: { kind: 'album', key: 'alpha\u001face' } })
-    expect(await screen.findByText('Added 2 Songs to the Queue')).toBeInTheDocument()
+    expect(await screen.findByText('Added 2 songs to the queue')).toBeInTheDocument()
     expect(playCalls()).toEqual([])
   })
 
@@ -300,16 +300,16 @@ describe('Album page', () => {
     fireEvent.contextMenu(await screen.findByRole('cell', { name: 'Second' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Play next' }))
     expect(invoke).toHaveBeenCalledWith('queue_play_next', { songs: ['a2'] })
-    expect(await screen.findByText('Playing 1 Song next')).toBeInTheDocument()
+    expect(await screen.findByText('Playing 1 song next')).toBeInTheDocument()
 
     // Selected from the bottom up, queued top down.
     await userEvent.click(screen.getByRole('cell', { name: 'Second' }))
     fireEvent.click(screen.getByRole('cell', { name: 'First' }), { metaKey: true })
     fireEvent.contextMenu(screen.getByRole('cell', { name: 'First' }))
     expect(screen.queryByRole('menuitem', { name: 'Show song details' })).toBeNull()
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to end of Queue' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to end of queue' }))
     expect(invoke).toHaveBeenCalledWith('queue_add', { songs: ['a1', 'a2'] })
-    expect(await screen.findByText('Added 2 Songs to the Queue')).toBeInTheDocument()
+    expect(await screen.findByText('Added 2 songs to the queue')).toBeInTheDocument()
   })
 
   it('opens a Song page from the row menu', async () => {
@@ -391,9 +391,9 @@ describe('Genre page', () => {
     await userEvent.dblClick(screen.getByRole('cell', { name: 'Deeper' }))
     expect(playCalls()).toEqual([{ source: { kind: 'genre', key: 'house' }, start: 1, shuffle: false }])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add to Queue' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add to queue' }))
     expect(invoke).toHaveBeenCalledWith('browse_add_to_queue', { source: { kind: 'genre', key: 'house' } })
-    expect(await screen.findByText('Added 3 Songs to the Queue')).toBeInTheDocument()
+    expect(await screen.findByText('Added 3 songs to the queue')).toBeInTheDocument()
   })
 })
 
@@ -437,7 +437,7 @@ describe('Song page', () => {
     await userEvent.click(within(copies).getByRole('button', { name: 'Unlink First' }))
     expect(invoke).toHaveBeenCalledWith('recording_unlink', { song: 'a1', other: 'c1' })
 
-    const toast = await screen.findByText('Unlinked “First”: it’s no longer a copy of this Recording')
+    const toast = await screen.findByText('Unlinked “First”: it’s no longer a copy of this recording')
     await userEvent.click(within(toast.parentElement!).getByRole('button', { name: 'Undo' }))
     expect(invoke).toHaveBeenCalledWith('recording_undo', { undo })
   })
@@ -465,7 +465,7 @@ describe('Song page', () => {
     expect(within(items[0]).getByRole('link', { name: 'First (Extended Mix)' })).toHaveAttribute('href', '#/song/v1')
     expect(within(items[0]).getByText('Extended Mix')).toHaveClass('badge')
     expect(within(items[0]).getByRole('link', { name: 'Remixes' })).toHaveAttribute('href', '#/album/Alpha/Remixes')
-    expect(items[1]).toHaveTextContent('on no Album')
+    expect(items[1]).toHaveTextContent('on no album')
     // Listed through another version: nothing to unlink here.
     expect(within(items[1]).queryByRole('button', { name: /Unlink/ })).toBeNull()
 
@@ -477,7 +477,7 @@ describe('Song page', () => {
 
     await userEvent.click(within(versions).getByRole('button', { name: 'Link a version…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Link a version of “First”' })
-    expect(within(dialog).getByRole('textbox', { name: 'Search the Library' })).toHaveValue('First')
+    expect(within(dialog).getByRole('textbox', { name: 'Search the library' })).toHaveValue('First')
     // Neither the Song itself nor a version already listed is offered.
     const pick = await within(dialog).findByRole('button', { name: /First \(Dub\)/ })
     expect(within(dialog).getAllByRole('button', { name: /First/ })).toHaveLength(1)

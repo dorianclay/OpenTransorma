@@ -64,14 +64,14 @@ pub(crate) fn look_at(root: &Path, rel_path: &str) -> std::io::Result<Option<Fou
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {
-    #[error("can't list the Root Folder {path}: {source}")]
+    #[error("can't list the root folder {path}: {source}")]
     RootFolder {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("the Library has no Root Folder")]
+    #[error("the library has no root folder")]
     NoRootFolder,
-    #[error("the Library is open read-only")]
+    #[error("the library is open read-only")]
     ReadOnly,
     #[error("couldn't start the tag readers: {0}")]
     Workers(String),
@@ -323,7 +323,7 @@ pub(crate) fn record_imported(
                 path: read_tags::absolute(&root, rel_path),
                 source: std::io::Error::new(
                     std::io::ErrorKind::NotFound,
-                    "the copy isn't an audio file in the Root Folder",
+                    "the copy isn't an audio file in the root folder",
                 ),
             });
         }

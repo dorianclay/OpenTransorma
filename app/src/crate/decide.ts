@@ -20,7 +20,7 @@ export function linkToast(message: string, undo: LinkUndo) {
   })
 }
 
-const quoted = (song: SongRow | undefined) => (song ? `“${songName(song)}”` : 'the Song')
+const quoted = (song: SongRow | undefined) => (song ? `“${songName(song)}”` : 'the song')
 
 /** **Accept link** or **Reject link**, then its toast with Undo. */
 export async function decideLink(
@@ -36,7 +36,7 @@ export async function decideLink(
   if (!ok || !undo) return
   const [a, b] = [quoted(songs.get(d.song)), quoted(songs.get(d.other))]
   linkToast(
-    choice === 'accept' ? `Linked ${a} and ${b} as one Recording` : `Marked ${a} and ${b} as different Recordings`,
+    choice === 'accept' ? `Linked ${a} and ${b} as one recording` : `Marked ${a} and ${b} as different recordings`,
     undo,
   )
 }

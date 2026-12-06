@@ -29,9 +29,9 @@ const INDENT = 18
 
 const STATUS_LABEL: Record<SongRow['status'], string> = {
   present: '',
-  missing: 'Missing',
-  unresolved: 'Unresolved',
-  unimportable: 'Unimportable',
+  missing: 'missing',
+  unresolved: 'unresolved',
+  unimportable: 'unimportable',
 }
 
 function fileName(relPath: string): string {

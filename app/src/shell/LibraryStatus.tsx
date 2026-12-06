@@ -33,7 +33,7 @@ export function LibraryPrompt({
   if (status.state === 'leaseHeld') {
     return (
       <Prompt
-        title="This Library is open on another device"
+        title="This library is open on another device"
         actions={
           <>
             <button type="button" className="button" onClick={() => onLease('cancel')}>
@@ -55,11 +55,11 @@ export function LibraryPrompt({
           <strong>{status.deviceName}</strong> has it open for changes (last heard from {when(status.heartbeatAt)}).
         </p>
         {status.probablyStale && (
-          <p>It hasn't been heard from for a while, so it may have quit without closing the Library.</p>
+          <p>It hasn't been heard from for a while, so it may have quit without closing the library.</p>
         )}
         <p className="muted small">
           {status.waiting
-            ? 'Waiting for it to close the Library. It opens here as soon as it does.'
+            ? 'Waiting for it to close the library. It opens here as soon as it does.'
             : 'Taking over while the other device still has changes can lose them.'}
         </p>
       </Prompt>
@@ -69,7 +69,7 @@ export function LibraryPrompt({
     const theirs = status.divergence.theirs
     return (
       <Prompt
-        title="This Library was changed on another device"
+        title="This library was changed on another device"
         actions={
           <>
             <button type="button" className="button" onClick={() => onDivergence('keepMine')}>
@@ -82,7 +82,7 @@ export function LibraryPrompt({
         }
       >
         <p>
-          The Library in the Root Folder isn't the one this device last saved
+          The library in the root folder isn't the one this device last saved
           {theirs?.writtenAt ? ` (theirs was saved ${when(theirs.writtenAt)})` : ''}. Choose which changes to keep;
           the other device's are discarded. Plays from both are always kept.
         </p>
@@ -97,7 +97,7 @@ export function LibraryNotice({ status }: { status: LibraryStatus }) {
   if (status.state === 'failed') {
     return (
       <p role="alert" className="error">
-        Couldn't open the Library: {status.message}
+        Couldn't open the library: {status.message}
       </p>
     )
   }
@@ -105,10 +105,10 @@ export function LibraryNotice({ status }: { status: LibraryStatus }) {
   const ro = status.readOnly
   const text =
     ro.reason === 'newerSchema'
-      ? 'This Library was saved by a newer version of OpenTransorma, so it is open read-only. Update the app to make changes.'
+      ? 'This library was saved by a newer version of OpenTransorma, so it is open read-only. Update the app to make changes.'
       : ro.reason === 'openElsewhere'
-        ? `Open read-only: ${ro.deviceName} has this Library open for changes.`
-        : `${ro.deviceName} took over this Library, so it is now read-only here.`
+        ? `Open read-only: ${ro.deviceName} has this library open for changes.`
+        : `${ro.deviceName} took over this library, so it is now read-only here.`
   return (
     <p role="status" className="notice">
       {text}
@@ -129,7 +129,7 @@ export function RescanButton({ status, onRescan }: { status: LibraryStatus; onRe
       type="button"
       className="button"
       disabled={busy}
-      title="Look at every file in the Root Folder again"
+      title="Look at every file in the root folder again"
       onClick={onRescan}
     >
       Rescan
@@ -142,7 +142,7 @@ export function ActivityIndicator({ status, progress }: { status: LibraryStatus;
   if (status.state === 'opening') {
     return (
       <div role="status" className="tag-progress muted">
-        Opening the Library…
+        Opening the library…
       </div>
     )
   }
@@ -150,16 +150,16 @@ export function ActivityIndicator({ status, progress }: { status: LibraryStatus;
   if (status.activity.kind === 'scanning') {
     return (
       <div role="status" className="tag-progress muted">
-        Scanning the Root Folder…
+        Scanning the root folder…
       </div>
     )
   }
   if (!progress || progress.total === 0) return null
   return (
     <div role="status" className="tag-progress">
-      <progress max={progress.total} value={progress.done} aria-label="Reading Tags" />
+      <progress max={progress.total} value={progress.done} aria-label="Reading tags" />
       <span className="muted">
-        Reading Tags: {progress.done.toLocaleString()} of {progress.total.toLocaleString()}
+        Reading tags: {progress.done.toLocaleString()} of {progress.total.toLocaleString()}
       </span>
     </div>
   )
