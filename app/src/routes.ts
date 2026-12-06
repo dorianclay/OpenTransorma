@@ -53,15 +53,24 @@ export function routePath(route: Route): string {
 /** How many entries back history keeps. */
 const MAX_HISTORY = 200
 
-export type History = { entries: Route[]; index: number }
+/**
+ * History: its routes, and for each a key naming that entry (not the route: the same
+ * route can be in history twice), so scroll positions are kept per entry.
+ */
+export type History = { entries: Route[]; keys: number[]; index: number; nextKey: number }
 type Action = { type: 'navigate'; route: Route } | { type: 'back' } | { type: 'forward' }
+
+export function startHistory(route: Route): History {
+  return { entries: [route], keys: [0], index: 0, nextKey: 1 }
+}
 
 export function reduce(state: History, action: Action): History {
   switch (action.type) {
     case 'navigate': {
       if (routePath(action.route) === routePath(state.entries[state.index])) return state
       const entries = [...state.entries.slice(0, state.index + 1), action.route].slice(-MAX_HISTORY)
-      return { entries, index: entries.length - 1 }
+      const keys = [...state.keys.slice(0, state.index + 1), state.nextKey].slice(-MAX_HISTORY)
+      return { entries, keys, index: entries.length - 1, nextKey: state.nextKey + 1 }
     }
     case 'back':
       return state.index > 0 ? { ...state, index: state.index - 1 } : state
@@ -70,8 +79,21 @@ export function reduce(state: History, action: Action): History {
   }
 }
 
+/**
+ * Where a scroller was: its scroll offsets, and for a virtualized list its first
+ * visible row and how far into that row, so it lands on the same rows.
+ */
+export type ScrollSnapshot = { top: number; left: number; row?: { index: number; offset: number } }
+
+/** Scroll snapshots per history entry (by key), then per scroller on its page; kept for the app session. */
+export type ScrollSnapshots = Map<number, Map<string, ScrollSnapshot>>
+
 export type Router = {
   route: Route
+  /** The key of the history entry shown now. */
+  entry: number
+  /** Where each page's scrollers were, per history entry (see scroll.tsx). */
+  scrolls: ScrollSnapshots
   navigate: (route: Route) => void
   back: () => void
   forward: () => void

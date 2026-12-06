@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 import * as app from '../api'
 import type { LibraryStatus } from '../api'
 import { usePersistentState } from '../persist'
+import { useScrollRestore } from '../scroll'
 import { openDialog, showToast } from '../playlists/store'
 import { filesAndSize, formatSize } from '../tags/api'
 import * as api from './api'
@@ -40,6 +41,8 @@ export function CratePage() {
   const readOnly = readOnlyReason(status)
   const rootFolder = status.state === 'open' ? status.rootFolder : null
   const [show, setShow] = useState<Show>('active')
+  // Its sections' items arrive later; restoring waits for them to make room.
+  useScrollRestore('page', overview !== null || status.state === 'noLibrary')
 
   const needing = overview ? overview.sections.reduce((n, s) => n + s.active, 0) : 0
   return (

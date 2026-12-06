@@ -11,6 +11,7 @@ import { addToCrate } from '../crate/addToCrate'
 import { AddToPlaylistMenu } from '../playlists/AddToPlaylist'
 import { showToast } from '../playlists/store'
 import { Link } from '../router'
+import { useScrollRestore } from '../scroll'
 import type { Route } from '../routes'
 import { editTags } from '../tags/open'
 import { CloudBadge } from '../views/SongTable'
@@ -39,6 +40,7 @@ export function SongPage({ id }: { id: string }) {
   const load = useCallback(() => browse.songView(id), [id])
   const { data: view, loading, error } = useLoad(load)
   const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
+  useScrollRestore('page', !loading)
 
   if (!view) {
     return (

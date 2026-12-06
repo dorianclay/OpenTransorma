@@ -8,6 +8,7 @@ import type { Player } from '../player'
 import { Link } from '../router'
 import { useLookUp } from '../lookup/lookUp'
 import { useRouter } from '../routes'
+import { useScrollRestore } from '../scroll'
 import { editAlbum } from '../tags/open'
 import * as browse from './api'
 import type { Tagged, Tile } from './api'
@@ -64,6 +65,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function ArtistPage({ name, player }: { name: string; player: Player }) {
   const load = useCallback(() => browse.artistView(name), [name])
   const { data: artist, loading, error } = useLoad(load)
+  useScrollRestore('page', !loading)
   if (!artist) return <NotFound kind="Artist" title={name} loading={loading} error={error} />
 
   const source = { kind: 'artist', key: artist.key } as const

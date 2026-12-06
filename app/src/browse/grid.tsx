@@ -1,9 +1,10 @@
 // The responsive tile grid every grid view uses (Artists, Albums, Genres, Styles):
 // as many columns as fit, tiles grown so each row fills the width, and only the rows
 // in view drawn, so a 100k-Song Library scrolls smoothly.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { useScrollRestore } from '../scroll'
 import { GAP, gridLayout } from './layout'
 
 /** The element's inner width, followed as it changes. */
@@ -38,7 +39,8 @@ export function VirtualGrid({
   onRange?: (first: number, last: number) => void
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
-  const { columns, rowHeight } = gridLayout(useWidth(scrollRef))
+  const width = useWidth(scrollRef)
+  const { columns, rowHeight } = gridLayout(width)
   const rows = Math.ceil(count / columns)
   // The app doesn't use the React Compiler, so this hint about it doesn't apply.
   // oxlint-disable-next-line react/incompatible-library
@@ -48,10 +50,13 @@ export function VirtualGrid({
     estimateSize: () => rowHeight,
     overscan: 3,
   })
-  // Tiles grow and shrink with the width, and so do rows: forget the old heights.
-  useEffect(() => {
+  // Tiles grow and shrink with the width, and so do rows: forget the old heights
+  // (before a position is restored, which needs the new ones).
+  useLayoutEffect(() => {
     virtualizer.measure()
   }, [virtualizer, rowHeight])
+  // Back and Forward come back to the same rows, once the width (so the columns) is known.
+  useScrollRestore(`grid:${label}`, count > 0 && width > 0, { element: scrollRef, virtualizer })
 
   const items = virtualizer.getVirtualItems()
   const first = (items[0]?.index ?? 0) * columns

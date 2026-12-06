@@ -19,6 +19,7 @@ import type { TreeRow } from '../folder'
 import { formatDuration } from '../format'
 import { SONGS, write } from '../playlists/dnd'
 import { Link } from '../router'
+import { useScrollRestore } from '../scroll'
 import { Icon } from '../shell/Icon'
 import { CloudBadge, ROW_HEIGHT } from './SongTable'
 import './files.css'
@@ -70,6 +71,8 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
     estimateSize: () => ROW_HEIGHT,
     overscan: 10,
   })
+  // Back and Forward come back to the same rows, once the expanded folders are listed.
+  const restoring = useScrollRestore('files', tree.settled, { element: scrollRef, virtualizer })
   const items = virtualizer.getVirtualItems()
   const first = items[0]?.index ?? 0
   const last = items[items.length - 1]?.index ?? 0
@@ -104,11 +107,11 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
       anchor.current = reveal.song
     }
     revealed.current = reveal
-    virtualizer.scrollToIndex(index, { align: 'center' })
+    if (!restoring) virtualizer.scrollToIndex(index, { align: 'center' })
     requestAnimationFrame(() => {
       scrollRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true })
     })
-  }, [reveal, segments, virtualizer])
+  }, [reveal, segments, virtualizer, restoring])
 
   /** The songs an action on `id` applies to: the selection in view if it includes it, in order. */
   function songsFor(id: string): string[] {

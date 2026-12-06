@@ -115,6 +115,8 @@ export type FileTree = {
   total: number | null
   /** How many rows the tree shows. */
   count: number
+  /** The root folder and every expanded folder on the way are listed: the tree has its full length. */
+  settled: boolean
   segments: readonly Segment[]
   rowAt: (index: number) => TreeRow | undefined
   /** Load the song pages covering rows start..end (inclusive). */
@@ -289,6 +291,7 @@ export function useFileTree(libraryId: string): FileTree {
     rootName,
     total: root ? root.subfolders.reduce((n, f) => n + f.songs, root.files) : null,
     count: tree?.count ?? 0,
+    settled: tree !== null && tree.missing.length === 0,
     segments,
     rowAt,
     need,

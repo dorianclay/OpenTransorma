@@ -9,6 +9,7 @@ import type { Player } from '../player'
 import { songName } from '../player'
 import { SongRowMenu } from '../browse/SongList'
 import { Link } from '../router'
+import { useScrollRestore } from '../scroll'
 import { ROW_HEIGHT, SongTable } from '../views/SongTable'
 import type { Limits } from './api'
 import { playSearch } from './api'
@@ -29,6 +30,7 @@ export function SearchPage({ query, library, player }: { query: string; library:
   const view = found.view
   const songs = view?.songs
   const rowAt = useCallback((index: number) => songs?.[index], [songs])
+  useScrollRestore('page', view !== null || found.error !== null || !libraryKey)
 
   async function play(index: number, song: SongRow) {
     setError(null)
