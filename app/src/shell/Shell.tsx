@@ -97,6 +97,7 @@ const TAB_OF: Partial<Record<Route['view'], Route['view']>> = {
   genre: 'genres',
   style: 'styles',
   playlist: 'playlists',
+  import: 'files',
 }
 
 export function Tabs() {

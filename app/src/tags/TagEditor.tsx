@@ -27,7 +27,30 @@ type Phase =
   | { step: 'saving'; done: number; total: number }
   | { step: 'conflicts'; reports: SongReport[]; so_far: SaveSummary; allowDownloads: boolean }
 
-export function TagEditor({ songs, album = false, close }: { songs: string[]; album?: boolean; close: () => void }) {
+/**
+ * Where the editor reads and saves: the Library's Songs (the default), or files staged
+ * for Import (`staged`: not Songs yet, so no Separators of their own, no artwork from the
+ * Library and no Undo).
+ */
+export type EditorBackend = {
+  editorView: (ids: string[]) => Promise<EditorView>
+  save: (request: tags.EditRequest, cover: tags.CoverArg | null, continues: boolean) => Promise<SaveSummary>
+  staged: boolean
+}
+
+const SONGS: EditorBackend = { editorView: tags.editorView, save: tags.save, staged: false }
+
+export function TagEditor({
+  songs,
+  album = false,
+  close,
+  backend = SONGS,
+}: {
+  songs: string[]
+  album?: boolean
+  close: () => void
+  backend?: EditorBackend
+}) {
   const [view, setView] = useState<EditorView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [edits, setEdits] = useState<Edits>(NO_EDITS)
@@ -35,8 +58,8 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
   const [phase, setPhase] = useState<Phase>({ step: 'edit' })
 
   const load = useCallback(() => {
-    tags.editorView(songs).then(setView, (e) => setError(String(e)))
-  }, [songs])
+    backend.editorView(songs).then(setView, (e) => setError(String(e)))
+  }, [songs, backend])
   useEffect(load, [load])
 
   // Pasting an image anywhere in the editor (but text into a text field) sets the cover.
@@ -62,7 +85,11 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
   }, [])
 
   const one = view?.songs.length === 1 ? view.songs[0] : null
-  const title = album ? 'Edit album' : one ? 'Edit tags' : `Edit tags · ${songs.length} Songs`
+  const title = album
+    ? 'Edit album'
+    : one
+      ? 'Edit tags'
+      : `Edit tags · ${songs.length} ${backend.staged ? 'files' : 'Songs'}`
 
   function setField(field: string, edit: FieldEdit | null) {
     setEdits((e) => {
@@ -79,7 +106,7 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
     setPhase({ step: 'saving', done: 0, total: (only ?? songs).length })
     const stop = tags.onSaveProgress((p) => setPhase({ step: 'saving', ...p }))
     try {
-      const summary = await tags.save({ songs: only ?? songs, changes, allowDownloads, resolutions }, cover, !!only)
+      const summary = await backend.save({ songs: only ?? songs, changes, allowDownloads, resolutions }, cover, !!only)
       return summary
     } catch (e) {
       setError(String(e))
@@ -96,7 +123,8 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
       return
     }
     close()
-    toastSummary(summary)
+    if (backend.staged) showToast(tags.summaryText(summary))
+    else toastSummary(summary)
   }
 
   async function start(allowDownloads: boolean) {
@@ -188,9 +216,10 @@ export function TagEditor({ songs, album = false, close }: { songs: string[]; al
             setField={setField}
             reload={load}
             onError={setError}
+            staged={backend.staged}
           />
         )}
-        {view && <CoverField one={one?.id ?? null} cover={cover} setCover={setCover} />}
+        {view && <CoverField one={backend.staged ? null : (one?.id ?? null)} cover={cover} setCover={setCover} />}
         {view && view.songs.some((s) => s.blocked) && (
           <p className="muted small">
             {view.songs.filter((s) => s.blocked).length} of these Songs can't be written:{' '}
@@ -210,6 +239,7 @@ function Fields({
   setField,
   reload,
   onError,
+  staged,
 }: {
   view: EditorView
   album: boolean
@@ -218,8 +248,10 @@ function Fields({
   setField: (field: string, edit: FieldEdit | null) => void
   reload: () => void
   onError: (e: string) => void
+  staged: boolean
 }) {
-  const one = view.songs.length === 1 ? view.songs[0].id : null
+  // A staged file has no Separators of its own yet.
+  const one = view.songs.length === 1 && !staged ? view.songs[0].id : null
   const byName = new Map(view.fields.map((f) => [f.field, f]))
   const renamed = new Map(edits.renames.map((r) => [r.from, r.to]))
   const common = album

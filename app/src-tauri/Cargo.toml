@@ -25,6 +25,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
 thiserror = "2.0.21"
+# Moving files to the system's Trash (Import: replaced files, and originals on request).
+trash = "5.4.0"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
 [dev-dependencies]
@@ -32,6 +34,12 @@ tempfile = "3.27.0"
 
 [lints]
 workspace = true
+
+# Reading the drag pasteboard for the paths of files dropped on the window (Import).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Power", "Win32_UI_WindowsAndMessaging"] }

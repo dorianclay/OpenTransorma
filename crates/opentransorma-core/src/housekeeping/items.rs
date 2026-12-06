@@ -502,25 +502,23 @@ fn tag_gaps(conn: &Connection, checklist: &[String]) -> rusqlite::Result<Vec<Fou
         let year: Option<i64> = r.get(3)?;
         let has_album: bool = r.get(4)?;
         let is_compilation: bool = r.get(5)?;
-        let mut gaps = Vec::new();
-        let mut next_tag = 0;
-        for field in checklist {
-            let empty = match field.as_str() {
-                "TITLE" => title_is_only_the_file_name(title.as_deref(), &rel_path),
-                "YEAR" => year.is_none(),
-                "COVER" => false,
-                other => {
-                    let present: bool = r.get(6 + next_tag)?;
-                    next_tag += 1;
-                    // An Album Artist only matters for a Song on an Album, and a
-                    // compilation's is "Various Artists".
-                    !present && (other != "ALBUMARTIST" || (has_album && !is_compilation))
-                }
-            };
-            if empty {
-                gaps.push(field.clone());
+        let mut present = HashSet::new();
+        for (i, field) in tag_fields.iter().enumerate() {
+            if r.get::<_, bool>(6 + i)? {
+                present.insert(*field);
             }
         }
+        let gaps = gaps_in(
+            checklist,
+            &GapFacts {
+                rel_path: &rel_path,
+                title: title.as_deref(),
+                year,
+                has_album,
+                is_compilation,
+            },
+            |field| present.contains(field),
+        );
         if gaps.is_empty() {
             continue;
         }
@@ -536,6 +534,42 @@ fn tag_gaps(conn: &Connection, checklist: &[String]) -> rusqlite::Result<Vec<Fou
         ));
     }
     Ok(out)
+}
+
+/// What [`gaps_in`] needs to know about a file besides which Tags it has.
+pub(crate) struct GapFacts<'a> {
+    /// Root-relative path, or for a file not in the Library its name.
+    pub(crate) rel_path: &'a str,
+    pub(crate) title: Option<&'a str>,
+    pub(crate) year: Option<i64>,
+    pub(crate) has_album: bool,
+    pub(crate) is_compilation: bool,
+}
+
+/// The fields on `checklist` a file leaves empty, in the checklist's order. `has` says
+/// whether it has a non-blank value for a Tag field. `TITLE` is a gap when the Title is
+/// only the file name, `YEAR` when no year can be read from `DATE` or `YEAR`; `COVER`
+/// isn't judged here.
+pub(crate) fn gaps_in(
+    checklist: &[String],
+    facts: &GapFacts<'_>,
+    has: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    checklist
+        .iter()
+        .filter(|field| match field.as_str() {
+            "TITLE" => title_is_only_the_file_name(facts.title, facts.rel_path),
+            "YEAR" => facts.year.is_none(),
+            "COVER" => false,
+            // An Album Artist only matters for a Song on an Album, and a compilation's
+            // is "Various Artists".
+            other => {
+                !has(other)
+                    && (other != "ALBUMARTIST" || (facts.has_album && !facts.is_compilation))
+            }
+        })
+        .cloned()
+        .collect()
 }
 
 /// True when a Song's Title is missing or is only its file name, as a player shows an

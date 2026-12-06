@@ -6,6 +6,7 @@
 //! suggestions are hidden.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -75,15 +76,22 @@ pub fn group_for(library: &Library, song: SongId) -> Result<Option<Group>, Libra
             .collect::<Result<_, _>>()?,
         None => vec![song.0.as_bytes().to_vec()],
     };
-    let mut songs = Vec::with_capacity(ids.len());
+    let mut loaded = Vec::with_capacity(ids.len());
+    for id in ids {
+        loaded.extend(load_song(library, conn, &id)?);
+    }
+    Ok(group_of(loaded, album_key.is_some()))
+}
+
+/// The group made of these Songs: one Album's when `on_album`, else a loose track's.
+/// `None` when there are none.
+pub(crate) fn group_of(loaded: Vec<Loaded>, on_album: bool) -> Option<Group> {
+    let mut songs = Vec::with_capacity(loaded.len());
     let mut album = None;
     let mut album_artist = None;
     let mut first_artist = None;
     let mut compilation = false;
-    for id in ids {
-        let Some(loaded) = load_song(library, conn, &id)? else {
-            continue;
-        };
+    for loaded in loaded {
         album = album.or(loaded.album);
         album_artist = album_artist.or(loaded.album_artist);
         first_artist = first_artist.or(loaded.artist);
@@ -91,26 +99,131 @@ pub fn group_for(library: &Library, song: SongId) -> Result<Option<Group>, Libra
         songs.push(loaded.song);
     }
     if songs.is_empty() {
-        return Ok(None);
+        return None;
     }
     let artist = match (album_artist, compilation) {
         (Some(a), _) => Some(a),
         (None, true) if album.is_some() => Some("Various Artists".to_owned()),
         (None, _) => first_artist,
     };
-    Ok(Some(Group {
-        album: album_key.and(album),
+    Some(Group {
+        album: if on_album { album } else { None },
         artist,
         songs,
-    }))
+    })
 }
 
-struct Loaded {
-    song: GroupSong,
+/// One Song (or a file staged for Import) as lookup sees it, with what its group needs.
+pub(crate) struct Loaded {
+    pub(crate) song: GroupSong,
     album: Option<String>,
     album_artist: Option<String>,
     artist: Option<String>,
     compilation: bool,
+}
+
+/// What [`loaded`] needs about one file.
+pub(crate) struct Seen {
+    pub(crate) id: SongId,
+    pub(crate) path: PathBuf,
+    pub(crate) cloud_only: bool,
+    pub(crate) size: Option<i64>,
+    pub(crate) mtime: Option<i64>,
+    /// Its root-relative path (or file name), to tell a Title that is only the file name.
+    pub(crate) rel_path: String,
+    pub(crate) fields: crate::tags::SongFields,
+    pub(crate) duration_ms: Option<i64>,
+    /// Its Tags, by field.
+    pub(crate) tags: BTreeMap<String, Vec<String>>,
+}
+
+/// The fields `seen` leaves empty, and its current values, as lookup weighs them.
+pub(crate) fn loaded(seen: Seen) -> Loaded {
+    let Seen {
+        id,
+        path,
+        cloud_only,
+        size,
+        mtime,
+        rel_path,
+        fields,
+        duration_ms,
+        tags,
+    } = seen;
+    let crate::tags::SongFields {
+        title,
+        album,
+        album_artist,
+        year,
+        track_no,
+        disc_no,
+        is_compilation: compilation,
+        ..
+    } = fields;
+    let has = |field: &str| {
+        tags.get(field)
+            .is_some_and(|v| v.iter().any(|v| !v.trim().is_empty()))
+    };
+    let album = non_empty(album);
+    let on_album = album.is_some();
+    let mut missing = BTreeSet::new();
+    let real_title = !title_is_only_the_file_name(title.as_deref(), &rel_path);
+    let checks = [
+        (Field::Title, !real_title),
+        (Field::Artist, !has("ARTIST")),
+        (Field::Album, !on_album),
+        (
+            Field::AlbumArtist,
+            !has("ALBUMARTIST") && on_album && !compilation,
+        ),
+        (Field::Date, year.is_none()),
+        (Field::TrackNumber, track_no.is_none() && on_album),
+        (Field::DiscNumber, disc_no.is_none() && on_album),
+        (Field::Genre, !has("GENRE")),
+        (Field::Style, !has("STYLE")),
+    ];
+    for (field, gap) in checks {
+        if gap {
+            missing.insert(field);
+        }
+    }
+    let mut current = BTreeMap::new();
+    for field in Field::ALL {
+        let values = match field {
+            Field::Cover => continue,
+            Field::Date => tags
+                .get("DATE")
+                .or_else(|| tags.get("YEAR"))
+                .cloned()
+                .unwrap_or_default(),
+            f => tags.get(f.as_str()).cloned().unwrap_or_default(),
+        };
+        current.insert(field, values);
+    }
+    let first = |field: &str| {
+        tags.get(field)
+            .and_then(|v| v.iter().find(|v| !v.trim().is_empty()))
+            .map(|v| v.trim().to_owned())
+    };
+    Loaded {
+        album_artist: first("ALBUMARTIST").or(non_empty(album_artist)),
+        artist: first("ARTIST"),
+        album,
+        compilation,
+        song: GroupSong {
+            id,
+            path,
+            cloud_only,
+            size,
+            mtime,
+            title: real_title.then(|| non_empty(title)).flatten(),
+            length_ms: duration_ms.and_then(|d| u64::try_from(d).ok()),
+            track_no: track_no.and_then(|n| u32::try_from(n).ok()),
+            disc_no: disc_no.and_then(|n| u32::try_from(n).ok()),
+            missing,
+            current,
+        },
+    }
 }
 
 fn non_empty(value: Option<String>) -> Option<String> {
@@ -177,70 +290,26 @@ fn load_song(
     while let Some(r) = rows.next()? {
         tags.entry(r.get(0)?).or_default().push(r.get(1)?);
     }
-    let has = |field: &str| {
-        tags.get(field)
-            .is_some_and(|v| v.iter().any(|v| !v.trim().is_empty()))
-    };
-    let album = non_empty(album);
-    let on_album = album.is_some();
-    let mut missing = BTreeSet::new();
-    let real_title = !title_is_only_the_file_name(title.as_deref(), &rel_path);
-    let checks = [
-        (Field::Title, !real_title),
-        (Field::Artist, !has("ARTIST")),
-        (Field::Album, !on_album),
-        (
-            Field::AlbumArtist,
-            !has("ALBUMARTIST") && on_album && !compilation,
-        ),
-        (Field::Date, year.is_none()),
-        (Field::TrackNumber, track_no.is_none() && on_album),
-        (Field::DiscNumber, disc_no.is_none() && on_album),
-        (Field::Genre, !has("GENRE")),
-        (Field::Style, !has("STYLE")),
-    ];
-    for (field, gap) in checks {
-        if gap {
-            missing.insert(field);
-        }
-    }
-    let mut current = BTreeMap::new();
-    for field in Field::ALL {
-        let values = match field {
-            Field::Cover => continue,
-            Field::Date => tags
-                .get("DATE")
-                .or_else(|| tags.get("YEAR"))
-                .cloned()
-                .unwrap_or_default(),
-            f => tags.get(f.as_str()).cloned().unwrap_or_default(),
-        };
-        current.insert(field, values);
-    }
-    let first = |field: &str| {
-        tags.get(field)
-            .and_then(|v| v.iter().find(|v| !v.trim().is_empty()))
-            .map(|v| v.trim().to_owned())
-    };
-    Ok(Some(Loaded {
-        album_artist: first("ALBUMARTIST").or(non_empty(album_artist)),
-        artist: first("ARTIST"),
-        album,
-        compilation,
-        song: GroupSong {
-            id: SongId(uuid),
-            path: absolute_path(library.root_folder(), &rel_path),
-            cloud_only,
-            size,
-            mtime,
-            title: real_title.then(|| non_empty(title)).flatten(),
-            length_ms: duration_ms.and_then(|d| u64::try_from(d).ok()),
-            track_no: track_no.and_then(|n| u32::try_from(n).ok()),
-            disc_no: disc_no.and_then(|n| u32::try_from(n).ok()),
-            missing,
-            current,
+    Ok(Some(loaded(Seen {
+        id: SongId(uuid),
+        path: absolute_path(library.root_folder(), &rel_path),
+        cloud_only,
+        size,
+        mtime,
+        rel_path,
+        fields: crate::tags::SongFields {
+            title,
+            album,
+            album_artist,
+            year,
+            track_no,
+            disc_no,
+            is_compilation: compilation,
+            isrc: None,
         },
-    }))
+        duration_ms,
+        tags,
+    })))
 }
 
 /// Stores what lookup found for `group`: each Song's outcome (so it isn't looked up

@@ -277,6 +277,19 @@ pub enum EditorError {
 // Reading what the editor shows
 
 /// One Song as the tag cache has it.
+/// A file the editor works on that isn't a Song yet: a file staged for Import
+/// ([`crate::import`]), in the staging folder `dir`. `values` are the Tags last read
+/// from it.
+#[derive(Debug, Clone)]
+pub struct StagedTarget {
+    pub(crate) id: SongId,
+    pub(crate) dir: std::path::PathBuf,
+    pub(crate) file_name: String,
+    pub(crate) title: Option<String>,
+    pub(crate) size: Option<i64>,
+    pub(crate) values: BTreeMap<String, Vec<String>>,
+}
+
 struct CachedSong {
     id: SongId,
     rel_path: String,
@@ -327,6 +340,18 @@ impl CachedSong {
             size,
             values,
         }))
+    }
+
+    fn staged(target: &StagedTarget) -> Self {
+        Self {
+            id: target.id,
+            rel_path: target.file_name.clone(),
+            title: target.title.clone(),
+            status: "present".into(),
+            cloud_only: false,
+            size: target.size,
+            values: target.values.clone(),
+        }
     }
 
     fn blocked(&self) -> Option<String> {
@@ -442,13 +467,27 @@ impl Rules {
 /// What the editor shows for `songs` (in the order given; unknown ones are left out).
 pub fn editor_view(library: &Library, songs: &[SongId]) -> Result<EditorView, EditorError> {
     let conn = library.conn();
-    let rules = Rules::load(library)?;
     let mut cached = Vec::with_capacity(songs.len());
     for &id in songs {
         if let Some(song) = CachedSong::load(conn, id)? {
             cached.push(song);
         }
     }
+    view_of(library, &cached)
+}
+
+/// What the editor shows for files staged for Import ([`crate::import`]): the same view
+/// as for Songs, from the Tags last read from each staged file.
+pub(crate) fn staged_editor_view(
+    library: &Library,
+    targets: &[StagedTarget],
+) -> Result<EditorView, EditorError> {
+    let cached: Vec<CachedSong> = targets.iter().map(CachedSong::staged).collect();
+    view_of(library, &cached)
+}
+
+fn view_of(library: &Library, cached: &[CachedSong]) -> Result<EditorView, EditorError> {
+    let rules = Rules::load(library)?;
 
     let mut names: Vec<String> = COMMON_FIELDS.iter().map(|f| (*f).to_owned()).collect();
     let mut extended: Vec<String> = cached
@@ -465,7 +504,7 @@ pub fn editor_view(library: &Library, songs: &[SongId]) -> Result<EditorView, Ed
     for name in names {
         let raws: Vec<Vec<String>> = cached.iter().map(|s| s.raw(&name)).collect();
         let mut song_rules = Vec::with_capacity(cached.len());
-        for song in &cached {
+        for song in cached {
             song_rules.push(rules.join_rule(library, song.id, &song.write_name(&name))?);
         }
         let multi = rules.facet_fields.contains_key(&name) || raws.iter().any(|r| r.len() > 1);
@@ -506,7 +545,7 @@ pub fn editor_view(library: &Library, songs: &[SongId]) -> Result<EditorView, Ed
     }
 
     let mut separators = Vec::new();
-    if let [song] = cached.as_slice() {
+    if let [song] = cached {
         let mut facet_fields: Vec<_> = rules.facet_fields.iter().collect();
         facet_fields.sort_by_key(|(field, _)| {
             COMMON_FIELDS
@@ -586,6 +625,42 @@ pub fn plan_edit(library: &Library, request: EditRequest) -> Result<SavePlan, Ed
     })
 }
 
+/// Plans saving the editor's changes to files staged for Import ([`crate::import`]):
+/// the same jobs as for Songs, each writing its staged copy through the write guard.
+/// The Library is only read (its Facet fields, Separators and Split Exceptions), so a
+/// read-only Library can still prepare files; conflicts don't arise, the copy being the
+/// app's own.
+pub(crate) fn plan_staged_edit(
+    library: &Library,
+    request: EditRequest,
+    targets: &[StagedTarget],
+) -> Result<SavePlan, EditorError> {
+    check_fields(&request.changes)?;
+    let rules = Rules::load(library)?;
+    let cover = request.cover.map(Arc::new);
+    let mut jobs = Vec::with_capacity(request.songs.len());
+    for &song in &request.songs {
+        let target = targets
+            .iter()
+            .find(|t| t.id == song)
+            .ok_or(EditorError::UnknownSong(song.0))?;
+        jobs.push(build_job_for(
+            library,
+            &rules,
+            CachedSong::staged(target),
+            target.dir.clone(),
+            &request.changes,
+            Vec::new(),
+            cover.clone(),
+            &HashMap::new(),
+        )?);
+    }
+    Ok(SavePlan {
+        jobs,
+        allow_downloads: false,
+    })
+}
+
 fn check_fields(changes: &[FieldChange]) -> Result<(), EditorError> {
     for change in changes {
         let mut names = vec![change.field()];
@@ -611,6 +686,33 @@ fn build_job(
     resolutions: &HashMap<String, Keep>,
 ) -> Result<SongJob, EditorError> {
     let cached = CachedSong::load(library.conn(), song)?.ok_or(EditorError::UnknownSong(song.0))?;
+    let root = library.root_folder().to_owned();
+    build_job_for(
+        library,
+        rules,
+        cached,
+        root,
+        changes,
+        exact,
+        cover,
+        resolutions,
+    )
+}
+
+/// The job writing `changes` to the file `cached` describes, `cached.rel_path` inside
+/// `root`.
+#[allow(clippy::too_many_arguments)]
+fn build_job_for(
+    library: &Library,
+    rules: &Rules,
+    cached: CachedSong,
+    root: std::path::PathBuf,
+    changes: &[FieldChange],
+    exact: Vec<FieldEdit>,
+    cover: Option<Arc<CoverEdit>>,
+    resolutions: &HashMap<String, Keep>,
+) -> Result<SongJob, EditorError> {
+    let song = cached.id;
     let mut work = patch::Work {
         changes: Vec::with_capacity(changes.len()),
         cached: BTreeMap::new(),
@@ -672,8 +774,8 @@ fn build_job(
     }
     Ok(SongJob {
         song,
-        root: library.root_folder().to_owned(),
-        path: absolute_path(library.root_folder(), &cached.rel_path),
+        path: absolute_path(&root, &cached.rel_path),
+        root,
         blocked: cached.blocked(),
         cloud_only: cached.cloud_only,
         title: cached.title,

@@ -25,6 +25,9 @@ import { useApplyTheme } from './theme'
 import { UpdatePrompt } from './updates/UpdatePrompt'
 import { FilesPage } from './views/FilesPage'
 import { CratePage } from './crate/CratePage'
+import { DropOverlay } from './import/ImportControls'
+import { ImportPage } from './import/ImportPage'
+import { useWindowDrop } from './import/stage'
 
 const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
 
@@ -42,6 +45,8 @@ function Shell() {
   const player = usePlayer()
   useCoverChanges()
   const library = useLibrary()
+  // Files dropped anywhere on the window go to the Import page.
+  const dropping = useWindowDrop()
   const [coreVersion, setCoreVersion] = useState<string | null>(null)
   const [leftOpen, setLeftOpen] = usePersistentState('opentransorma.sidebar.left', true, isBoolean)
   const [rightOpen, setRightOpen] = usePersistentState('opentransorma.sidebar.right', true, isBoolean)
@@ -83,6 +88,7 @@ function Shell() {
       </div>
       <LibraryPrompt status={library.status} onLease={library.answerLease} onDivergence={library.answerDivergence} />
       <UpdatePrompt playing={player.status.state === 'playing'} />
+      {dropping && <DropOverlay />}
     </div>
   )
 }
@@ -112,6 +118,8 @@ function View({
       return <FilesPage folder={route.folder} song={route.song} library={library} player={player} />
     case 'crate':
       return <CratePage />
+    case 'import':
+      return <ImportPage library={library} />
     case 'artist':
       return <ArtistPage name={route.name} player={player} />
     case 'album':

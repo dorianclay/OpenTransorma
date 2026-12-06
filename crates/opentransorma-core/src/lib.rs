@@ -9,6 +9,7 @@ pub mod browse;
 pub mod facets;
 pub mod fold;
 pub mod housekeeping;
+pub mod import;
 pub mod library;
 pub mod lookup;
 pub mod loudness;

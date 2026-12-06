@@ -9,6 +9,7 @@ import { SongRowMenu } from '../browse/SongList'
 import type { RowMenuAt } from '../browse/SongList'
 import { useRouter } from '../routes'
 import { ActivityIndicator, RescanButton } from '../shell/LibraryStatus'
+import { DropArea } from '../import/ImportControls'
 import { FileTree } from './FileTree'
 import type { RevealTarget } from './FileTree'
 
@@ -63,7 +64,7 @@ export function FilesPage({
 
       <ActivityIndicator status={status} progress={library.progress} />
 
-      {/* Reserved: the drop area for importing files goes here (the Import ticket). */}
+      {libraryKey && <DropArea />}
 
       {library.error && (
         <p role="alert" className="error">
