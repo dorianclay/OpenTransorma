@@ -12,6 +12,7 @@ use super::{
 use crate::facets::{Facet, facet_field};
 use crate::fold::fold;
 use crate::library::Library;
+use crate::now_playing::song_album;
 use crate::playlists::PlaylistId;
 use crate::queue::SongId;
 
@@ -272,23 +273,26 @@ pub(super) fn parse_candidates(json: &str) -> Vec<SongId> {
 }
 
 fn recording_suggestions(library: &Library) -> Result<Vec<Found>, CrateError> {
-    Ok(crate::recordings::suggestions(library)?
+    let conn = library.conn();
+    crate::recordings::suggestions(library)?
         .into_iter()
         .map(|s| {
             let basis = Basis::new()
                 .song_tags(s.song.0.as_bytes())
                 .song_tags(s.other.0.as_bytes());
-            found(
+            Ok(found(
                 ItemKind::RecordingSuggestion,
                 suggestion_subject(s.song, s.other),
                 Detail::RecordingSuggestion {
                     song: s.song,
                     other: s.other,
+                    song_album: song_album(conn, s.song)?,
+                    other_album: song_album(conn, s.other)?,
                 },
                 basis,
-            )
+            ))
         })
-        .collect())
+        .collect()
 }
 
 /// A suggestion's subject: both Song ids, the smaller first.

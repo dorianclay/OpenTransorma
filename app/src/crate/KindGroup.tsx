@@ -11,6 +11,7 @@ import type { ItemKind, ItemPage, Show } from './api'
 import { ask } from './ask'
 import { downloadAndRead, useDownload } from './download'
 import { KIND_TITLE, PAGE_SIZE, SONG_KINDS, plural, songOf } from './kinds'
+import { RecordingLinkHelp } from './RecordingLinks'
 import { FixButton, ItemRow } from './Rows'
 import type { Fix } from './Rows'
 
@@ -166,6 +167,7 @@ export function KindGroup({
           </FixButton>
         )}
       </div>
+      {kind === 'recording_suggestion' && <RecordingLinkHelp />}
       {chosen.length > 0 && (
         <div className="crate-bulk" role="toolbar" aria-label={`${chosen.length} selected`}>
           <span className="small">{chosen.length} selected</span>

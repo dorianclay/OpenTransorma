@@ -874,6 +874,45 @@ fn accepting_or_rejecting_a_suggestion_settles_it() {
     );
 }
 
+#[test]
+fn a_suggestion_names_the_albums_both_songs_are_on() {
+    let f = fixture();
+    let a = f.add(
+        "Brat/360.mp3",
+        &[
+            ("TITLE", "360"),
+            ("ARTIST", "Charli xcx"),
+            ("ALBUM", "Brat"),
+            ("ALBUMARTIST", "Charli xcx"),
+        ],
+    );
+    let b = f.add(
+        "Loose/360.mp3",
+        &[("TITLE", "360"), ("ARTIST", "Charli xcx")],
+    );
+    let items = f.items(ItemKind::RecordingSuggestion);
+    assert_eq!(items.len(), 1);
+    let Detail::RecordingSuggestion {
+        song,
+        other,
+        song_album,
+        other_album,
+    } = &items[0].detail
+    else {
+        panic!("not a Recording suggestion: {:?}", items[0].detail);
+    };
+    let album_of = |id: SongId| if id == *song { song_album } else { other_album };
+    assert_eq!(
+        album_of(a),
+        &Some(crate::now_playing::AlbumRef {
+            title: "Brat".into(),
+            album_artist: "Charli xcx".into()
+        })
+    );
+    assert_eq!(album_of(b), &None);
+    assert!([*song, *other].contains(&a) && [*song, *other].contains(&b));
+}
+
 // ---- Imported playlist files -----------------------------------------------------------
 
 #[test]
