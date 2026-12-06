@@ -53,6 +53,17 @@ Every Queue entry records its **origin**: `user` (Play next / Add to queue) or `
   4. A **look-ahead limiter** after the gain stage prevents clipping. EQ also sits in this chain, with per-device settings.
 - **Cloud-only Songs:** when a Song starts, prefetch the next one (two on slow connections) so the change of Song stays gapless. If the next Song isn't downloaded in time, wait at the boundary and show "Downloading…". If it can't be fetched, for example offline, skip it and say so. Missing Songs in the Queue are skipped and flagged.
 
+## The OS media controls
+
+The OS sees OpenTransorma as the music app that is playing (#161): media keys, headphone and Bluetooth buttons and the system's media controls drive it, and show the Song playing.
+
+- **Where:** macOS's Now Playing (Control Center and the menu bar) and its remote commands, through MediaPlayer (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`); Windows' System Media Transport Controls (media keys, the volume flyout, the lock screen); MPRIS over D-Bus on Linux. Windows and Linux go through the `souvlaki` crate (MPRIS through zbus, so no libdbus). All of it lives in the app (`app/src-tauri/src/media_controls.rs`), never in the core crate.
+- **Commands:** play, pause, play/pause, next, previous and seeking to a point take the same paths as the player bar's buttons, so the UI follows as usual. Stop pauses (the app has no stopping). Windows' fast-forward and rewind, and MPRIS's Seek, move 10 s (or as far as asked). MPRIS's Raise brings the window to the front and Quit quits the app as usual (saving and publishing first). macOS's skip-forward/backward commands aren't taken, since they would replace next and previous in its controls.
+- **What's shown:** the title (else the file name), Artist, Album, duration, the embedded artwork (as in Details: never read from a Cloud-only file), playing or paused, and the position. It is sent again when the Song changes, on play and pause, on a seek (from the app or the OS), and when the Song's tags or artwork are edited. The position isn't sent while playing on as expected: the OS moves it on by itself. It is checked once a second, and sent when it is more than 1.5 s from where the OS thinks it is.
+- **When:** nothing is shown until something has played since the app started, so a Queue reopened paused doesn't take the media keys from another app. Waiting for a download shows as paused. When playback stops (the end of the Queue, or the Library closing) the controls are cleared.
+- **Artwork:** macOS is given the image itself; Windows and Linux a file, the current cover only, in the app's cache folder (`now-playing/`). On Windows a Song without artwork shows the app's icon, since Windows would otherwise keep the last one.
+- **macOS:** the app is the "now playing" app while it has Now Playing info, its playback state is playing or paused, it handles the remote commands, and its audio plays through its own output. All MediaPlayer calls are made on the main thread. Run unbundled (`tauri dev`), Now Playing shows the executable's name and icon rather than the app's.
+
 ## What counts as a Play
 
 A Play is recorded when the Song is **longer than 30 s** and the user has **actually listened** to **at least half of it or 4 minutes**, whichever comes first. This is Last.fm's rule, so scrobbling later needs no reinterpretation.
