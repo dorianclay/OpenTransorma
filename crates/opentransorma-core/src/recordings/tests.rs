@@ -279,6 +279,16 @@ fn remixes_and_edits_are_not_suggested() {
 }
 
 #[test]
+fn an_original_mix_is_suggested_with_the_plain_title() {
+    let f = fixture();
+    let a = f.add(song("Hey Hey (Original Mix)", "Dennis Ferrer").lasting(400_000));
+    let b = f.add(song("Hey Hey", "Dennis Ferrer").lasting(401_000));
+    let _club = f.add(song("Hey Hey (Original Club Mix)", "Dennis Ferrer").lasting(400_000));
+    let _short = f.add(song("Hey Hey (Original Mix)", "Dennis Ferrer").lasting(200_000));
+    assert_eq!(f.suggested(), [(a, b)]);
+}
+
+#[test]
 fn remasters_are_suggested_with_the_original() {
     let f = fixture();
     let a = f.add(song("Heroes", "David Bowie").lasting(370_000));

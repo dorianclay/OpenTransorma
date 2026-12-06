@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     CRATE_NOTES_MIGRATION,
     LOOKUP_MIGRATION,
     UNIMPORTABLE_MIGRATION,
+    VERSIONS_MIGRATION,
 ];
 
 /// Adds what Recording grouping needs. A Library migrated across it already has Tags,
@@ -47,6 +48,9 @@ const LOOKUP_MIGRATION: &str = include_str!("migration_lookup.sql");
 /// Why each Unimportable Song can't be imported; Songs already Unimportable are read
 /// again. Found by content, like [`SEARCH_MIGRATION`].
 const UNIMPORTABLE_MIGRATION: &str = include_str!("migration_unimportable.sql");
+/// Version links: a Song marked as another version of another Recording. Found by
+/// content, like [`SEARCH_MIGRATION`].
+const VERSIONS_MIGRATION: &str = include_str!("migration_versions.sql");
 
 /// The version `migration_facets.sql` brings the schema to. A Library migrated across
 /// it already has Tags, so its Facets and Albums are derived right away.
@@ -284,6 +288,7 @@ mod tests {
             "lookup_song",
             "lookup_suggestion",
             "lookup_dismissal",
+            "version_link",
         ] {
             assert!(
                 tables.iter().any(|t| t == expected),

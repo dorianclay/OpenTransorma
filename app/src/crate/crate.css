@@ -222,6 +222,12 @@
   gap: 12px;
 }
 
+.crate-link-caption {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+
 .crate-link-side {
   display: flex;
   flex-direction: column;

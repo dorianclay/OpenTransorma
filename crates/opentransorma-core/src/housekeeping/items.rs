@@ -108,6 +108,7 @@ pub(super) fn collect(library: &Library, kind: ItemKind) -> Result<Vec<Found>, C
         ItemKind::Missing => missing(conn)?,
         ItemKind::UnresolvedMatch => unresolved_matches(conn)?,
         ItemKind::RecordingSuggestion => recording_suggestions(library)?,
+        ItemKind::VersionSuggestion => version_suggestions(library)?,
         ItemKind::PlaylistChanged => changed_playlists(conn)?,
         ItemKind::UnmatchedEntry => unmatched_entries(conn)?,
         ItemKind::ByHand => by_hand(conn)?,
@@ -292,6 +293,30 @@ fn recording_suggestions(library: &Library) -> Result<Vec<Found>, CrateError> {
                     other: s.other,
                     song_album: song_album(conn, s.song)?,
                     other_album: song_album(conn, s.other)?,
+                },
+                basis,
+            ))
+        })
+        .collect()
+}
+
+fn version_suggestions(library: &Library) -> Result<Vec<Found>, CrateError> {
+    let conn = library.conn();
+    crate::versions::suggestions(library)?
+        .into_iter()
+        .map(|s| {
+            let basis = Basis::new()
+                .song_tags(s.version.0.as_bytes())
+                .song_tags(s.original.0.as_bytes());
+            Ok(found(
+                ItemKind::VersionSuggestion,
+                suggestion_subject(s.version, s.original),
+                Detail::VersionSuggestion {
+                    version: s.version,
+                    original: s.original,
+                    label: s.label,
+                    version_album: song_album(conn, s.version)?,
+                    original_album: song_album(conn, s.original)?,
                 },
                 basis,
             ))

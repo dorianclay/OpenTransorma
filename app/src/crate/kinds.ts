@@ -25,6 +25,7 @@ export const KIND_TITLE: Record<ItemKind, string> = {
   missing: 'Missing Songs',
   unresolved_match: 'Files matching several Songs',
   recording_suggestion: 'Same Recording?',
+  version_suggestion: 'Version links',
   playlist_changed: 'Playlist files changed on disk',
   unmatched_entry: 'Playlist entries that matched no Song',
   by_hand: 'Added by you',
