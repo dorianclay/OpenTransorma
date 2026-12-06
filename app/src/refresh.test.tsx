@@ -137,7 +137,7 @@ beforeEach(() => {
       case 'album_view':
         return args!.title === 'Ace' ? ace() : null
       case 'folder_listing':
-        return { rootName: 'music', count: 2, subfolders: [] }
+        return { rootName: 'music', count: 2, subfolders: [], files: 2 }
       case 'folder_page':
         return songsOf(['a1', 'a2']).slice(args!.offset as number)
       case 'songs_by_id':
@@ -209,14 +209,15 @@ describe('after a save, at once', () => {
   })
 
   it('updates the Files view', async () => {
+    localStorage.setItem('files.expanded', JSON.stringify({ 'lib-1': [''] }))
     render(<App />)
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Library' })).getByRole('link', { name: 'Files' }))
-    expect(await screen.findByRole('cell', { name: 'Second' })).toBeInTheDocument()
+    expect(await screen.findByRole('gridcell', { name: 'Second' })).toBeInTheDocument()
 
     titles.a2 = 'Second Take'
     saved(['a2'])
 
-    expect(await screen.findByRole('cell', { name: 'Second Take' }, AT_ONCE)).toBeInTheDocument()
+    expect(await screen.findByRole('gridcell', { name: 'Second Take' }, AT_ONCE)).toBeInTheDocument()
   })
 
   it('updates Search results', async () => {

@@ -1,26 +1,51 @@
-// Files: the Library's Root Folder as folders, and every Song in the folder shown
-// (subfolders included), straight from the Library Database. Playing a Song
-// replaces the Queue with this list, in the order shown.
-import { useCallback, useState } from 'react'
-import type { SongRow } from '../api'
-import { breadcrumbs, subfolder, useFolderSongs } from '../folder'
+// Files: the Library's root folder as a tree, straight from the Library Database
+// (views/FileTree.tsx). Opened with a `folder` or `song` (a jump-link, Show in Files in
+// the Housekeeping Crate), it expands down to it and highlights it.
+import { useEffect, useState } from 'react'
+import * as api from '../api'
 import type { Library } from '../library'
 import type { Player } from '../player'
 import { SongRowMenu } from '../browse/SongList'
-import { Link } from '../router'
+import type { RowMenuAt } from '../browse/SongList'
 import { useRouter } from '../routes'
-import { Icon } from '../shell/Icon'
 import { ActivityIndicator, RescanButton } from '../shell/LibraryStatus'
-import { SongTable } from './SongTable'
+import { FileTree } from './FileTree'
+import type { RevealTarget } from './FileTree'
 
-export function FilesPage({ folder = '', library, player }: { folder?: string; library: Library; player: Player }) {
+/** Where `song` is in the tree, once known (null if it isn't in the Library). */
+function useSongPosition(song: string | undefined): RevealTarget | null {
+  const [found, setFound] = useState<{ song: string; at: RevealTarget | null } | null>(null)
+  useEffect(() => {
+    if (!song) return
+    let live = true
+    api.filePosition(song).then(
+      (at) => live && setFound({ song, at: at && { ...at, song } }),
+      () => live && setFound({ song, at: null }),
+    )
+    return () => {
+      live = false
+    }
+  }, [song])
+  return song && found?.song === song ? found.at : null
+}
+
+export function FilesPage({
+  folder,
+  song,
+  library,
+  player,
+}: {
+  folder?: string
+  song?: string
+  library: Library
+  player: Player
+}) {
   const { navigate } = useRouter()
   const { status } = library
   const libraryKey = status.state === 'open' ? status.libraryId : null
-  const songs = useFolderSongs(folder, libraryKey)
-  const { playFolder } = player
-  const onPlay = useCallback((index: number, song: SongRow) => playFolder(folder, index, song), [playFolder, folder])
-  const [adding, setAdding] = useState<{ songs: string[]; at: { x: number; y: number } } | null>(null)
+  const [menu, setMenu] = useState<RowMenuAt | null>(null)
+  const songAt = useSongPosition(song)
+  const [folderAt] = useState<RevealTarget | null>(() => (folder !== undefined ? { folder } : null))
 
   async function chooseRootFolder() {
     if (await library.chooseRootFolder()) navigate({ view: 'files' })
@@ -38,38 +63,12 @@ export function FilesPage({ folder = '', library, player }: { folder?: string; l
 
       <ActivityIndicator status={status} progress={library.progress} />
 
-      {songs.rootName && (
-        <nav aria-label="Folder" className="crumbs">
-          {breadcrumbs(songs.rootName, folder).map((crumb, i, all) => (
-            <span key={crumb.folder}>
-              {i > 0 && <span className="muted"> › </span>}
-              {i === all.length - 1 ? (
-                <span aria-current="location">{crumb.name}</span>
-              ) : (
-                <Link to={{ view: 'files', folder: crumb.folder || undefined }}>{crumb.name}</Link>
-              )}
-            </span>
-          ))}
-        </nav>
-      )}
+      {/* Reserved: the drop area for importing files goes here (the Import ticket). */}
 
-      {(library.error || songs.error) && (
+      {library.error && (
         <p role="alert" className="error">
-          {library.error ?? songs.error}
+          {library.error}
         </p>
-      )}
-
-      {songs.subfolders.length > 0 && (
-        <ul className="folder-chips" aria-label="Folders">
-          {songs.subfolders.map((name) => (
-            <li key={name}>
-              <Link to={{ view: 'files', folder: subfolder(folder, name) }} className="chip">
-                <Icon name="folder" size={16} />
-                {name}
-              </Link>
-            </li>
-          ))}
-        </ul>
       )}
 
       {!libraryKey ? (
@@ -78,23 +77,17 @@ export function FilesPage({ folder = '', library, player }: { folder?: string; l
             ? 'Opening your Library…'
             : 'Choose the Root Folder where your music lives. Your files stay where they are.'}
         </p>
-      ) : songs.count > 0 ? (
-        <SongTable
-          count={songs.count}
-          rowAt={songs.rowAt}
-          need={songs.need}
-          label="Songs"
-          folder={folder}
-          currentId={player.nowPlaying?.id ?? null}
-          onPlay={onPlay}
-          onRowMenu={(indexes, at) => setAdding({ songs: indexes.flatMap((i) => songs.rowAt(i)?.id ?? []), at })}
-        />
-      ) : songs.loading ? (
-        <p className="empty muted">Loading…</p>
       ) : (
-        <p className="empty muted">No audio files in this folder.</p>
+        <FileTree
+          key={libraryKey}
+          libraryId={libraryKey}
+          currentId={player.nowPlaying?.id ?? null}
+          onPlay={player.playFolder}
+          onRowMenu={(songs, at) => setMenu({ songs, at })}
+          reveal={songAt ?? folderAt}
+        />
       )}
-      {adding && <SongRowMenu menu={adding} onClose={() => setAdding(null)} />}
+      {menu && <SongRowMenu menu={menu} onClose={() => setMenu(null)} />}
     </section>
   )
 }

@@ -70,7 +70,10 @@ export type SongRow = {
   tagsState: 'read' | 'pending' | 'stale'
 }
 
-export type FolderListing = { rootName: string; count: number; subfolders: string[] }
+/** A folder inside another, with its song count (its subfolders included). */
+export type Subfolder = { name: string; songs: number }
+/** One folder of the Files tree: `count` includes subfolders, `files` doesn't. */
+export type FolderListing = { rootName: string; count: number; subfolders: Subfolder[]; files: number }
 
 export const coreVersion = () => invoke<string>('core_version')
 export const libraryStatus = () => invoke<LibraryStatus>('library_status')
@@ -80,8 +83,12 @@ export const answerDivergence = (answer: DivergenceAnswer) => invoke<void>('answ
 /** Walk the Root Folder again and read changed Tags; progress arrives as `library-status`. */
 export const rescan = () => invoke<void>('rescan')
 export const folderListing = (folder: string) => invoke<FolderListing>('folder_listing', { folder })
+/** Songs directly in a folder (not its subfolders), a page at a time. */
 export const folderPage = (folder: string, offset: number, limit: number) =>
   invoke<SongRow[]>('folder_page', { folder, offset, limit })
+/** A song's folder and position among the songs directly in it, or null if it is gone. */
+export const filePosition = (song: string) =>
+  invoke<{ folder: string; index: number } | null>('file_position', { song })
 
 // ---- The Queue ----
 

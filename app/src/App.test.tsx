@@ -68,7 +68,11 @@ const EMPTY_QUEUE: QueueView = {
 let status: LibraryStatus
 let queue: QueueView
 
-const inFolder = (folder: string) => songs.filter((s) => !folder || s.relPath.startsWith(`${folder}/`))
+/** The Songs directly in a folder, as the Files tree lists them (subfolders apart). */
+const inFolder = (folder: string) =>
+  songs
+    .filter((s) => s.relPath.lastIndexOf('/') === (folder ? folder.length : -1) && s.relPath.startsWith(folder))
+    .sort((a, b) => (a.relPath < b.relPath ? -1 : 1))
 
 beforeEach(() => {
   invoke.mockReset()
@@ -86,7 +90,9 @@ beforeEach(() => {
       case 'library_status':
         return status
       case 'folder_listing':
-        return { rootName: 'music', count: inFolder(folder).length, subfolders: folder ? [] : ['Live'] }
+        return folder
+          ? { rootName: 'music', count: 1, subfolders: [], files: inFolder(folder).length }
+          : { rootName: 'music', count: 3, subfolders: [{ name: 'Live', songs: 1 }], files: inFolder('').length }
       case 'folder_page': {
         const offset = args!.offset as number
         return inFolder(folder).slice(offset, offset + (args!.limit as number))
@@ -351,17 +357,25 @@ describe('App shell', () => {
 })
 
 describe('Files', () => {
-  it('lists the Songs of the Library with title, Artist, time and file', async () => {
+  it('shows the root folder collapsed, and its Songs with title, Artist, time and file once expanded', async () => {
     await openFiles()
+    const root = await screen.findByRole('row', { name: 'music 3 songs' })
+    expect(root).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('gridcell', { name: 'Alpha' })).not.toBeInTheDocument()
 
-    expect(await screen.findByRole('cell', { name: 'Alpha' })).toBeInTheDocument()
-    expect(invoke).toHaveBeenCalledWith('folder_listing', { folder: '' })
-    expect(screen.getAllByRole('cell', { name: 'The Artists' })).toHaveLength(2)
-    expect(screen.getByRole('cell', { name: 'Live/c.ogg' })).toBeInTheDocument()
+    await userEvent.click(root)
+    expect(await screen.findByRole('gridcell', { name: 'Alpha' })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: 'Live 1 song' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getAllByRole('gridcell', { name: 'The Artists' })).toHaveLength(1)
+    expect(screen.getByRole('gridcell', { name: 'a.flac' })).toBeInTheDocument()
     // A Song whose Tags aren't read yet shows its file name.
-    expect(screen.getAllByRole('cell', { name: /^b\.mp3/ })).toHaveLength(2)
+    expect(screen.getAllByRole('gridcell', { name: /^b\.mp3/ })).toHaveLength(2)
     expect(screen.getByText('Cloud-only')).toHaveClass('badge')
-    expect(screen.getAllByRole('cell', { name: '1:00' })).toHaveLength(3)
+    expect(screen.getAllByRole('gridcell', { name: '1:00' })).toHaveLength(2)
+
+    await userEvent.click(screen.getByRole('row', { name: 'Live 1 song' }))
+    expect(await screen.findByRole('gridcell', { name: 'Charlie' })).toBeInTheDocument()
+    expect(invoke).toHaveBeenCalledWith('folder_listing', { folder: 'Live' })
   })
 
   it('asks for a Root Folder when there is no Library, and opens the chosen one', async () => {
@@ -375,30 +389,16 @@ describe('Files', () => {
     expect(invoke).toHaveBeenCalledWith('open_library_folder', { path: '/new/music' })
   })
 
-  it('opens a folder from its name, and goes back up with the breadcrumbs', async () => {
-    await openFiles()
-    const folders = await screen.findByRole('list', { name: 'Folders' })
-
-    await userEvent.click(within(folders).getByRole('link', { name: 'Live' }))
-    expect(invoke).toHaveBeenCalledWith('folder_listing', { folder: 'Live' })
-    expect(await screen.findByRole('cell', { name: 'Charlie' })).toBeInTheDocument()
-    expect(screen.queryByRole('cell', { name: 'Alpha' })).not.toBeInTheDocument()
-    const crumbs = screen.getByRole('navigation', { name: 'Folder' })
-    expect(within(crumbs).getByText('Live')).toHaveAttribute('aria-current', 'location')
-
-    await userEvent.click(within(crumbs).getByRole('link', { name: 'music' }))
-    expect(await screen.findByRole('cell', { name: 'Alpha' })).toBeInTheDocument()
-  })
-
-  it('plays a clicked Song through the Queue, replacing it with the list as shown', async () => {
+  it('plays a clicked Song through the Queue, replacing it with the Songs of its folder', async () => {
+    localStorage.setItem('files.expanded', JSON.stringify({ 'lib-1': [''] }))
     await openFiles()
 
-    await userEvent.click(await screen.findByRole('cell', { name: 'Alpha' }))
+    await userEvent.click(await screen.findByRole('gridcell', { name: 'Alpha' }))
 
-    expect(invoke).toHaveBeenCalledWith('queue_play_folder', { folder: '', index: 1 })
+    expect(invoke).toHaveBeenCalledWith('queue_play_folder', { folder: '', index: 0 })
     expect(await within(playerBar()).findByText('Alpha')).toBeInTheDocument()
     const sidebar = screen.getByRole('complementary', { name: 'Details and queue' })
-    expect(within(sidebar).getByRole('tab', { name: 'Queue: 3 songs' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('tab', { name: 'Queue: 2 songs' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
     expect(invoke).toHaveBeenCalledWith('queue_pause')
@@ -410,6 +410,7 @@ describe('Files', () => {
   })
 
   it("opens an Artist's page from their name without playing the Song", async () => {
+    localStorage.setItem('files.expanded', JSON.stringify({ 'lib-1': [''] }))
     await openFiles()
     const [artist] = await screen.findAllByRole('link', { name: 'The Artists' })
 
@@ -419,9 +420,9 @@ describe('Files', () => {
     expect(invoke).not.toHaveBeenCalledWith('queue_play_folder', expect.anything())
   })
 
-  it('reads the list again as Songs arrive', async () => {
+  it('reads the tree again as Songs arrive', async () => {
     await openFiles()
-    await screen.findByRole('cell', { name: 'Alpha' })
+    await screen.findByRole('row', { name: 'music 3 songs' })
     const listings = () => invoke.mock.calls.filter(([c]) => c === 'folder_listing').length
     const before = listings()
 

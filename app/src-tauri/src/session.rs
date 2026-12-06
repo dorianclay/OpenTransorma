@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use opentransorma_core::app_data::AppData;
-use opentransorma_core::library::songs::{self, SongLocation, SongRow};
+use opentransorma_core::library::songs::{self, FilePosition, SongLocation, SongRow, Subfolder};
 use opentransorma_core::library::{
     Access, DivergenceChoice, Heartbeat, LeaseHeld, LeaseState, Library, LibraryError, LibraryId,
     Opened, PublishOutcome, ReadOnlyReason,
@@ -164,7 +164,7 @@ pub enum DivergenceAnswer {
     KeepTheirs,
 }
 
-/// One page of the Files view.
+/// One folder of the Files tree.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderListing {
@@ -172,7 +172,10 @@ pub struct FolderListing {
     pub root_name: String,
     /// Songs in the folder, its subfolders included.
     pub count: usize,
-    pub subfolders: Vec<String>,
+    /// The folders directly inside, by name, with their Song counts.
+    pub subfolders: Vec<Subfolder>,
+    /// Songs directly in the folder, listed a page at a time by `folder_page`.
+    pub files: usize,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -291,30 +294,38 @@ impl LibraryHandle {
     pub fn folder_listing(&self, folder: String) -> Result<FolderListing, SessionError> {
         self.with_library(move |library| {
             let root = library.root_folder();
+            let contents = songs::folder_contents(library, &folder)?;
             Ok(FolderListing {
                 root_name: root.file_name().map_or_else(
                     || root.display().to_string(),
                     |n| n.to_string_lossy().into(),
                 ),
-                count: songs::count_songs(library, &folder)?,
-                subfolders: songs::subfolders(library, &folder)?,
+                count: contents.songs(),
+                subfolders: contents.subfolders,
+                files: contents.files,
             })
         })
     }
 
+    /// Songs directly in the folder (not in its subfolders), a page at a time.
     pub fn folder_page(
         &self,
         folder: String,
         offset: usize,
         limit: usize,
     ) -> Result<Vec<SongRow>, SessionError> {
-        self.with_library(move |library| Ok(songs::list_songs(library, &folder, offset, limit)?))
+        self.with_library(move |library| Ok(songs::list_files(library, &folder, offset, limit)?))
     }
 
-    /// Every Song in the folder, in the order the Files view lists them.
+    /// Where a Song is in the Files tree, to show it there.
+    pub fn file_position(&self, song: SongId) -> Result<Option<FilePosition>, SessionError> {
+        self.with_library(move |library| Ok(songs::file_position(library, song)?))
+    }
+
+    /// Every Song directly in the folder, in the order the Files tree lists them.
     pub fn folder_songs(&self, folder: String) -> Result<Vec<QueueSong>, SessionError> {
         self.with_library(move |library| {
-            Ok(songs::songs_in_folder(library, &folder)?
+            Ok(songs::files_in_folder(library, &folder)?
                 .into_iter()
                 .map(|(id, artist)| QueueSong::new(id, artist.as_deref()))
                 .collect())
