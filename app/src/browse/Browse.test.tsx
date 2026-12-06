@@ -92,6 +92,15 @@ const SONG: SongView = {
   },
   appearsOn: [album('Ace'), album('Now 1', { albumArtist: 'Various Artists' })],
   copies: [row('c1', 'First', { relPath: 'Comps/Now 1/04 First.flac' })],
+  versions: [
+    {
+      song: row('v1', 'First (Extended Mix)'),
+      label: 'Extended Mix',
+      album: { title: 'Remixes', albumArtist: 'Alpha' },
+      linked: true,
+    },
+    { song: row('v2', 'First (Live)'), label: 'Live', album: null, linked: false },
+  ],
 }
 
 const OPEN: LibraryStatus = {
@@ -399,6 +408,50 @@ describe('Song page', () => {
     expect(invoke).toHaveBeenCalledWith('recording_undo', { undo })
   })
 
+  it('lists other versions with their labels and Albums, unlinks one, and links one by hand', async () => {
+    const undo = { song: 'a1', other: 'v1', removed: [] }
+    const before = invoke.getMockImplementation()!
+    invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'version_unlink' || cmd === 'version_link') return { ...undo, other: args!.other }
+      if (cmd === 'version_undo') return undefined
+      if (cmd === 'search_library')
+        return {
+          songs: [row('a1', 'First'), row('v1', 'First (Extended Mix)'), row('d1', 'First (Dub)')],
+          moreSongs: false,
+          artists: { items: [], more: false },
+          albums: { items: [], more: false },
+          suggestion: null,
+        }
+      return before(cmd, args)
+    })
+    await openSongPage()
+    const versions = await screen.findByRole('region', { name: 'Other versions' })
+    const items = within(versions).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(within(items[0]).getByRole('link', { name: 'First (Extended Mix)' })).toHaveAttribute('href', '#/song/v1')
+    expect(within(items[0]).getByText('Extended Mix')).toHaveClass('badge')
+    expect(within(items[0]).getByRole('link', { name: 'Remixes' })).toHaveAttribute('href', '#/album/Alpha/Remixes')
+    expect(items[1]).toHaveTextContent('on no Album')
+    // Listed through another version: nothing to unlink here.
+    expect(within(items[1]).queryByRole('button', { name: /Unlink/ })).toBeNull()
+
+    await userEvent.click(within(items[0]).getByRole('button', { name: 'Unlink First (Extended Mix)' }))
+    expect(invoke).toHaveBeenCalledWith('version_unlink', { song: 'a1', other: 'v1' })
+    const toast = await screen.findByText(/Unlinked “First \(Extended Mix\)”/)
+    await userEvent.click(within(toast.parentElement!).getByRole('button', { name: 'Undo' }))
+    expect(invoke).toHaveBeenCalledWith('version_undo', { undo })
+
+    await userEvent.click(within(versions).getByRole('button', { name: 'Link a version…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Link a version of “First”' })
+    expect(within(dialog).getByRole('textbox', { name: 'Search the Library' })).toHaveValue('First')
+    // Neither the Song itself nor a version already listed is offered.
+    const pick = await within(dialog).findByRole('button', { name: /First \(Dub\)/ })
+    expect(within(dialog).getAllByRole('button', { name: /First/ })).toHaveLength(1)
+    await userEvent.click(pick)
+    expect(invoke).toHaveBeenCalledWith('version_link', { song: 'a1', other: 'd1' })
+    expect(await screen.findByText('Linked “First (Dub)” as another version of “First”')).toBeInTheDocument()
+  })
+
   it('offers no Unlink in a read-only Library', async () => {
     const before = invoke.getMockImplementation()!
     invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
@@ -408,5 +461,8 @@ describe('Song page', () => {
     await openSongPage()
     const copies = await screen.findByRole('region', { name: 'Other copies' })
     await waitFor(() => expect(within(copies).getByRole('button', { name: 'Unlink First' })).toBeDisabled())
+    const versions = screen.getByRole('region', { name: 'Other versions' })
+    expect(within(versions).getByRole('button', { name: 'Link a version…' })).toBeDisabled()
+    expect(within(versions).getByRole('button', { name: 'Unlink First (Extended Mix)' })).toBeDisabled()
   })
 })

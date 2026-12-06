@@ -16,7 +16,7 @@ import { editTags } from '../tags/open'
 import { CloudBadge } from '../views/SongTable'
 import * as browse from './api'
 import { useLoad } from './load'
-import { OtherCopies } from './SongRecordings'
+import { OtherCopies, OtherVersions } from './SongRecordings'
 import { Hero, Shelf } from './tiles'
 
 const STATUS: Record<SongRow['status'], string> = {
@@ -55,7 +55,7 @@ export function SongPage({ id }: { id: string }) {
     )
   }
 
-  const { details, appearsOn, copies } = view
+  const { details, appearsOn, copies, versions } = view
   const { song } = details
   const unread = song.tagsState === 'pending'
   const folder = parentFolder(song.relPath)
@@ -149,6 +149,7 @@ export function SongPage({ id }: { id: string }) {
       </section>
 
       <OtherCopies song={id} copies={copies} />
+      <OtherVersions song={song} versions={versions} />
 
       {details.tags.length > 0 && (
         <section className="shelf" aria-label="Tag details">

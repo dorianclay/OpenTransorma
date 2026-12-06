@@ -961,6 +961,67 @@ fn a_suggestion_names_the_albums_both_songs_are_on() {
     assert!([*song, *other].contains(&a) && [*song, *other].contains(&b));
 }
 
+// ---- Version-link suggestions ----------------------------------------------------------
+
+#[test]
+fn a_version_suggestion_is_decided_in_needs_a_decision_and_undone() {
+    let f = fixture();
+    let original = f.add(
+        "Brat/360.mp3",
+        &[
+            ("TITLE", "360"),
+            ("ARTIST", "Charli xcx"),
+            ("ALBUM", "Brat"),
+            ("ALBUMARTIST", "Charli xcx"),
+        ],
+    );
+    let remix = f.add(
+        "Remixes/360.mp3",
+        &[
+            ("TITLE", "360 (A. G. Cook Remix)"),
+            ("ARTIST", "Charli xcx"),
+        ],
+    );
+    assert_eq!(
+        ItemKind::VersionSuggestion.section(),
+        Section::NeedsDecision
+    );
+    let items = f.items(ItemKind::VersionSuggestion);
+    assert_eq!(items.len(), 1);
+    let Detail::VersionSuggestion {
+        version,
+        original: from,
+        label,
+        version_album,
+        original_album,
+    } = &items[0].detail
+    else {
+        panic!("not a version suggestion: {:?}", items[0].detail);
+    };
+    assert_eq!((*version, *from), (remix, original));
+    assert_eq!(label, "A. G. Cook Remix");
+    assert_eq!(version_album, &None);
+    assert_eq!(original_album.as_ref().unwrap().title, "Brat");
+    assert!(f.items(ItemKind::RecordingSuggestion).is_empty());
+    let badge = overview(&f.library).unwrap().badge;
+
+    // Dismissing hides it until either Song's Tags change.
+    dismiss(&f.library, ItemKind::VersionSuggestion, &items[0].subject).unwrap();
+    assert!(f.items(ItemKind::VersionSuggestion).is_empty());
+    assert_eq!(overview(&f.library).unwrap().badge, badge - 1);
+    undismiss(&f.library, ItemKind::VersionSuggestion, &items[0].subject).unwrap();
+
+    let accepted = accept_version(&f.library, remix, original).unwrap();
+    assert!(f.items(ItemKind::VersionSuggestion).is_empty());
+    undo_version(&f.library, &accepted).unwrap();
+    assert_eq!(f.items(ItemKind::VersionSuggestion).len(), 1);
+
+    let rejected = reject_version(&f.library, remix, original).unwrap();
+    assert!(f.items(ItemKind::VersionSuggestion).is_empty());
+    undo_version(&f.library, &rejected).unwrap();
+    assert_eq!(f.items(ItemKind::VersionSuggestion).len(), 1);
+}
+
 // ---- Imported playlist files -----------------------------------------------------------
 
 #[test]
@@ -1253,6 +1314,14 @@ fn a_read_only_library_shows_the_crate_but_refuses_every_change() {
         removed: Vec::new(),
     };
     refused(undo_link(&ro, &undo));
+    refused(accept_version(&ro, a, a).map(drop));
+    refused(reject_version(&ro, a, a).map(drop));
+    let undo = crate::versions::VersionUndo {
+        song: a,
+        other: a,
+        removed: Vec::new(),
+    };
+    refused(undo_version(&ro, &undo));
     refused(reimport_playlist(&ro, "Mix.m3u8").map(drop));
     refused(keep_my_playlist(&ro, "Mix.m3u8"));
     refused(find_unmatched_entry(&ro, "0:Mix.m3u8", a).map(drop));

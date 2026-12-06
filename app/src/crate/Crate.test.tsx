@@ -11,7 +11,7 @@ import type { Item, ItemKind, Overview, Show } from './api'
 import { CratePage } from './CratePage'
 import type { DownloadProgress } from './download'
 import { guessQuery } from './kinds'
-import { LINK_EXPLAINED, LINK_INTRO } from './linking'
+import { LINK_EXPLAINED, LINK_INTRO, VERSION_EXPLAINED, VERSION_INTRO } from './linking'
 
 const { invoke, open, listeners } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -87,7 +87,10 @@ const OPEN: LibraryStatus = {
 
 const SECTIONS: [Overview['sections'][number]['section'], ItemKind[]][] = [
   ['problems', ['write_failure', 'unimportable']],
-  ['needs_decision', ['missing', 'unresolved_match', 'recording_suggestion', 'playlist_changed', 'unmatched_entry', 'by_hand']],
+  [
+    'needs_decision',
+    ['missing', 'unresolved_match', 'recording_suggestion', 'version_suggestion', 'playlist_changed', 'unmatched_entry', 'by_hand'],
+  ],
   ['new', ['new']],
   ['tag_gaps', ['tag_gap', 'loose_track', 'spelling_variant', 'suspicious_separator']],
   ['not_read_yet', ['not_read_yet']],
@@ -179,7 +182,7 @@ beforeEach(() => {
         const ids = new Set(
           items.flatMap((i) => {
             const d = i.detail as Record<string, unknown>
-            return [d.song, d.other, ...((d.copies as string[]) ?? []), ...((d.candidates as string[]) ?? [])].filter(
+            return [d.song, d.other, d.version, d.original, ...((d.copies as string[]) ?? []), ...((d.candidates as string[]) ?? [])].filter(
               (x): x is string => typeof x === 'string',
             )
           }),
@@ -215,6 +218,8 @@ beforeEach(() => {
         return new Promise((resolve) => (finishDownload = resolve))
       case 'crate_accept_link':
       case 'crate_reject_link':
+      case 'version_link':
+      case 'version_unlink':
         return { song: args!.song, other: args!.other, removed: [] }
       case 'crate_add_by_hand':
         if (status.state === 'open' && status.readOnly) throw 'the Library is open read-only'
@@ -496,6 +501,45 @@ describe('Housekeeping Crate', () => {
     const rejected = await screen.findByText('Marked “360” and “360” as different Recordings')
     await userEvent.click(within(rejected.parentElement!).getByRole('button', { name: 'Undo' }))
     expect(called('recording_undo')).toHaveLength(2)
+  })
+
+  it('shows a version suggestion with its label, explains version links, and undoes a decision', async () => {
+    active = {
+      version_suggestion: [
+        item('version_suggestion', 'r1+r2', {
+          type: 'versionSuggestion',
+          version: 'r2',
+          original: 'r1',
+          label: 'A. G. Cook Remix',
+          versionAlbum: null,
+          originalAlbum: { title: 'Brat', albumArtist: 'Charli xcx' },
+        }),
+      ],
+    }
+    renderCrate()
+    const kind = await screen.findByRole('region', { name: /Version links/ })
+    expect(within(section('Needs a decision')).getByRole('region', { name: /Version links/ })).toBe(kind)
+    expect(within(kind).getByText(VERSION_INTRO)).toBeInTheDocument()
+    const [version, original] = await within(kind).findAllByRole('group', { name: '360' })
+    expect(within(version).getByText('Version: A. G. Cook Remix')).toBeInTheDocument()
+    expect(within(original).getByText('Original')).toBeInTheDocument()
+    expect(within(original).getByRole('link', { name: 'Brat' })).toBeInTheDocument()
+
+    await userEvent.click(within(kind).getByText('What does a version link do?'))
+    for (const line of VERSION_EXPLAINED) expect(within(kind).getByText(line)).toBeVisible()
+    expect(within(kind).getByText(/Plays, Swap in and Recording grouping are unaffected/)).toBeInTheDocument()
+    expect(within(kind).getByText(/“Other versions”/)).toBeInTheDocument()
+
+    await userEvent.click(within(kind).getByRole('button', { name: 'Accept link' }))
+    expect(called('version_link')).toEqual([{ song: 'r2', other: 'r1' }])
+    const toast = await screen.findByText('Linked “360” as a version of “360”')
+    await userEvent.click(within(toast.parentElement!).getByRole('button', { name: 'Undo' }))
+    expect(called('version_undo')).toEqual([{ undo: { song: 'r2', other: 'r1', removed: [] } }])
+
+    emit('crate-changed')
+    await userEvent.click(await within(kind).findByRole('button', { name: 'Reject link' }))
+    expect(called('version_unlink')).toEqual([{ song: 'r2', other: 'r1' }])
+    expect(await screen.findByText('Marked “360” as not a version of “360”')).toBeInTheDocument()
   })
 
   it('shows no file names when the Titles differ', async () => {

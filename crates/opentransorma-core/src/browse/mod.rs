@@ -151,6 +151,21 @@ pub struct SongView {
     pub appears_on: Vec<Tile>,
     /// The other Songs of its Recording.
     pub copies: Vec<SongRow>,
+    /// Other versions of it (#129): Songs of the Recordings version-linked to its own.
+    pub versions: Vec<VersionRow>,
+}
+
+/// Another version of a Song, as its page lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionRow {
+    pub song: SongRow,
+    /// Its version label ("Extended Mix"), or `None`.
+    pub label: Option<String>,
+    /// The Album it is on (to jump to), or `None`.
+    pub album: Option<crate::now_playing::AlbumRef>,
+    /// Linked to this Song's Recording directly, so the page can unlink it.
+    pub linked: bool,
 }
 
 // ---------------------------------------------------------------------------------------
@@ -646,10 +661,33 @@ pub fn song(library: &Library, id: SongId) -> Result<Option<SongView>, LibraryEr
             .map(|s| s.0.as_bytes().to_vec())
             .collect::<Vec<_>>(),
     )?;
+    let versions = crate::versions::other_versions(library, id)?;
+    let mut rows: HashMap<SongId, SongRow> = rows_by_id(
+        conn,
+        &versions
+            .iter()
+            .map(|v| v.song.0.as_bytes().to_vec())
+            .collect::<Vec<_>>(),
+    )?
+    .into_iter()
+    .map(|r| (r.id, r))
+    .collect();
+    let versions = versions
+        .into_iter()
+        .filter_map(|v| {
+            Some(VersionRow {
+                song: rows.remove(&v.song)?,
+                label: v.label,
+                album: v.album,
+                linked: v.linked,
+            })
+        })
+        .collect();
     Ok(Some(SongView {
         details,
         appears_on: album_tiles(conn, &keys)?,
         copies,
+        versions,
     }))
 }
 

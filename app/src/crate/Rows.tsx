@@ -20,9 +20,10 @@ import type { Item } from './api'
 import { ask } from './ask'
 import { FindDialog, NoteDialog } from './Dialogs'
 import { VARIANT_FIELD, fieldName, plural } from './kinds'
-import { decideLink } from './decide'
+import { decideLink, decideVersion } from './decide'
 import { RecordingSuggestion } from './RecordingLinks'
 import { UnimportableReason } from './UnimportableReason'
+import { VersionSuggestion } from './VersionLinks'
 
 export type Fix = {
   /**
@@ -215,6 +216,18 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
             Accept link
           </FixButton>
           <FixButton fix={fix} onClick={() => void decideLink(fix, d, songs, 'reject')}>
+            Reject link
+          </FixButton>
+        </>
+      )
+      break
+    case 'versionSuggestion':
+      actions = (
+        <>
+          <FixButton fix={fix} primary onClick={() => void decideVersion(fix, d, songs, 'accept')}>
+            Accept link
+          </FixButton>
+          <FixButton fix={fix} onClick={() => void decideVersion(fix, d, songs, 'reject')}>
             Reject link
           </FixButton>
         </>
@@ -414,6 +427,8 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
       )
     case 'recordingSuggestion':
       return <RecordingSuggestion d={d} songs={songs} />
+    case 'versionSuggestion':
+      return <VersionSuggestion d={d} songs={songs} />
     case 'playlistChanged':
       return (
         <>

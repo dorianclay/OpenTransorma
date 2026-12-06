@@ -37,14 +37,16 @@ use crate::queue::SongId;
 use crate::recordings::RecordingError;
 use crate::scan::ScanError;
 use crate::tags::UnimportableCause;
+use crate::versions::VersionError;
 use items::{Found, collect};
 
 pub use actions::{
-    PlaylistReimport, SplitScope, accept_link, add_by_hand, clear_write_failures, dismiss,
-    done_by_hand, find_unmatched_entry, gap_checklist, keep_my_playlist, mark_all_reviewed,
-    mark_reviewed, never_split, pick_match, record_write_failure, reimport_playlist, reject_link,
-    relink, remove_missing, remove_unmatched_entry, set_gap_checklist, set_note, split_on, swap_in,
-    undismiss, undo_link, variant_songs,
+    PlaylistReimport, SplitScope, accept_link, accept_version, add_by_hand, clear_write_failures,
+    dismiss, done_by_hand, find_unmatched_entry, gap_checklist, keep_my_playlist,
+    mark_all_reviewed, mark_reviewed, never_split, pick_match, record_write_failure,
+    reimport_playlist, reject_link, reject_version, relink, remove_missing, remove_unmatched_entry,
+    set_gap_checklist, set_note, split_on, swap_in, undismiss, undo_link, undo_version,
+    variant_songs,
 };
 pub(crate) use items::{parse_variant_subject, title_is_only_the_file_name, variant_key};
 
@@ -94,6 +96,8 @@ pub enum CrateError {
     #[error(transparent)]
     Recording(#[from] RecordingError),
     #[error(transparent)]
+    Version(#[from] VersionError),
+    #[error(transparent)]
     Scan(#[from] ScanError),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
@@ -139,6 +143,8 @@ pub enum ItemKind {
     UnresolvedMatch,
     /// Two Songs that look like the same Recording.
     RecordingSuggestion,
+    /// A Song that looks like a version (remix, edit, live…) of another Recording.
+    VersionSuggestion,
     /// An imported playlist file that changed on disk.
     PlaylistChanged,
     /// An entry of an imported playlist file that matched no Song
@@ -162,12 +168,13 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
-    pub const ALL: [ItemKind; 14] = [
+    pub const ALL: [ItemKind; 15] = [
         ItemKind::WriteFailure,
         ItemKind::Unimportable,
         ItemKind::Missing,
         ItemKind::UnresolvedMatch,
         ItemKind::RecordingSuggestion,
+        ItemKind::VersionSuggestion,
         ItemKind::PlaylistChanged,
         ItemKind::UnmatchedEntry,
         ItemKind::ByHand,
@@ -187,6 +194,7 @@ impl ItemKind {
             ItemKind::Missing => "missing",
             ItemKind::UnresolvedMatch => "unresolved_match",
             ItemKind::RecordingSuggestion => "recording_suggestion",
+            ItemKind::VersionSuggestion => "version_suggestion",
             ItemKind::PlaylistChanged => "playlist_changed",
             ItemKind::UnmatchedEntry => "unmatched_entry",
             ItemKind::ByHand => "by_hand",
@@ -205,6 +213,7 @@ impl ItemKind {
             ItemKind::Missing
             | ItemKind::UnresolvedMatch
             | ItemKind::RecordingSuggestion
+            | ItemKind::VersionSuggestion
             | ItemKind::PlaylistChanged
             | ItemKind::UnmatchedEntry
             | ItemKind::ByHand => Section::NeedsDecision,
@@ -310,6 +319,16 @@ pub enum Detail {
         song_album: Option<AlbumRef>,
         other_album: Option<AlbumRef>,
     },
+    VersionSuggestion {
+        /// The Song whose Title has a version label.
+        version: SongId,
+        /// The Song whose Title is that Title without it.
+        original: SongId,
+        /// The version's label, as its Title spells it ("Extended Mix").
+        label: String,
+        version_album: Option<AlbumRef>,
+        original_album: Option<AlbumRef>,
+    },
     PlaylistChanged {
         /// The playlist file, root-relative.
         rel_path: String,
@@ -369,6 +388,9 @@ impl Detail {
                 .collect(),
             Detail::UnresolvedMatch { candidates, .. } => candidates.clone(),
             Detail::RecordingSuggestion { song, other, .. } => vec![*song, *other],
+            Detail::VersionSuggestion {
+                version, original, ..
+            } => vec![*version, *original],
             Detail::PlaylistChanged { .. }
             | Detail::UnmatchedEntry { .. }
             | Detail::SpellingVariant { .. } => Vec::new(),

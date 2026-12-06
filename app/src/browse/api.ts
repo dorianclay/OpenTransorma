@@ -41,7 +41,17 @@ export type AlbumView = {
 
 export type TaggedView = { name: string; key: string; songs: number; artists: Tile[] }
 
-export type SongView = { details: SongDetails; appearsOn: Tile[]; copies: SongRow[] }
+/** Another version of a Song (#129): a Song of a Recording version-linked to its own. */
+export type VersionRow = {
+  song: SongRow
+  /** Its version label ("Extended Mix"), or null. */
+  label: string | null
+  album: { title: string; albumArtist: string } | null
+  /** Linked to this Song's Recording directly, so it can be unlinked here. */
+  linked: boolean
+}
+
+export type SongView = { details: SongDetails; appearsOn: Tile[]; copies: SongRow[]; versions: VersionRow[] }
 
 /** What a page plays: the Queue is started from it. */
 export type PlaySource =
