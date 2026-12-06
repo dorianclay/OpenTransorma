@@ -267,18 +267,24 @@ describe('Housekeeping Crate', () => {
     renderCrate()
     await screen.findByRole('region', { name: 'Problems' })
     // Suggested tags (online lookup) follows Tag gaps, with its own count.
-    await waitFor(() =>
-      expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toContain('▸Suggested tags0'),
-    )
-    const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(titles).toEqual([
-      '▾Problems1',
-      '▾Needs a decision3',
-      '▸New3',
-      '▸Tag gaps0',
-      '▸Suggested tags0',
-      '▸Not read yet0',
+    // Each heading's button: its title and count, and whether it is open.
+    const heads = () =>
+      screen.getAllByRole('heading', { level: 2 }).map((h) => {
+        const open = h.querySelector('button')!.getAttribute('aria-expanded') === 'true'
+        return `${open ? 'open' : 'closed'} ${h.textContent}`
+      })
+    await waitFor(() => expect(heads()).toContain('closed Suggested tags0'))
+    expect(heads()).toEqual([
+      'open Problems1',
+      'open Needs a decision3',
+      'closed New3',
+      'closed Tag gaps0',
+      'closed Suggested tags0',
+      'closed Not read yet0',
     ])
+    // The chevron says the same: down when open, right when closed.
+    const chevrons = screen.getAllByRole('heading', { level: 2 }).map((h) => h.querySelector('svg')!.dataset.icon)
+    expect(chevrons).toEqual(['collapse', 'collapse', 'expand', 'expand', 'expand', 'expand'])
     expect(await within(section('Problems')).findByText(/Couldn't write Genre: the file is locked/)).toBeInTheDocument()
     expect(within(section('New')).queryByRole('list')).not.toBeInTheDocument()
   })
