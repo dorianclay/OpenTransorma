@@ -248,14 +248,20 @@ describe('after a save, at once', () => {
       // As the app does.
       useCoverChanges()
       const player = usePlayer()
-      return <NowPlayingSidebar player={player} open />
+      // One showing Details, one the Queue, to watch both at once.
+      return (
+        <>
+          <NowPlayingSidebar player={player} open tab="details" onTab={() => {}} />
+          <NowPlayingSidebar player={player} open tab="queue" onTab={() => {}} />
+        </>
+      )
     }
     render(
       <RouterProvider>
         <Sidebar />
       </RouterProvider>,
     )
-    const panel = await screen.findByRole('region', { name: 'Now playing' })
+    const panel = await screen.findByRole('tabpanel', { name: 'Details' })
     expect(await within(panel).findByRole('link', { name: 'Von dutch' })).toBeInTheDocument()
     const art = await within(panel).findByRole('img', { name: 'Artwork of Von dutch' })
     const before = art.getAttribute('src')

@@ -18,6 +18,7 @@ import { LibraryNotice, LibraryPrompt } from './shell/LibraryStatus'
 import { NowPlayingSidebar } from './shell/NowPlaying'
 import { PlayerNoticeToast } from './shell/PlayerNoticeToast'
 import { QueueToast } from './shell/QueueToast'
+import { isRightTab } from './shell/rightSidebar'
 import { PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
 import { useApplyTheme } from './theme'
 import { UpdatePrompt } from './updates/UpdatePrompt'
@@ -43,6 +44,14 @@ function Shell() {
   const [coreVersion, setCoreVersion] = useState<string | null>(null)
   const [leftOpen, setLeftOpen] = usePersistentState('opentransorma.sidebar.left', true, isBoolean)
   const [rightOpen, setRightOpen] = usePersistentState('opentransorma.sidebar.right', true, isBoolean)
+  const [rightTab, setRightTab] = usePersistentState('opentransorma.sidebar.right.tab', 'details', isRightTab)
+  const queueShown = rightOpen && rightTab === 'queue'
+  // The player bar's Queue button: show the Queue, or close the sidebar if it already does.
+  const toggleQueue = () => {
+    if (queueShown) return setRightOpen(false)
+    setRightTab('queue')
+    setRightOpen(true)
+  }
 
   useEffect(() => {
     api.coreVersion().then(setCoreVersion, () => setCoreVersion(null))
@@ -50,7 +59,10 @@ function Shell() {
 
   return (
     <div className="shell">
-      <TopBar left={{ open: leftOpen, toggle: () => setLeftOpen((o) => !o) }} />
+      <TopBar
+        left={{ open: leftOpen, toggle: () => setLeftOpen((o) => !o) }}
+        right={{ open: rightOpen, toggle: () => setRightOpen((o) => !o) }}
+      />
       <div className="middle">
         <PlaylistsSidebar open={leftOpen} />
         <main className="main">
@@ -61,9 +73,9 @@ function Shell() {
             <View route={route} player={player} library={library} coreVersion={coreVersion} />
           </div>
         </main>
-        <NowPlayingSidebar player={player} open={rightOpen} />
+        <NowPlayingSidebar player={player} open={rightOpen} tab={rightTab} onTab={setRightTab} />
       </div>
-      <PlayerBar player={player} right={{ open: rightOpen, toggle: () => setRightOpen((o) => !o) }} />
+      <PlayerBar player={player} queueShown={queueShown} toggleQueue={toggleQueue} />
       <div className="toasts">
         <PlayerNoticeToast player={player} />
         <QueueToast player={player} />
