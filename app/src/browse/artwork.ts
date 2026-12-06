@@ -76,6 +76,14 @@ function artwork(id: string): Promise<string | null> {
 
 /** The artwork of a cover Song as an image URL, or null (none, or still loading). */
 export function useArtwork(cover: string | null): string | null {
+  return useArtworkRead(cover) ?? null
+}
+
+/**
+ * The artwork of a cover Song as an image URL, null when it has none, or undefined
+ * while it is read (no cover counts as none).
+ */
+export function useArtworkRead(cover: string | null): string | null | undefined {
   const version = useArtworkVersion(cover)
   const [loaded, setLoaded] = useState<{ id: string; version: number; url: string | null } | null>(null)
   useEffect(() => {
@@ -89,7 +97,7 @@ export function useArtwork(cover: string | null): string | null {
   if (!cover) return null
   if (cache.has(cover)) return cache.get(cover) ?? null
   // While a changed cover is read again, the old one stays.
-  return loaded?.id === cover ? loaded.url : null
+  return loaded?.id === cover ? loaded.url : undefined
 }
 
 /** Up to two initials, for a tile with no artwork. */
