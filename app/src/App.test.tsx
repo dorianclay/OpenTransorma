@@ -389,11 +389,11 @@ describe('Files', () => {
     expect(invoke).toHaveBeenCalledWith('open_library_folder', { path: '/new/music' })
   })
 
-  it('plays a clicked Song through the Queue, replacing it with the Songs of its folder', async () => {
+  it('plays a double-clicked Song through the Queue, replacing it with the Songs of its folder', async () => {
     localStorage.setItem('files.expanded', JSON.stringify({ 'lib-1': [''] }))
     await openFiles()
 
-    await userEvent.click(await screen.findByRole('gridcell', { name: 'Alpha' }))
+    await userEvent.dblClick(await screen.findByRole('gridcell', { name: 'Alpha' }))
 
     expect(invoke).toHaveBeenCalledWith('queue_play_folder', { folder: '', index: 0 })
     expect(await within(playerBar()).findByText('Alpha')).toBeInTheDocument()

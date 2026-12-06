@@ -20,6 +20,8 @@ Ready to be broken into build issues. Vocabulary is in [`GLOSSARY.md`](../../GLO
 
 The top bar holds only the Playlists toggle, Back and Forward on the left, Settings and the right sidebar's toggle on the right, and the search box filling all the width between them; no app name (the window title has it). Light or dark is chosen in Settings → **Appearance**: System (the default, following the OS as it changes), Light or Dark, kept per device. Notices (a Song the player skipped, an action that failed) appear as toasts over the page above the player bar, never as a bar that moves the page: in plain words naming the Song, with a link to where it can be looked into (its Song page, or the Housekeeping Crate for Unimportable and Missing Songs), the raw error only under **Details**, a dismiss button, and they go away by themselves.
 
+**Song rows** follow one rule in every Song table (Files, the Album, Artist, Genre and Style pages, search results, Playlists; #136, `app/src/views/SongTable.tsx` and `FileTree.tsx`): a click selects the row (Cmd/Ctrl-click adds or removes one, Shift-click selects a range), and a **double-click or Enter plays** from that Song with the page's Queue source. Space on a focused row selects it. The pages' Play and Shuffle play buttons stay.
+
 ## Rules that apply everywhere
 
 1. **Tags are the ground truth.** The Library Database caches them and owns only what files can't hold.

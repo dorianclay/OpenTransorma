@@ -242,7 +242,7 @@ describe('Artist page', () => {
     expect(within(screen.getByRole('region', { name: 'Albums' })).getByRole('link', { name: /Ace/ })).toBeInTheDocument()
 
     // The loose tracks come last in the Artist's play order.
-    await userEvent.click(screen.getByRole('cell', { name: 'Loose Two' }))
+    await userEvent.dblClick(screen.getByRole('cell', { name: 'Loose Two' }))
     expect(playCalls()).toEqual([{ source: { kind: 'artist', key: 'alpha' }, start: 4, shuffle: false }])
 
     await userEvent.click(screen.getByRole('button', { name: 'Shuffle play' }))
@@ -264,7 +264,7 @@ describe('Artist page', () => {
 })
 
 describe('Album page', () => {
-  it('lists its Songs and plays them as an Album, from the one clicked', async () => {
+  it('lists its Songs and plays them as an Album, from the one double-clicked', async () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: /Ace/ }))
 
@@ -274,7 +274,7 @@ describe('Album page', () => {
     expect(within(hero).getByRole('link', { name: 'Alpha' })).toBeInTheDocument()
 
     await userEvent.click(within(hero).getByRole('button', { name: 'Play' }))
-    await userEvent.click(screen.getByRole('cell', { name: 'Second' }))
+    await userEvent.dblClick(screen.getByRole('cell', { name: 'Second' }))
     expect(playCalls()).toEqual([
       { source: { kind: 'album', key: 'alpha\u001face' }, start: 0, shuffle: false },
       { source: { kind: 'album', key: 'alpha\u001face' }, start: 1, shuffle: false },
@@ -388,7 +388,7 @@ describe('Genre page', () => {
     expect(await screen.findByRole('cell', { name: 'Deepest' })).toBeInTheDocument()
     expect(invoke).toHaveBeenCalledWith('tagged_songs', { kind: 'genre', key: 'house', offset: 0, limit: 200 })
 
-    await userEvent.click(screen.getByRole('cell', { name: 'Deeper' }))
+    await userEvent.dblClick(screen.getByRole('cell', { name: 'Deeper' }))
     expect(playCalls()).toEqual([{ source: { kind: 'genre', key: 'house' }, start: 1, shuffle: false }])
 
     await userEvent.click(screen.getByRole('button', { name: 'Add to Queue' }))

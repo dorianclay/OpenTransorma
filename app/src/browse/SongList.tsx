@@ -1,5 +1,5 @@
-// A Song table on a Browse page: click plays from that Song through the page's
-// source. The row menu (shared with Files and Search) queues Songs, opens a Song's
+// A Song table on a Browse page: a click selects, a double-click or Enter plays from
+// that Song through the page's source. The row menu (shared with Files and Search) queues Songs, opens a Song's
 // page, adds Songs to a Playlist or edits their Tags.
 import { useState } from 'react'
 import type { SongRow } from '../api'
