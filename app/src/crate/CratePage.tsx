@@ -20,6 +20,7 @@ import { KindGroup } from './KindGroup'
 import { OPEN_AT_FIRST, SECTION_TITLE, plural, readOnlyReason } from './kinds'
 import { useCrate } from './store'
 import './crate.css'
+import { Icon } from '../shell/Icon'
 
 const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
 
@@ -130,7 +131,7 @@ function Collapsible({
         <h2>
           <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
             <span className="crate-chevron" aria-hidden="true">
-              {open ? '▾' : '▸'}
+              <Icon name={open ? 'collapse' : 'expand'} size={12} />
             </span>
             {title}
             {count !== null && <span className="crate-count">{count.toLocaleString()}</span>}

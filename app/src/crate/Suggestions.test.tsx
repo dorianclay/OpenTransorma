@@ -180,9 +180,9 @@ describe('Suggested tags in the Housekeeping Crate', () => {
     )
     await waitFor(() =>
       expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-        '▸Tag gaps2',
-        '▸Suggested tags6',
-        '▸Not read yet0',
+        'Tag gaps2',
+        'Suggested tags6',
+        'Not read yet0',
       ]),
     )
     // Not in the badge's count.

@@ -168,7 +168,7 @@ export function PlaylistTree() {
             onClick={() => toggle(node.id)}
           >
             <span className="pl-caret" aria-hidden="true">
-              {open ? '▾' : '▸'}
+              <Icon name={open ? 'collapse' : 'expand'} size={10} />
             </span>
             <Icon name="folder" size={15} />
             <span className="ell">{node.name}</span>

@@ -18,6 +18,7 @@ import type { CoverInput, EditorField, EditorView, SaveSummary, SongReport } fro
 import { ALBUM_FIELDS, LABELS, NO_EDITS, changesFor, fieldName, shownValues, withValue, withoutValue } from './edits'
 import type { Edits, FieldEdit } from './edits'
 import './tags.css'
+import { Icon } from '../shell/Icon'
 
 const IMAGES = [{ name: 'Images', extensions: COVER_EXTENSIONS }]
 
@@ -430,7 +431,7 @@ function ChipsField({
             aria-label={mixed ? `Remove ${v} from all` : `Remove ${v}`}
             onClick={() => remove(v)}
           >
-            ×
+            <Icon name="close" size={12} />
           </button>
         </span>
       ))}

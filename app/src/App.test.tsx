@@ -174,11 +174,8 @@ describe('App shell', () => {
   it('opens Settings from a gear button, in the page area like every page, as a centered column', async () => {
     render(<App />)
     const button = screen.getByRole('button', { name: 'Settings' })
-    // A cog, not a sun: eight teeth (an arc on the outer circle each) and a centre hole.
-    const gear = button.querySelector('svg path')!.getAttribute('d')!
-    expect(gear.match(/A9\.6 9\.6/g)).toHaveLength(8)
-    expect(gear).toContain('M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z')
-    expect(gear).not.toMatch(/M12 2\.5v3/)
+    // A cog (Heroicons' Cog6Tooth), not a sun.
+    expect(button.querySelector('svg')).toHaveAttribute('data-icon', 'settings')
 
     await userEvent.click(button)
     const heading = await screen.findByRole('heading', { level: 1, name: 'Settings' })

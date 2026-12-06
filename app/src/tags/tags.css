@@ -75,12 +75,12 @@
 }
 
 .te-chip-x {
+  display: inline-flex;
+  padding: 0 2px;
   border: 0;
   background: none;
   color: var(--muted);
   cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
 }
 
 .te-chip-x:hover {
