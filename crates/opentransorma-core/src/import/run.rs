@@ -149,12 +149,22 @@ fn check_visible(rel_path: &str) -> Result<(), ImportError> {
     Ok(())
 }
 
-fn join(folder: &str, name: &str) -> String {
+pub(super) fn join(folder: &str, name: &str) -> String {
     if folder.is_empty() {
         name.to_owned()
     } else {
         format!("{folder}/{name}")
     }
+}
+
+/// Every Song's path, lower-cased: a name a Song (even a Missing one) has isn't used.
+pub(super) fn taken_paths(library: &Library) -> Result<HashSet<String>, ImportError> {
+    Ok(library
+        .conn()
+        .prepare_cached("SELECT rel_path FROM song")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .map(|p| p.map(|p| p.to_lowercase()))
+        .collect::<Result<_, _>>()?)
 }
 
 /// Plans importing every staged file into `folder` (an absolute path inside the Root
@@ -174,13 +184,30 @@ pub fn plan_import(
             .ok_or_else(|| ImportError::NotInRootFolder(path.display().to_string()))?,
     };
     check_visible(&folder)?;
-    let taken: HashSet<String> = library
-        .conn()
-        .prepare("SELECT rel_path FROM song")?
-        .query_map([], |r| r.get::<_, String>(0))?
-        .map(|p| p.map(|p| p.to_lowercase()))
-        .collect::<Result<_, _>>()?;
-    let taken = Arc::new(taken);
+    plan_with(library, staging, |file| join(&folder, &file.name))
+}
+
+/// Plans importing every staged file where the Library's pattern puts it (see
+/// [`super::organize`]), or into its own `destination`; otherwise as [`plan_import`].
+pub fn plan_organized_import(
+    library: &Library,
+    staging: &Staging,
+) -> Result<ImportPlan, ImportError> {
+    library.require_read_write()?;
+    let organizer = staging.organizer(library)?;
+    plan_with(library, staging, |file| {
+        organizer.destination(&super::facts_of(file))
+    })
+}
+
+/// Plans the Import, each file going to its own `destination`, else to `place(file)`.
+fn plan_with(
+    library: &Library,
+    staging: &Staging,
+    place: impl Fn(&super::StagedFile) -> String,
+) -> Result<ImportPlan, ImportError> {
+    let root = library.root_folder().to_owned();
+    let taken = Arc::new(taken_paths(library)?);
     let mut plan = ImportPlan {
         jobs: Vec::new(),
         skipped: Vec::new(),
@@ -221,7 +248,7 @@ pub fn plan_import(
         }
         let rel_path = match &file.destination {
             Some(destination) => destination.trim_matches('/').to_owned(),
-            None => join(&folder, &file.name),
+            None => place(file),
         };
         check_visible(&rel_path)?;
         plan.jobs.push(ImportJob {
@@ -240,7 +267,7 @@ pub fn plan_import(
 }
 
 /// `Name.mp3`, then `Name (2).mp3`, `Name (3).mp3`…
-fn numbered(name: &str, n: usize) -> String {
+pub(super) fn numbered(name: &str, n: usize) -> String {
     if n <= 1 {
         return name.to_owned();
     }

@@ -8,7 +8,7 @@ import { closeDialog } from '../playlists/store'
 import { RouterProvider } from '../router'
 import { useRouter } from '../routes'
 import type { EditorView } from '../tags/api'
-import type { ImportReport, ImportView, StagedFile } from './api'
+import type { ImportReport, ImportView, PatternView, StagedFile } from './api'
 import { DropArea } from './ImportControls'
 import { ImportPage } from './ImportPage'
 import { editStaged } from './open'
@@ -50,10 +50,23 @@ function staged(id: string, over: Partial<StagedFile> = {}): StagedFile {
     duplicates: [],
     duplicate: 'skip',
     destination: null,
+    planned: `Band/Record/${id}.mp3`,
+    renamed: false,
     convertTo: null,
     suggestions: [],
     ...over,
   }
+}
+
+const PATTERN: PatternView = {
+  template: '{album artist}/{album}/[{track:2} ]{title}',
+  compilations: 'Compilations',
+  words: 'Folders: album artist › album. File names: track number and title.',
+  source: 'learned',
+  checked: 200,
+  explained: 190,
+  confidence: 0.95,
+  learnedTemplate: '{album artist}/{album}/[{track:2} ]{title}',
 }
 
 const REPORT: ImportReport = {
@@ -87,6 +100,7 @@ beforeEach(() => {
     ],
     readOnly: false,
     rootFolder: '/Music',
+    pattern: PATTERN,
   }
   invoke.mockImplementation(async (cmd: string) => {
     switch (cmd) {
@@ -168,7 +182,7 @@ describe('the Import page', () => {
   it('imports, reports, and offers to move the originals to the Trash', async () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Import 1 file' }))
-    expect(calls('import_run')).toEqual([{ folder: null }])
+    expect(calls('import_run')).toEqual([{ folder: null, organize: true }])
     const done = await screen.findByRole('region', { name: 'Import finished' })
     expect(within(done).getByText('1 imported · 1 skipped')).toBeInTheDocument()
     await userEvent.click(within(done).getByRole('button', { name: 'Move the originals to the Trash' }))
@@ -176,16 +190,89 @@ describe('the Import page', () => {
     expect(await within(done).findByText('1 original moved to the Trash')).toBeInTheDocument()
   })
 
+  it('shows where each file goes, and the pattern learned from the library in words', async () => {
+    view = {
+      ...view,
+      files: [staged('a'), staged('b', { planned: 'Band/Record/b (2).mp3', renamed: true })],
+    }
+    renderPage()
+    const where = await screen.findByRole('region', { name: 'Where files go' })
+    expect(within(where).getByText(/Folders: album artist › album\. File names: track number and title\./)).toBeInTheDocument()
+    expect(within(where).getByText(/fits 190 of the 200 songs checked \(95%\)/)).toBeInTheDocument()
+    expect(within(where).getByRole('radio', { name: 'Into folders, the way your library is organized' })).toBeChecked()
+    const a = screen.getByRole('listitem', { name: 'Title a' })
+    expect(within(a).getByText('Band/Record/a.mp3')).toBeInTheDocument()
+    const b = screen.getByRole('listitem', { name: 'Title b' })
+    expect(within(b).getByText('Band/Record/b (2).mp3')).toBeInTheDocument()
+    expect(within(b).getByText(/a number was added: that name is taken/)).toBeInTheDocument()
+  })
+
+  it('says when the library has no clear pattern', async () => {
+    view = { ...view, pattern: { ...PATTERN, source: 'fallback', confidence: 0.3 } }
+    renderPage()
+    expect(await screen.findByText(/no clear pattern \(the closest fits 30%/)).toBeInTheDocument()
+  })
+
+  it('edits the pattern, and goes back to the learned one', async () => {
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit pattern…' }))
+    fireEvent.change(screen.getByLabelText('Pattern'), { target: { value: '{artist}/{title}' } })
+    fireEvent.change(screen.getByLabelText('Compilations folder'), { target: { value: 'Mixes' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save pattern' }))
+    expect(calls('import_set_pattern')).toEqual([{ template: '{artist}/{title}', compilations: 'Mixes' }])
+    await waitFor(() => expect(screen.queryByLabelText('Pattern')).not.toBeInTheDocument())
+  })
+
+  it('shows why a pattern is refused', async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'import_set_pattern') throw 'There is no {name} field: use album artist, artist, album, title, year, track, disc or genre.'
+      return cmd === 'import_view' ? view : null
+    })
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit pattern…' }))
+    fireEvent.change(screen.getByLabelText('Pattern'), { target: { value: '{name}' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save pattern' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('There is no {name} field')
+    expect(screen.getByLabelText('Pattern')).toBeInTheDocument()
+  })
+
+  it('goes back to the learned pattern from the user\'s own', async () => {
+    view = { ...view, pattern: { ...PATTERN, source: 'custom' } }
+    renderPage()
+    expect(await screen.findByText(/Your own pattern\./)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Use the learned pattern' }))
+    expect(calls('import_set_pattern')).toEqual([{ template: null, compilations: null }])
+  })
+
+  it('changes where one file goes, and puts it back where the pattern says', async () => {
+    view = { ...view, files: [staged('a'), staged('b', { destination: 'Mine/b.mp3', planned: 'Mine/b.mp3' })] }
+    renderPage()
+    const a = await screen.findByRole('listitem', { name: 'Title a' })
+    await userEvent.click(within(a).getByRole('button', { name: 'Change…' }))
+    const input = within(a).getByLabelText('Destination of Title a')
+    expect(input).toHaveValue('Band/Record/a.mp3')
+    fireEvent.change(input, { target: { value: 'Elsewhere/My a' } })
+    await userEvent.click(within(a).getByRole('button', { name: 'Save' }))
+    expect(calls('import_set_destination')).toEqual([{ file: 'a', destination: 'Elsewhere/My a' }])
+    const b = screen.getByRole('listitem', { name: 'Title b' })
+    expect(within(b).getByText('Mine/b.mp3')).toBeInTheDocument()
+    await userEvent.click(within(b).getByRole('button', { name: 'Use the pattern' }))
+    expect(calls('import_set_destination')[1]).toEqual({ file: 'b', destination: null })
+  })
+
   it('imports into a folder chosen inside the root folder, and refuses one outside it', async () => {
     renderPage()
+    await userEvent.click(await screen.findByRole('radio', { name: /All into one folder/ }))
+    expect(within(screen.getByRole('listitem', { name: 'Title a' })).getByText('a.mp3', { selector: '.import-path' })).toBeInTheDocument()
     open.mockResolvedValueOnce('/Elsewhere')
     await userEvent.click(await screen.findByRole('button', { name: 'Choose folder…' }))
     expect(await screen.findByRole('alert')).toHaveTextContent("Choose a folder inside your library's folder.")
     open.mockResolvedValueOnce('/Music/Imports')
     await userEvent.click(screen.getByRole('button', { name: 'Choose folder…' }))
     expect(await screen.findByText('Music/Imports')).toBeInTheDocument()
+    expect(within(screen.getByRole('listitem', { name: 'Title a' })).getByText('Imports/a.mp3')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Import 1 file' }))
-    expect(calls('import_run')).toEqual([{ folder: '/Music/Imports' }])
+    expect(calls('import_run')).toEqual([{ folder: '/Music/Imports', organize: false }])
   })
 
   it('refuses to import into a read-only library, saying why', async () => {

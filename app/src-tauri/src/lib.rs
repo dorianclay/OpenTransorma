@@ -749,6 +749,8 @@ pub fn run() {
             import::import_dropped_paths,
             import::import_remove,
             import::import_set_duplicate,
+            import::import_set_destination,
+            import::import_set_pattern,
             import::import_editor_view,
             import::import_save,
             import::import_look_up,
