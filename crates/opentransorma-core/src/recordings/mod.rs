@@ -26,7 +26,7 @@
 //!
 //! **Suggestions:** Songs in different Recordings whose folded Title and set of folded
 //! Artists are the same, and whose durations are within [`DURATION_TOLERANCE_MS`], are
-//! offered in the Housekeeping Crate ([`suggestions`]). Trailing remaster and
+//! offered in the Housekeeping Crate ([`suggestions`]). Trailing remaster, "Original Mix" and
 //! "Album Version" labels don't count when comparing Titles (see `title.rs` for the
 //! rule), so "Song (Remastered 2011)" is offered with "Song". Accepting one is [`link`];
 //! rejecting it is [`unlink`], which also stops it being offered again. A remix or an
@@ -38,7 +38,7 @@
 //! [`regroup_all`].
 
 mod group;
-mod title;
+pub(crate) mod title;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

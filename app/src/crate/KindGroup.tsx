@@ -13,6 +13,7 @@ import { downloadAndRead, useDownload } from './download'
 import { KIND_TITLE, PAGE_SIZE, SONG_KINDS, plural, songOf } from './kinds'
 import { RecordingLinkHelp } from './RecordingLinks'
 import { FixButton, ItemRow } from './Rows'
+import { VersionLinkHelp } from './VersionLinks'
 import type { Fix } from './Rows'
 
 type Loaded = { page: ItemPage; generation: number }
@@ -168,6 +169,7 @@ export function KindGroup({
         )}
       </div>
       {kind === 'recording_suggestion' && <RecordingLinkHelp />}
+      {kind === 'version_suggestion' && <VersionLinkHelp />}
       {chosen.length > 0 && (
         <div className="crate-bulk" role="toolbar" aria-label={`${chosen.length} selected`}>
           <span className="small">{chosen.length} selected</span>

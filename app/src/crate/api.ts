@@ -14,6 +14,7 @@ export type ItemKind =
   | 'missing'
   | 'unresolved_match'
   | 'recording_suggestion'
+  | 'version_suggestion'
   | 'playlist_changed'
   | 'unmatched_entry'
   | 'by_hand'
@@ -45,6 +46,16 @@ export type Detail =
   | { type: 'missing'; song: string; lastSeenAt: number; playlists: number; copies: string[] }
   | { type: 'unresolvedMatch'; relPath: string; size: number; mtime: number; candidates: string[] }
   | { type: 'recordingSuggestion'; song: string; other: string; songAlbum: AlbumRef | null; otherAlbum: AlbumRef | null }
+  | {
+      type: 'versionSuggestion'
+      /** The Song whose Title has a version label. */
+      version: string
+      /** The Song whose Title is that Title without it. */
+      original: string
+      label: string
+      versionAlbum: AlbumRef | null
+      originalAlbum: AlbumRef | null
+    }
   | { type: 'playlistChanged'; relPath: string; playlist: string; playlistName: string; changedAt: number }
   | { type: 'unmatchedEntry'; relPath: string; playlist: string; playlistName: string; ord: number; entry: string }
   | { type: 'byHand'; song: string; note: string; addedAt: number }
@@ -92,6 +103,15 @@ export const rejectLink = (song: string, other: string) => invoke<LinkUndo>('cra
 export const unlinkCopy = (song: string, other: string) => invoke<LinkUndo>('recording_unlink', { song, other })
 /** **Undo** an Accept link, Reject link or Unlink: the grouping is as it was. */
 export const undoLink = (undo: LinkUndo) => invoke<void>('recording_undo', { undo })
+/** A version decision about two Songs, as stored (`versions::StoredVersionDecision`). */
+export type StoredVersionDecision = { song: string; other: string; kind: 'link' | 'unlink'; decidedAt: number }
+/** What a version decision replaced: what **Undo** takes. */
+export type VersionUndo = { song: string; other: string; removed: StoredVersionDecision[] }
+/** **Accept** a version suggestion, or **Link a version…**: one is a version of the other. */
+export const linkVersion = (song: string, other: string) => invoke<VersionUndo>('version_link', { song, other })
+/** **Reject** a version suggestion, or **Unlink** a version on a Song page. */
+export const unlinkVersion = (song: string, other: string) => invoke<VersionUndo>('version_unlink', { song, other })
+export const undoVersion = (undo: VersionUndo) => invoke<void>('version_undo', { undo })
 export const reimportPlaylist = (relPath: string) =>
   invoke<PlaylistReimport>('crate_reimport_playlist', { relPath })
 export const keepMyPlaylist = (relPath: string) => invoke<void>('crate_keep_my_playlist', { relPath })

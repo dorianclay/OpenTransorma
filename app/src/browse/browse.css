@@ -216,6 +216,16 @@ img.hero-art {
   font-size: 12px;
 }
 
+.song-versions-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.song-version-label {
+  margin-left: 6px;
+}
+
 /* ---------- Home with nothing to browse ---------- */
 
 .add-library {

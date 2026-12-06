@@ -32,21 +32,25 @@ export function RecordingLinkHelp() {
 const fileName = (relPath: string) => relPath.split('/').pop() ?? relPath
 
 /** One side of a suggestion: the Song, the Album it is on, its length. */
-function Side({
+export function Side({
   id,
   song,
   album,
   showFile,
+  caption,
 }: {
   id: string
   song: SongRow | undefined
   album: AlbumRef | null
   showFile: boolean
+  /** A word on what this side is ("Original"), if any. */
+  caption?: string
 }) {
   if (!song) return <div className="crate-link-side muted">A Song no longer in the Library</div>
   const length = formatDuration(song.durationMs)
   return (
     <div className="crate-link-side" aria-label={songName(song)} role="group">
+      {caption && <span className="small muted crate-link-caption">{caption}</span>}
       <span className="crate-song">
         <Link to={{ view: 'song', id }} className="jump ell">
           {songName(song)}

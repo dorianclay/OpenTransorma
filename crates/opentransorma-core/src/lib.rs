@@ -22,6 +22,7 @@ pub mod scan;
 pub mod search;
 pub mod tag_editor;
 pub mod tags;
+pub mod versions;
 
 /// The core crate's version.
 pub fn version() -> &'static str {

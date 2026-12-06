@@ -14,6 +14,7 @@ use opentransorma_core::housekeeping::{
 use opentransorma_core::library::Library;
 use opentransorma_core::queue::SongId;
 use opentransorma_core::recordings::LinkUndo;
+use opentransorma_core::versions::VersionUndo;
 use tauri::{AppHandle, Emitter};
 
 use crate::session::LibraryHandle;
@@ -186,8 +187,8 @@ pub async fn crate_pick_match(
     Ok(())
 }
 
-/// [`change`] for a Recording decision: Song pages (other copies, Appears on) read
-/// again too, through `songs-changed` naming the pair.
+/// [`change`] for a Recording or version decision: Song pages (other copies, Appears
+/// on, other versions) read again too, through `songs-changed` naming the pair.
 async fn decide<R: Send + 'static>(
     app: AppHandle,
     library: LibraryHandle,
@@ -199,8 +200,8 @@ async fn decide<R: Send + 'static>(
     Ok(result)
 }
 
-/// The `songs-changed` payload after a Recording decision: the two Songs; no artwork
-/// changed.
+/// The `songs-changed` payload after a Recording or version decision: the two Songs;
+/// no artwork changed.
 #[derive(Clone, serde::Serialize)]
 struct SongsChanged {
     songs: [SongId; 2],
@@ -260,6 +261,50 @@ pub async fn recording_undo(
     let songs = [undo.song, undo.other];
     decide(app, state.library.clone(), songs, move |l| {
         housekeeping::undo_link(l, &undo)
+    })
+    .await
+}
+
+/// **Accept** a version-link suggestion, or **Link a version…** on a Song page.
+/// Returns what **Undo** takes.
+#[tauri::command]
+pub async fn version_link(
+    song: SongId,
+    other: SongId,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<VersionUndo, String> {
+    decide(app, state.library.clone(), [song, other], move |l| {
+        housekeeping::accept_version(l, song, other)
+    })
+    .await
+}
+
+/// **Reject** a version-link suggestion, or **Unlink** a version on a Song page.
+/// Returns what **Undo** takes.
+#[tauri::command]
+pub async fn version_unlink(
+    song: SongId,
+    other: SongId,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<VersionUndo, String> {
+    decide(app, state.library.clone(), [song, other], move |l| {
+        housekeeping::reject_version(l, song, other)
+    })
+    .await
+}
+
+/// **Undo** a version decision.
+#[tauri::command]
+pub async fn version_undo(
+    undo: VersionUndo,
+    app: AppHandle,
+    state: Shared<'_>,
+) -> Result<(), String> {
+    let songs = [undo.song, undo.other];
+    decide(app, state.library.clone(), songs, move |l| {
+        housekeeping::undo_version(l, &undo)
     })
     .await
 }

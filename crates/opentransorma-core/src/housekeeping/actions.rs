@@ -19,6 +19,7 @@ use crate::library::songs::{absolute_path, relative_path};
 use crate::queue::SongId;
 use crate::recordings::LinkUndo;
 use crate::scan::{self, UnresolvedEntry, rules};
+use crate::versions::VersionUndo;
 
 // ---------------------------------------------------------------------------------------
 // Dismissing
@@ -298,8 +299,8 @@ fn fold_into(conn: &Connection, from: &[u8], into: &[u8]) -> rusqlite::Result<()
     crate::recordings::regroup_songs(conn, &[into.to_vec()])
 }
 
-/// Points Song `from`'s Playlist entries, Plays, write failures and note added by hand
-/// at Song `into`.
+/// Points Song `from`'s Playlist entries, Plays, write failures, note added by hand and
+/// version links at Song `into`.
 fn move_references(conn: &Connection, from: &[u8], into: &[u8]) -> rusqlite::Result<usize> {
     let entries = conn.execute(
         "UPDATE playlist_entry SET song_id = ?2 WHERE song_id = ?1",
@@ -326,6 +327,7 @@ fn move_references(conn: &Connection, from: &[u8], into: &[u8]) -> rusqlite::Res
         [from, into],
     )?;
     conn.execute("DELETE FROM crate_note WHERE song_id = ?1", [from])?;
+    crate::versions::move_links(conn, from, into)?;
     Ok(entries)
 }
 
@@ -534,6 +536,38 @@ pub fn reject_link(library: &Library, song: SongId, other: SongId) -> Result<Lin
 pub fn undo_link(library: &Library, undo: &LinkUndo) -> Result<(), CrateError> {
     library.require_read_write()?;
     Ok(crate::recordings::undo(library, undo)?)
+}
+
+// ---------------------------------------------------------------------------------------
+// Version links
+
+/// **Accept** a version-link suggestion, or **Link a version…** on a Song page: one
+/// Song is a version of the other's Recording. Returns what **Undo** takes.
+pub fn accept_version(
+    library: &Library,
+    song: SongId,
+    other: SongId,
+) -> Result<VersionUndo, CrateError> {
+    library.require_read_write()?;
+    Ok(crate::versions::link(library, song, other)?)
+}
+
+/// **Reject** a version-link suggestion, or **Unlink** a version on a Song page: the two
+/// Songs aren't versions of each other, and the pair isn't suggested again. Returns what
+/// **Undo** takes.
+pub fn reject_version(
+    library: &Library,
+    song: SongId,
+    other: SongId,
+) -> Result<VersionUndo, CrateError> {
+    library.require_read_write()?;
+    Ok(crate::versions::unlink(library, song, other)?)
+}
+
+/// **Undo** a version decision: whatever it replaced comes back.
+pub fn undo_version(library: &Library, undo: &VersionUndo) -> Result<(), CrateError> {
+    library.require_read_write()?;
+    Ok(crate::versions::undo(library, undo)?)
 }
 
 // ---------------------------------------------------------------------------------------

@@ -177,6 +177,8 @@ pub(super) fn relink_by_audio_key(
            AND NOT EXISTS (SELECT 1 FROM play WHERE song_id = p.id)
            AND NOT EXISTS (SELECT 1 FROM separator_override WHERE song_id = p.id)
            AND NOT EXISTS (SELECT 1 FROM recording_link
+                           WHERE song_id = p.id OR other_song_id = p.id)
+           AND NOT EXISTS (SELECT 1 FROM version_link
                            WHERE song_id = p.id OR other_song_id = p.id)",
     )?;
     let mut missing = tx.prepare_cached(
