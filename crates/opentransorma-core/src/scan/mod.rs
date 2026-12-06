@@ -6,9 +6,11 @@
 //! `matching.rs`) and marks Songs whose file is gone Missing. [`read_tags`] then reads
 //! the Tags and audio key of local Songs on background threads that never download.
 //! While the Library is open, [`watch`] reports changed paths and [`refresh`] re-checks
-//! them without a full walk.
+//! them without a full walk. [`plan_download`] and [`DownloadJob::read`] are
+//! **Download & read**: the scan's one read that downloads cloud-only files, on request.
 
 mod cloud;
+mod download;
 #[cfg(target_os = "macos")]
 mod macos;
 mod matching;
@@ -33,7 +35,14 @@ use crate::audio_key::{AUDIO_KEY_VERSION, AudioKey, audio_key};
 use crate::library::Library;
 use matching::{Candidate, Verdict};
 
-pub use cloud::{DownloadsForbidden, forbid_downloads_on_this_thread, is_download_refused};
+pub use cloud::{
+    DownloadsAllowed, DownloadsForbidden, allow_downloads_on_this_thread,
+    forbid_downloads_on_this_thread, is_download_refused,
+};
+pub use download::{
+    DownloadJob, DownloadOutcome, DownloadPlan, DownloadProgress, DownloadReport, DownloadResult,
+    plan_download, record_download,
+};
 pub use playlists::{IMPORTED_FOLDER, ImportedPlaylist, PlaylistImportReport, UnresolvedEntry};
 pub(crate) use playlists::{Reimported, keep_mine, read_playlist_file, reimport};
 pub(crate) use read_tags::record_written;

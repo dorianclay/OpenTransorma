@@ -9,6 +9,7 @@ import { SongRowMenu } from '../browse/SongList'
 import { Tabs } from '../shell/Shell'
 import type { Item, ItemKind, Overview, Show } from './api'
 import { CratePage } from './CratePage'
+import type { DownloadProgress } from './download'
 import { guessQuery } from './kinds'
 
 const { invoke, open, listeners } = vi.hoisted(() => ({
@@ -58,6 +59,19 @@ let dismissed: Partial<Record<ItemKind, Item[]>>
 let status: LibraryStatus
 let calls: [string, Record<string, unknown> | undefined][]
 let notReadYetBytes: number
+/** Ends the Download & read under way with this result. */
+let finishDownload: (result: DownloadProgress) => void
+
+const progress = (total: number): DownloadProgress => ({
+  total,
+  done: 0,
+  read: 0,
+  unimportable: 0,
+  notRead: [],
+  totalBytes: 1_900_000_000,
+  doneBytes: 0,
+  cancelled: false,
+})
 
 const OPEN: LibraryStatus = {
   state: 'open',
@@ -192,6 +206,10 @@ beforeEach(() => {
         return { entries: 3, unresolved: [] }
       case 'lookup_suggestions':
         return { total: 0, offset: 0, items: [], songs: [] }
+      case 'crate_download_size':
+        return { songs: (args!.songs as string[] | null)?.length ?? active.not_read_yet?.length ?? 0, bytes: notReadYetBytes }
+      case 'crate_download_and_read':
+        return new Promise((resolve) => (finishDownload = resolve))
       case 'crate_add_by_hand':
         if (status.state === 'open' && status.readOnly) throw 'the Library is open read-only'
         return (args!.songs as string[]).length
@@ -447,15 +465,71 @@ describe('Housekeeping Crate', () => {
     ])
   })
 
-  it('shows how much is not read yet, and says Download & read is coming', async () => {
-    active = { not_read_yet: [item('not_read_yet', 'c', { type: 'song', song: 'c' })] }
+  it('downloads and reads every Not read yet Song after confirming the size, with progress and Cancel', async () => {
+    active = {
+      not_read_yet: ['c', 'x'].map((id) => item('not_read_yet', id, { type: 'song', song: id })),
+    }
     notReadYetBytes = 1_900_000_000
     renderCrate()
     await screen.findByRole('region', { name: 'Not read yet' })
     await openSection('Not read yet')
-    expect(screen.getByText(/1 file \(1\.9 GB\) only in the cloud/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Download & read' })).toBeDisabled()
-    expect(screen.getByText('Download & read is coming in a later version.')).toBeInTheDocument()
+    expect(screen.getByText(/2 files \(1\.9 GB\) only in the cloud/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download & read all…' }))
+    expect(called('crate_download_size')).toEqual([{ songs: null }])
+    const dialog = await screen.findByRole('dialog', { name: 'Download & read 2 Songs?' })
+    expect(dialog).toHaveTextContent('2 files (1.9 GB) will be downloaded from the cloud')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Download & read' }))
+    expect(called('crate_download_and_read')).toEqual([{ songs: null }])
+    expect(await screen.findByText(/Downloading & reading 1 of 2/)).toBeInTheDocument()
+
+    // The first Song is read: it leaves the section, and the line moves on.
+    active.not_read_yet = active.not_read_yet!.slice(1)
+    emit('download-progress', { ...progress(2), done: 1, read: 1, doneBytes: 950_000_000 })
+    emit('crate-changed')
+    expect(await screen.findByText(/Downloading & reading 2 of 2 · 950 MB of 1\.9 GB/)).toBeInTheDocument()
+    await waitFor(() => expect(within(kindList('Cloud-only files not read yet')).getAllByRole('listitem')).toHaveLength(1))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(called('crate_cancel_download')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Cancelling…' })).toBeDisabled()
+    await act(async () => finishDownload({ ...progress(2), done: 1, read: 1, cancelled: true }))
+    expect(await screen.findByText('Read 1 Song · cancelled with 1 to go')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(screen.queryByText(/Read 1 Song/)).not.toBeInTheDocument()
+  })
+
+  it('downloads and reads the selected Songs, and reports those it could not read', async () => {
+    active = {
+      not_read_yet: ['c', 'x'].map((id) => item('not_read_yet', id, { type: 'song', song: id })),
+    }
+    renderCrate()
+    await screen.findByRole('region', { name: 'Not read yet' })
+    await openSection('Not read yet')
+    const list = await waitFor(() => kindList('Cloud-only files not read yet'))
+    await userEvent.click(within(list).getAllByRole('checkbox', { name: 'Select' })[1])
+    await userEvent.click(within(screen.getByRole('toolbar', { name: '1 selected' })).getByRole('button', { name: 'Download & read…' }))
+    expect(called('crate_download_size')).toEqual([{ songs: ['x'] }])
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Download & read' }))
+    expect(called('crate_download_and_read')).toEqual([{ songs: ['x'] }])
+    await act(async () =>
+      finishDownload({
+        ...progress(1),
+        done: 1,
+        notRead: [{ song: 'x', relPath: 'x.flac', result: { type: 'notRead', reason: 'The network connection was lost' } }],
+      }),
+    )
+    expect(await screen.findByText('Read 0 Songs · 1 not read: The network connection was lost')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }))
+  })
+
+  it('offers no Download & read in a read-only Library', async () => {
+    status = { ...OPEN, readOnly: { reason: 'leaseLost', deviceName: 'Studio Mac' } }
+    active = { not_read_yet: [item('not_read_yet', 'c', { type: 'song', song: 'c' })] }
+    renderCrate()
+    await screen.findByRole('region', { name: 'Not read yet' })
+    await openSection('Not read yet')
+    expect(await screen.findByRole('button', { name: 'Download & read all…' })).toBeDisabled()
   })
 
   it('guesses what an unmatched entry names', () => {

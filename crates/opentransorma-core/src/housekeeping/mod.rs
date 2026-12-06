@@ -533,6 +533,22 @@ pub fn items(
     })
 }
 
+/// Every active (not dismissed) Not read yet Song, in the Crate's order: what
+/// **Download & read** reads when nothing is selected ([`crate::scan::plan_download`]).
+pub fn not_read_yet_songs(library: &Library) -> Result<Vec<SongId>, CrateError> {
+    let conn = library.conn();
+    let dismissals = Dismissals::load(conn)?;
+    let mut songs = Vec::new();
+    for f in collect(library, ItemKind::NotReadYet)? {
+        if let Detail::Song { song } = f.item.detail
+            && !dismissals.hides(conn, ItemKind::NotReadYet, &f)?
+        {
+            songs.push(song);
+        }
+    }
+    Ok(songs)
+}
+
 /// The stored dismissals, by kind and subject.
 struct Dismissals(HashMap<(String, String), Vec<u8>>);
 

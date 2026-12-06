@@ -10,7 +10,7 @@ use crate::audio_key::AudioKey;
 use crate::housekeeping;
 use crate::library::{Library, LibraryId};
 use crate::queue::SongId;
-use crate::scan::forbid_downloads_on_this_thread;
+use crate::scan::{allow_downloads_on_this_thread, forbid_downloads_on_this_thread};
 use crate::tags::write::{CoverEdit, FieldEdit, TagEdit, WriteError, write_tags};
 use crate::tags::{FileTags, ReadError, read_file};
 
@@ -134,6 +134,8 @@ impl SongJob {
             Ok(None) => return Outcome::skipped(MISSING),
             Err(e) => return Outcome::failed(e),
         }
+        // With the go-ahead, marked as a read that may download, as Download & read is.
+        let _may_download = allow_downloads.then(allow_downloads_on_this_thread);
         let _no_downloads = if allow_downloads {
             None
         } else {
