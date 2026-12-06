@@ -1,4 +1,4 @@
-// The pieces around every view: the top bar (history, search, theme), the
+// The pieces around every view: the top bar (history, search, Settings), the
 // tabs, the two sidebars that open and close, and the player bar.
 import type { Player } from '../player'
 import { songName } from '../player'
@@ -8,8 +8,6 @@ import { useRouter } from '../routes'
 import { CrateBadge } from '../crate/Badge'
 import { PlaylistsPanel } from '../playlists/Panels'
 import { SearchBox } from '../search/SearchBox'
-import type { ThemeChoice } from '../theme'
-import { THEME_LABEL } from '../theme'
 import { Icon } from './Icon'
 import { RepeatButton, SeekBar, ShuffleButton, VolumeControl } from './PlayerControls'
 
@@ -18,7 +16,11 @@ export const RIGHT_SIDEBAR_ID = 'sidebar-now-playing'
 
 type Toggle = { open: boolean; toggle: () => void }
 
-export function TopBar({ left, theme }: { left: Toggle; theme: { theme: ThemeChoice; cycle: () => void } }) {
+/**
+ * History and the Playlists toggle on the left, Settings on the right, and search
+ * filling everything between (no app name: the window title has it).
+ */
+export function TopBar({ left }: { left: Toggle }) {
   const { back, forward, canGoBack, canGoForward, navigate } = useRouter()
   return (
     <header className="topbar">
@@ -47,7 +49,6 @@ export function TopBar({ left, theme }: { left: Toggle; theme: { theme: ThemeCho
         >
           <Icon name="forward" />
         </button>
-        <span className="wordmark">OpenTransorma</span>
       </div>
       <SearchBox />
       <div className="topbar-end">
@@ -59,15 +60,6 @@ export function TopBar({ left, theme }: { left: Toggle; theme: { theme: ThemeCho
           onClick={() => navigate({ view: 'settings' })}
         >
           <Icon name="settings" />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={`Theme: ${THEME_LABEL[theme.theme]}`}
-          title={`Theme: ${THEME_LABEL[theme.theme]} (click to change)`}
-          onClick={theme.cycle}
-        >
-          <Icon name={theme.theme} />
         </button>
       </div>
     </header>

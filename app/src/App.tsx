@@ -16,9 +16,10 @@ import { RouterProvider } from './router'
 import { routePath, useRouter } from './routes'
 import { LibraryNotice, LibraryPrompt } from './shell/LibraryStatus'
 import { NowPlayingSidebar } from './shell/NowPlaying'
+import { PlayerNoticeToast } from './shell/PlayerNoticeToast'
 import { QueueToast } from './shell/QueueToast'
 import { PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
-import { useTheme } from './theme'
+import { useApplyTheme } from './theme'
 import { UpdatePrompt } from './updates/UpdatePrompt'
 import { FilesPage } from './views/FilesPage'
 import { CratePage } from './crate/CratePage'
@@ -35,7 +36,7 @@ export default function App() {
 
 function Shell() {
   const { route } = useRouter()
-  const theme = useTheme()
+  useApplyTheme()
   const player = usePlayer()
   useCoverChanges()
   const library = useLibrary()
@@ -49,17 +50,12 @@ function Shell() {
 
   return (
     <div className="shell">
-      <TopBar left={{ open: leftOpen, toggle: () => setLeftOpen((o) => !o) }} theme={theme} />
+      <TopBar left={{ open: leftOpen, toggle: () => setLeftOpen((o) => !o) }} />
       <div className="middle">
         <PlaylistsSidebar open={leftOpen} />
         <main className="main">
           <Tabs />
           <LibraryNotice status={library.status} />
-          {player.error && (
-            <p role="alert" className="error">
-              {player.error}
-            </p>
-          )}
           {/* Keyed by route so each page starts scrolled to the top. */}
           <div className={route.view === 'files' || route.view === 'playlist' || fillsPage(route) ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
             <View route={route} player={player} library={library} coreVersion={coreVersion} />
@@ -68,7 +64,10 @@ function Shell() {
         <NowPlayingSidebar player={player} open={rightOpen} />
       </div>
       <PlayerBar player={player} right={{ open: rightOpen, toggle: () => setRightOpen((o) => !o) }} />
-      <QueueToast player={player} />
+      <div className="toasts">
+        <PlayerNoticeToast player={player} />
+        <QueueToast player={player} />
+      </div>
       <LibraryPrompt status={library.status} onLease={library.answerLease} onDivergence={library.answerDivergence} />
       <UpdatePrompt playing={player.status.state === 'playing'} />
     </div>

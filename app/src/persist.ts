@@ -1,4 +1,4 @@
-// Small UI settings kept across launches on this device (theme, open sidebars).
+// Small UI settings kept across launches on this device (open sidebars, expanded folders…).
 import { useEffect, useState } from 'react'
 
 /** Read a value saved with {@link usePersistentState}, falling back if missing or unreadable. */
