@@ -1,26 +1,33 @@
 // A small in-memory router: the provider that holds history, desktop-style
 // back/forward shortcuts, and jump-links. Routes themselves are in routes.ts.
-import { useCallback, useEffect, useMemo, useReducer } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from 'react'
 import { isEditable } from './keys'
-import type { Route } from './routes'
-import { HOME, RouterContext, reduce, routePath, useRouter } from './routes'
+import type { Route, ScrollSnapshots } from './routes'
+import { HOME, RouterContext, reduce, routePath, startHistory, useRouter } from './routes'
 
 export function RouterProvider({ initial = HOME, children }: { initial?: Route; children: ReactNode }) {
-  const [state, dispatch] = useReducer(reduce, { entries: [initial], index: 0 })
+  const [state, dispatch] = useReducer(reduce, initial, startHistory)
+  const [scrolls] = useState<ScrollSnapshots>(() => new Map())
+  // Forget the positions of entries no longer in history.
+  useEffect(() => {
+    for (const key of scrolls.keys()) if (!state.keys.includes(key)) scrolls.delete(key)
+  }, [scrolls, state.keys])
   const navigate = useCallback((route: Route) => dispatch({ type: 'navigate', route }), [])
   const back = useCallback(() => dispatch({ type: 'back' }), [])
   const forward = useCallback(() => dispatch({ type: 'forward' }), [])
   const router = useMemo(
     () => ({
       route: state.entries[state.index],
+      entry: state.keys[state.index],
+      scrolls,
       navigate,
       back,
       forward,
       canGoBack: state.index > 0,
       canGoForward: state.index < state.entries.length - 1,
     }),
-    [state, navigate, back, forward],
+    [state, scrolls, navigate, back, forward],
   )
   useHistoryShortcuts(back, forward)
   return <RouterContext value={router}>{children}</RouterContext>

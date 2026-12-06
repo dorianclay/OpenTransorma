@@ -19,6 +19,7 @@ import type { Sort, SortColumn } from '../playlists/api'
 import { ROWS, SONGS, carries, read, write } from '../playlists/dnd'
 import type { RowsPayload } from '../playlists/dnd'
 import { Link } from '../router'
+import { useScrollRestore } from '../scroll'
 
 export const ROW_HEIGHT = 40
 
@@ -112,6 +113,8 @@ export function SongTable({
     estimateSize: () => ROW_HEIGHT,
     overscan: 10,
   })
+  // Back and Forward come back to the same rows (a list on a page has one table per label).
+  const restoring = useScrollRestore(`songs:${label}`, count > 0, { element: scrollRef, virtualizer })
   const items = virtualizer.getVirtualItems()
   const first = items[0]?.index ?? 0
   const last = items[items.length - 1]?.index ?? 0
@@ -135,11 +138,12 @@ export function SongTable({
     revealed.current = reveal
     setSelected([index])
     anchor.current = index
-    virtualizer.scrollToIndex(index, { align: 'center' })
+    // Coming back by Back or Forward keeps where the list was scrolled instead.
+    if (!restoring) virtualizer.scrollToIndex(index, { align: 'center' })
     requestAnimationFrame(() => {
       scrollRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true })
     })
-  }, [reveal, count, rowAt, virtualizer])
+  }, [reveal, count, rowAt, virtualizer, restoring])
 
   function play(index: number) {
     const song = rowAt(index)
