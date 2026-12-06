@@ -47,9 +47,9 @@ export function CratePage() {
   const needing = overview ? overview.sections.reduce((n, s) => n + s.active, 0) : 0
   return (
     <section className="page-body crate">
-      <h1 className="page-title">Housekeeping Crate</h1>
+      <h1 className="page-title">Housekeeping crate</h1>
       {status.state === 'noLibrary' ? (
-        <p className="empty muted">Everything in your Library that needs attention will gather here.</p>
+        <p className="empty muted">Everything in your library that needs attention will gather here.</p>
       ) : !overview ? (
         <p className="empty muted">Looking for what needs attention…</p>
       ) : (
@@ -216,12 +216,12 @@ function NotReadYet({ files, bytes, readOnly }: { files: number; bytes: number; 
     <div className="crate-download">
       {files > 0 && (
         <>
-          <span>{filesAndSize(files, bytes)} only in the cloud: Tags not read yet.</span>
+          <span>{filesAndSize(files, bytes)} only in the cloud: tags not read yet.</span>
           <button
             type="button"
             className="button crate-fix pl-primary"
             disabled={readOnly !== null}
-            title={readOnly ?? 'Download every file listed here and read its Tags'}
+            title={readOnly ?? 'Download every file listed here and read its tags'}
             onClick={() => void downloadAndRead(null)}
           >
             Download & read all…

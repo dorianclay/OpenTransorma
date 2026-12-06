@@ -89,7 +89,7 @@ export function TagEditor({
     ? 'Edit album'
     : one
       ? 'Edit tags'
-      : `Edit tags · ${songs.length} ${backend.staged ? 'files' : 'Songs'}`
+      : `Edit tags · ${songs.length} ${backend.staged ? 'files' : 'songs'}`
 
   function setField(field: string, edit: FieldEdit | null) {
     setEdits((e) => {
@@ -222,7 +222,7 @@ export function TagEditor({
         {view && <CoverField one={backend.staged ? null : (one?.id ?? null)} cover={cover} setCover={setCover} />}
         {view && view.songs.some((s) => s.blocked) && (
           <p className="muted small">
-            {view.songs.filter((s) => s.blocked).length} of these Songs can't be written:{' '}
+            {view.songs.filter((s) => s.blocked).length} of these songs can't be written:{' '}
             {[...new Set(view.songs.flatMap((s) => s.blocked ?? []))].join('; ')}.
           </p>
         )}
@@ -439,7 +439,7 @@ function ChipsField({
         field={info.completes ? info.field : null}
         className="te-chip-input"
         value={text}
-        aria-label={mixed ? `Add a value to every Song's ${label}` : `Add a value to ${label}`}
+        aria-label={mixed ? `Add a value to every song's ${label}` : `Add a value to ${label}`}
         placeholder={mixed ? 'Add to all…' : 'Add…'}
         onChange={setText}
         onAccept={add}
@@ -557,7 +557,7 @@ function SplitFixes({
     return (
       <span className="te-inline te-separators">
         <textarea
-          aria-label={`Separators of ${label} for this Song, one per line`}
+          aria-label={`Separators of ${label} for this song, one per line`}
           value={lines}
           rows={Math.max(2, own.length)}
           onChange={(e) => setLines(e.target.value)}
@@ -567,11 +567,11 @@ function SplitFixes({
           className="button"
           onClick={() => run(() => tags.setSongSeparators(song, field, lines.split('\n').filter((l) => l !== '')))}
         >
-          Use for this Song
+          Use for this song
         </button>
         {separators.song && (
           <button type="button" className="button te-small" onClick={() => run(() => tags.setSongSeparators(song, field, null))}>
-            Use the Library's
+            Use the library's
           </button>
         )}
         <button type="button" className="button te-small" onClick={() => setForm(null)}>
@@ -593,7 +593,7 @@ function SplitFixes({
         Never split…
       </button>
       <button type="button" className="button te-small" onClick={() => setForm('separator')}>
-        Separator for this Song…
+        Separator for this song…
       </button>
     </span>
   )

@@ -39,7 +39,7 @@ export function QueueMenuItems({ songs, onClose }: { songs: string[]; onClose: (
           void queueSongs(songs, 'end')
         }}
       >
-        Add to end of Queue
+        Add to end of queue
       </MenuItem>
     </>
   )
@@ -67,7 +67,7 @@ export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () =>
           Show song details
         </MenuItem>
       )}
-      <MenuItem onSelect={() => setAdding(true)}>Add to Playlist…</MenuItem>
+      <MenuItem onSelect={() => setAdding(true)}>Add to playlist…</MenuItem>
       <MenuItem
         onSelect={() => {
           onClose()
@@ -90,7 +90,7 @@ export function SongRowMenu({ menu, onClose }: { menu: RowMenuAt; onClose: () =>
           addToCrate(menu.songs)
         }}
       >
-        Add to Housekeeping Crate…
+        Add to housekeeping crate…
       </MenuItem>
     </Menu>
   )

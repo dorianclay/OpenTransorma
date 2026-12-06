@@ -35,13 +35,13 @@ export function AddLibrary({ library }: { library: Library }) {
   const songs = useSongCount(libraryId)
 
   if (status.state === 'starting' || status.state === 'opening' || status.state === 'leaseHeld') {
-    return <p className="empty muted">Opening your Library…</p>
+    return <p className="empty muted">Opening your library…</p>
   }
   const busy = status.state === 'open' && status.activity.kind !== 'idle'
   if (status.state === 'open' && (busy || songs === null || songs > 0)) {
     return (
       <p className="empty muted">
-        Nothing to browse yet. Artists, Albums, Genres and Styles appear here as their Tags are read; every file is
+        Nothing to browse yet. Artists, albums, genres and styles appear here as their tags are read; every file is
         already in <Link to={{ view: 'files' }}>Files</Link>.
       </p>
     )
@@ -57,8 +57,8 @@ export function AddLibrary({ library }: { library: Library }) {
       <h2>{open ? 'No music here yet' : 'Add your music'}</h2>
       <p className="muted">
         {open
-          ? `No Songs were found in ${status.rootFolder}. Choose the folder where your music lives.`
-          : 'Choose the Root Folder where your music lives. Your files stay where they are.'}
+          ? `No songs were found in ${status.rootFolder}. Choose the folder where your music lives.`
+          : 'Choose the root folder where your music lives. Your files stay where they are.'}
       </p>
       {library.error && (
         <p role="alert" className="error">
@@ -66,7 +66,7 @@ export function AddLibrary({ library }: { library: Library }) {
         </p>
       )}
       <button type="button" className="button pl-primary" onClick={choose}>
-        {open ? 'Change Root Folder…' : 'Choose Root Folder…'}
+        {open ? 'Change root folder…' : 'Choose root folder…'}
       </button>
     </div>
   )

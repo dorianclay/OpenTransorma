@@ -238,7 +238,7 @@ describe('Files tree', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Play next' })).toBeInTheDocument()
     expect(within(menu).queryByRole('menuitem', { name: 'Show song details' })).not.toBeInTheDocument()
     invoke.mockClear()
-    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Add to end of Queue' }))
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Add to end of queue' }))
     // In the order shown: Jazz's songs, then the root folder's.
     expect(invoke).toHaveBeenCalledWith('queue_add', expect.objectContaining({ songs: ['j1', 'j2', 'a'] }))
   })

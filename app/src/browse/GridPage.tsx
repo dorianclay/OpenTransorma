@@ -10,10 +10,10 @@ import { TileCard } from './tiles'
 import type { TileKind } from './util'
 
 const GRIDS: Record<Grid, { title: string; kind: TileKind; none: string }> = {
-  artists: { title: 'Artists', kind: 'artist', none: 'No Artists yet.' },
-  albums: { title: 'Albums', kind: 'album', none: 'No Albums yet.' },
-  genres: { title: 'Genres', kind: 'genre', none: 'No Genres yet.' },
-  styles: { title: 'Styles', kind: 'style', none: 'No Styles yet.' },
+  artists: { title: 'Artists', kind: 'artist', none: 'No artists yet.' },
+  albums: { title: 'Albums', kind: 'album', none: 'No albums yet.' },
+  genres: { title: 'Genres', kind: 'genre', none: 'No genres yet.' },
+  styles: { title: 'Styles', kind: 'style', none: 'No styles yet.' },
 }
 
 export function GridPage({ grid }: { grid: Grid }) {

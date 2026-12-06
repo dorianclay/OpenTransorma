@@ -62,7 +62,7 @@ export function LookupSettingsSection() {
           disabled={!settings}
           onChange={(e) => void act(setLookupEnabled(e.target.checked))}
         />
-        Look up missing Tags and covers online
+        Look up missing tags and covers online
       </label>
       <p className="muted small settings-note">{WHAT_IS_SENT}</p>
       {settings?.enabled && status && (
@@ -73,9 +73,9 @@ export function LookupSettingsSection() {
       )}
       <h3 className="settings-subheading">Discogs</h3>
       <p className="muted small settings-note">
-        Discogs gives Genres and Styles, and covers MusicBrainz lacks. It is used only with your personal access token
+        Discogs gives genres and styles, and covers MusicBrainz lacks. It is used only with your personal access token
         (Discogs → Settings → Developers). The token stays on this computer, in its own settings, and is never saved in
-        the Library.
+        the library.
       </p>
       {settings?.hasDiscogsToken ? (
         <p className="settings-row">

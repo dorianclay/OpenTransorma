@@ -140,14 +140,14 @@ pub enum WriteError {
     #[error("can't read the file: {0}")]
     Unreadable(String),
     /// Writing this format isn't supported.
-    #[error("can't write Tags to this kind of file: {0}")]
+    #[error("can't write tags to this kind of file: {0}")]
     Unsupported(String),
     /// The file's Tags could only be read leniently (see [`FileTags::read_leniently`]):
     /// writing them back could lose the parts that couldn't be read. Holds why lofty
     /// refused the file.
     #[error(
-        "this file's Tags are partly damaged, so OpenTransorma only reads them and won't \
-         write to the file. Repair its Tags with another tag editor (or re-rip or \
+        "this file's tags are partly damaged, so OpenTransorma only reads them and won't \
+         write to the file. Repair its tags with another tag editor (or re-rip or \
          re-download it), then try again. (Details: {0})"
     )]
     ReadOnly(String),
@@ -165,7 +165,7 @@ pub enum WriteError {
         expected: Vec<String>,
     },
     /// lofty failed to write the copy.
-    #[error("writing the Tags failed: {0}")]
+    #[error("writing the tags failed: {0}")]
     WriteFailed(String),
     /// The written copy differs from the original in a way the edit doesn't explain
     /// (DJ Data, audio, ID3 version or an untouched field), so it was thrown away.

@@ -41,11 +41,11 @@ use crate::recordings::title::{version_keys, version_label};
 
 #[derive(Debug, thiserror::Error)]
 pub enum VersionError {
-    #[error("a Song can't be a version of itself")]
+    #[error("a song can't be a version of itself")]
     SameSong,
-    #[error("those Songs are copies of the same Recording, not versions of each other")]
+    #[error("those songs are copies of the same recording, not versions of each other")]
     SameRecording,
-    #[error("Song {0} is not in this Library")]
+    #[error("Song {0} is not in this library")]
     UnknownSong(Uuid),
     #[error(transparent)]
     Library(#[from] LibraryError),

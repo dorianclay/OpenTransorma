@@ -180,9 +180,9 @@ pub struct FolderListing {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
-    #[error("no Library is open")]
+    #[error("no library is open")]
     NoLibrary,
-    #[error("the Library thread has stopped")]
+    #[error("the library thread has stopped")]
     Gone,
     #[error(transparent)]
     Library(#[from] LibraryError),

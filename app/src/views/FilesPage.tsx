@@ -58,7 +58,7 @@ export function FilesPage({
         <h1 className="page-title">Files</h1>
         <RescanButton status={status} onRescan={library.rescan} />
         <button type="button" className="button" onClick={chooseRootFolder}>
-          {libraryKey ? 'Change Root Folder…' : 'Choose Root Folder…'}
+          {libraryKey ? 'Change root folder…' : 'Choose root folder…'}
         </button>
       </div>
 
@@ -75,8 +75,8 @@ export function FilesPage({
       {!libraryKey ? (
         <p className="empty muted">
           {status.state === 'starting' || status.state === 'opening'
-            ? 'Opening your Library…'
-            : 'Choose the Root Folder where your music lives. Your files stay where they are.'}
+            ? 'Opening your library…'
+            : 'Choose the root folder where your music lives. Your files stay where they are.'}
         </p>
       ) : (
         <FileTree

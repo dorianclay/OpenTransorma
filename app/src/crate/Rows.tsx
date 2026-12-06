@@ -70,7 +70,7 @@ export function FixButton({
 }
 
 function SongLabel({ song, id }: { song: SongRow | undefined; id: string }) {
-  if (!song) return <span className="muted">A Song no longer in the Library</span>
+  if (!song) return <span className="muted">A song no longer in the library</span>
   return (
     <span className="crate-song">
       <Link to={{ view: 'song', id }} className="jump ell">
@@ -184,7 +184,7 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
           </>
         ) : item.kind === 'loose_track' ? (
           <>
-            <EditTagsButton fix={fix} songs={[d.song]} label="Add an Album…" />
+            <EditTagsButton fix={fix} songs={[d.song]} label="Add an album…" />
             {dismiss}
           </>
         ) : item.kind === 'not_read_yet' ? (
@@ -242,7 +242,7 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
             onClick={async () => {
               const yes = await ask(
                 `Re-import ${d.playlistName}?`,
-                `The Playlist gets the entries of ${d.relPath} as it is now, replacing its own, changes made here included.`,
+                `The playlist gets the entries of ${d.relPath} as it is now, replacing its own, changes made here included.`,
                 'Re-import',
               )
               if (!yes) return
@@ -251,7 +251,7 @@ export function ItemRow({ item, songs, fix }: { item: Item; songs: Map<string, S
                 const unmatched = done.unresolved.length
                 showToast(
                   `Re-imported ${plural(done.entries, 'entry', 'entries')} into ${d.playlistName}` +
-                    (unmatched ? ` · ${unmatched} matched no Song` : ''),
+                    (unmatched ? ` · ${unmatched} matched no song` : ''),
                 )
               })
             }}
@@ -371,7 +371,7 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
         <>
           <SongLabel song={songs.get(d.song)} id={d.song} />
           <span className="small">
-            Couldn't write {d.fields.map(fieldName).join(', ') || 'its Tags'}: {d.reason}
+            Couldn't write {d.fields.map(fieldName).join(', ') || 'its tags'}: {d.reason}
             <span className="muted"> · {date(d.attemptedAt)}</span>
           </span>
         </>
@@ -380,7 +380,7 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
       return (
         <>
           <SongLabel song={songs.get(d.song)} id={d.song} />
-          {item.kind === 'loose_track' && <span className="small muted">Loose track: add an Album?</span>}
+          {item.kind === 'loose_track' && <span className="small muted">Loose track: add an album?</span>}
         </>
       )
     case 'unimportable':
@@ -396,8 +396,8 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
           <SongLabel song={songs.get(d.song)} id={d.song} />
           <span className="small muted">
             Last seen {date(d.lastSeenAt)}
-            {d.playlists > 0 && ` · in ${plural(d.playlists, 'Playlist')}`}
-            {d.copies.length > 0 && ` · ${plural(d.copies.length, 'other copy', 'other copies')} of its Recording`}
+            {d.playlists > 0 && ` · in ${plural(d.playlists, 'playlist')}`}
+            {d.copies.length > 0 && ` · ${plural(d.copies.length, 'other copy', 'other copies')} of its recording`}
           </span>
         </>
       )
@@ -407,7 +407,7 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
           <span className="ell">
             <code className="crate-entry">{d.relPath}</code>
           </span>
-          <span className="small muted">This file could be any of these Songs. Which is it?</span>
+          <span className="small muted">This file could be any of these songs. Which is it?</span>
           <ul className="crate-choices">
             {d.candidates.map((id) => (
               <li key={id}>
@@ -445,7 +445,7 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
       return (
         <>
           <code className="crate-entry ell">{d.entry}</code>
-          <span className="small muted">Entry {d.ord + 1} of {d.relPath} matched no Song</span>
+          <span className="small muted">Entry {d.ord + 1} of {d.relPath} matched no song</span>
         </>
       )
     case 'byHand':
@@ -475,7 +475,7 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
             {d.spellings.map((s) => (
               <li key={s.value}>
                 <span className="crate-spelling">“{s.value}”</span>
-                <span className="small muted">{plural(s.songs, 'Song')}</span>
+                <span className="small muted">{plural(s.songs, 'song')}</span>
                 {fix && !item.dismissed && (
                   <FixButton
                     fix={fix}
@@ -496,7 +496,7 @@ function Body({ item, songs, fix }: { item: Item; songs: Map<string, SongRow>; f
           <SongLabel song={songs.get(d.song)} id={d.song} />
           <span className="small">
             {fieldName(d.field)}: “{d.value}” has {d.joiners.map((j) => `“${j.trim()}”`).join(', ')}, which isn't a
-            Separator
+            separator
           </span>
         </>
       )
@@ -536,7 +536,7 @@ function SplitButton({ joiner, facet, song, fix }: { joiner: string; facet: api.
               void fix.run(() => api.splitOn(facet, joiner, { type: 'library' }))
             }}
           >
-            For every Song
+            For every song
           </MenuItem>
           <MenuItem
             onSelect={() => {
@@ -544,7 +544,7 @@ function SplitButton({ joiner, facet, song, fix }: { joiner: string; facet: api.
               void fix.run(() => api.splitOn(facet, joiner, { type: 'song', song }))
             }}
           >
-            For this Song only
+            For this song only
           </MenuItem>
         </Menu>
       )}
@@ -570,7 +570,7 @@ function MissingFixes({
 }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const row = songs.get(song)
-  const name = row ? songName(row) : 'this Song'
+  const name = row ? songName(row) : 'this song'
   async function relink() {
     const folder = row ? parentFolder(row.relPath) : ''
     const root = fix.rootFolder
@@ -587,7 +587,7 @@ function MissingFixes({
     const playlists = item.detail.type === 'missing' ? item.detail.playlists : 0
     const yes = await ask(
       `Remove ${name}?`,
-      `It leaves the Library${playlists ? ` and ${plural(playlists, 'Playlist')}` : ''}. Its Plays stay in Listening History.`,
+      `It leaves the library${playlists ? ` and ${plural(playlists, 'playlist')}` : ''}. Its plays stay in listening history.`,
       'Remove',
     )
     if (yes) void fix.run(() => api.remove([song]))

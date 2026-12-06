@@ -46,7 +46,7 @@ export function Side({
   /** A word on what this side is ("Original"), if any. */
   caption?: string
 }) {
-  if (!song) return <div className="crate-link-side muted">A Song no longer in the Library</div>
+  if (!song) return <div className="crate-link-side muted">A song no longer in the library</div>
   const length = formatDuration(song.durationMs)
   return (
     <div className="crate-link-side" aria-label={songName(song)} role="group">
@@ -71,7 +71,7 @@ export function Side({
             </Link>
           </>
         ) : (
-          <span className="muted">on no Album</span>
+          <span className="muted">on no album</span>
         )}
       </span>
       {length && <span className="small muted">{length}</span>}

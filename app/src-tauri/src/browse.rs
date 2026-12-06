@@ -98,7 +98,7 @@ pub async fn browse_play(
     let from = source.clone();
     let songs = read(&state, move |l| browse::queue_songs(l, &from))
         .await?
-        .ok_or("only an Album, Artist, Genre or Style can be played from here")?;
+        .ok_or("only an album, artist, genre or style can be played from here")?;
     with_queue(Arc::clone(&state), move |_, q| {
         if shuffle {
             q.shuffle_play(songs, source);
@@ -117,7 +117,7 @@ pub async fn browse_play(
 pub async fn browse_add_to_queue(source: QueueSource, state: Shared<'_>) -> Result<usize, String> {
     let songs = read(&state, move |l| browse::queue_songs(l, &source))
         .await?
-        .ok_or("only an Album, Artist, Genre or Style can be queued from here")?;
+        .ok_or("only an album, artist, genre or style can be queued from here")?;
     let added = songs.len();
     with_queue(Arc::clone(&state), move |_, q| {
         q.add_to_queue(songs);

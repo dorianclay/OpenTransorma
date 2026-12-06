@@ -44,22 +44,22 @@ export function AddToPlaylistMenu({
   }
 
   return (
-    <Menu at={at} label="Add to Playlist" onClose={onClose} role="dialog">
+    <Menu at={at} label="Add to playlist" onClose={onClose} role="dialog">
       <div className="pl-menu-heading">
-        Add {songs.length === 1 ? 'Song' : `${songs.length} Songs`} to Playlist
+        Add {songs.length === 1 ? 'song' : `${songs.length} songs`} to playlist
       </div>
       <input
         className="pl-menu-filter"
-        aria-label="Find a Playlist"
-        placeholder="Find a Playlist…"
+        aria-label="Find a playlist"
+        placeholder="Find a playlist…"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
-      <div role="menu" aria-label={filter.trim() ? 'Matching Playlists' : 'Recent Playlists'}>
+      <div role="menu" aria-label={filter.trim() ? 'Matching playlists' : 'Recent playlists'}>
         {all === null ? (
           <div className="pl-menu-note muted">Loading…</div>
         ) : shown.length === 0 && all.length > 0 ? (
-          <div className="pl-menu-note muted">No Playlist matches.</div>
+          <div className="pl-menu-note muted">No playlist matches.</div>
         ) : (
           shown.map((p) => (
             <MenuItem key={p.id} onSelect={() => pick(p)}>
@@ -74,7 +74,7 @@ export function AddToPlaylistMenu({
             newPlaylist(songs)
           }}
         >
-          New Playlist…
+          New playlist…
         </MenuItem>
       </div>
     </Menu>

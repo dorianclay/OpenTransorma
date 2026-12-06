@@ -124,8 +124,8 @@ export function KindGroup({
 
   async function markAllReviewed() {
     const yes = await ask(
-      'Mark every New Song reviewed?',
-      `${plural(count, 'Song')} leave${count === 1 ? 's' : ''} New.`,
+      'Mark every new song reviewed?',
+      `${plural(count, 'song')} leave${count === 1 ? 's' : ''} new.`,
       'Mark all reviewed',
     )
     if (yes) void groupFix.run(() => api.markReviewed(null))
@@ -133,8 +133,8 @@ export function KindGroup({
 
   async function removeChosen() {
     const yes = await ask(
-      `Remove ${plural(chosenSongs.length, 'Missing Song')}?`,
-      'They leave the Library and its Playlists. Their Plays stay in Listening History.',
+      `Remove ${plural(chosenSongs.length, 'missing song')}?`,
+      'They leave the library and its playlists. Their plays stay in listening history.',
       'Remove',
     )
     if (yes) void run(chosenSubjects, () => api.remove(chosenSongs))

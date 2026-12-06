@@ -206,7 +206,7 @@ async fn with_queue(
     blocking(move || {
         {
             let mut guard = state.queue.lock().unwrap();
-            let controller = guard.as_mut().ok_or("no Library is open")?;
+            let controller = guard.as_mut().ok_or("no library is open")?;
             f(&state.library, controller)?;
         }
         queue_view(&state)

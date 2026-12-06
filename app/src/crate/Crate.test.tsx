@@ -222,7 +222,7 @@ beforeEach(() => {
       case 'version_unlink':
         return { song: args!.song, other: args!.other, removed: [] }
       case 'crate_add_by_hand':
-        if (status.state === 'open' && status.readOnly) throw 'the Library is open read-only'
+        if (status.state === 'open' && status.readOnly) throw 'the library is open read-only'
         return (args!.songs as string[]).length
       default:
         return null
@@ -308,18 +308,18 @@ describe('Housekeeping Crate', () => {
     emit('crate-changed')
     await userEvent.click(await within(needs).findByRole('button', { name: 'Remove' }))
     const dialog = screen.getByRole('dialog', { name: 'Remove Song m?' })
-    expect(dialog).toHaveTextContent('It leaves the Library and 2 Playlists. Its Plays stay in Listening History.')
+    expect(dialog).toHaveTextContent('It leaves the library and 2 playlists. Its plays stay in listening history.')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     expect(called('crate_remove')).toEqual([{ songs: ['m'] }])
   })
 
   it('lists unmatched playlist entries under their Playlist, with Find… and Remove entry', async () => {
     renderCrate()
-    const list = await waitFor(() => kindList('Playlist entries that matched no Song'))
+    const list = await waitFor(() => kindList('Playlist entries that matched no song'))
     expect(within(list).getAllByRole('link', { name: 'Mix' })).toHaveLength(1)
 
     await userEvent.click(within(list).getAllByRole('button', { name: 'Find…' })[0])
-    const dialog = screen.getByRole('dialog', { name: 'Find the Song for this entry' })
+    const dialog = screen.getByRole('dialog', { name: 'Find the song for this entry' })
     expect(within(dialog).getByRole('textbox')).toHaveValue('Lost Song')
     await userEvent.click(await within(dialog).findByRole('button', { name: /Lost Song/ }))
     expect(called('crate_find_entry')).toEqual([{ subject: '1:Mix.m3u8', song: 'found' }])
@@ -332,7 +332,7 @@ describe('Housekeeping Crate', () => {
 
   it('dismisses an item, and the Dismissed filter shows dismissed ones to undismiss', async () => {
     renderCrate()
-    const list = await waitFor(() => kindList('Missing Songs'))
+    const list = await waitFor(() => kindList('Missing songs'))
     await userEvent.click(within(list).getByRole('button', { name: 'Dismiss' }))
     expect(called('crate_dismiss')).toEqual([{ kind: 'missing', subjects: ['m'] }])
 
@@ -348,7 +348,7 @@ describe('Housekeeping Crate', () => {
     renderCrate()
     await screen.findByRole('region', { name: 'New' })
     await openSection('New')
-    const list = await waitFor(() => kindList('New Songs'))
+    const list = await waitFor(() => kindList('New songs'))
     const boxes = within(list).getAllByRole('checkbox', { name: 'Select' })
     await userEvent.click(boxes[0])
     await userEvent.click(boxes[2])
@@ -379,10 +379,10 @@ describe('Housekeeping Crate', () => {
   it('shows the Crate of a read-only Library with its fixes off, saying why', async () => {
     status = { ...OPEN, readOnly: { reason: 'openElsewhere', deviceName: 'Studio Mac' } }
     renderCrate()
-    expect(await screen.findByText('Fixes are off: Studio Mac has this Library open for changes.')).toBeInTheDocument()
+    expect(await screen.findByText('Fixes are off: Studio Mac has this library open for changes.')).toBeInTheDocument()
     const retry = await within(section('Problems')).findByRole('button', { name: 'Retry write' })
     expect(retry).toBeDisabled()
-    expect(retry).toHaveAttribute('title', 'Fixes are off: Studio Mac has this Library open for changes.')
+    expect(retry).toHaveAttribute('title', 'Fixes are off: Studio Mac has this library open for changes.')
     expect(within(section('Needs a decision')).getByRole('button', { name: 'Relink…' })).toBeDisabled()
   })
 
@@ -420,7 +420,7 @@ describe('Housekeeping Crate', () => {
     expect(called('crate_split_on')).toEqual([{ facet: 'artist', joiner: ' feat. ', scope: { type: 'library' } }])
     emit('crate-changed')
     await userEvent.click(await screen.findByRole('button', { name: 'More ways to split on “feat.”' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'For this Song only' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'For this song only' }))
     expect(called('crate_split_on').at(-1)).toEqual({
       facet: 'artist',
       joiner: ' feat. ',
@@ -447,7 +447,7 @@ describe('Housekeeping Crate', () => {
       ],
     }
     renderCrate()
-    const kind = await screen.findByRole('region', { name: /Same Recording\?/ })
+    const kind = await screen.findByRole('region', { name: /Same recording\?/ })
     expect(within(kind).getByText(LINK_INTRO)).toBeInTheDocument()
 
     const sides = await within(kind).findAllByRole('group', { name: '360' })
@@ -459,7 +459,7 @@ describe('Housekeeping Crate', () => {
     expect(within(a).getByText('2:13')).toBeInTheDocument()
     // Same Titles: the file names tell them apart.
     expect(within(a).getByText('01 360.flac')).toBeInTheDocument()
-    expect(within(b).getByText('on no Album')).toBeInTheDocument()
+    expect(within(b).getByText('on no album')).toBeInTheDocument()
     expect(within(b).getByText('2:14')).toBeInTheDocument()
     expect(within(b).getByText('360.mp3')).toBeInTheDocument()
 
@@ -486,11 +486,11 @@ describe('Housekeeping Crate', () => {
     })
     active = { recording_suggestion: [pair] }
     renderCrate()
-    const kind = await screen.findByRole('region', { name: /Same Recording\?/ })
+    const kind = await screen.findByRole('region', { name: /Same recording\?/ })
     await within(kind).findAllByRole('group', { name: '360' })
 
     await userEvent.click(within(kind).getByRole('button', { name: 'Accept link' }))
-    const accepted = await screen.findByText('Linked “360” and “360” as one Recording')
+    const accepted = await screen.findByText('Linked “360” and “360” as one recording')
     expect(within(kind).queryByRole('button', { name: 'Accept link' })).toBeNull()
     await userEvent.click(within(accepted.parentElement!).getByRole('button', { name: 'Undo' }))
     expect(called('recording_undo')).toEqual([{ undo: { song: 'r1', other: 'r2', removed: [] } }])
@@ -498,7 +498,7 @@ describe('Housekeeping Crate', () => {
     // The suggestion comes back when the Crate reads again.
     emit('crate-changed')
     await userEvent.click(await within(kind).findByRole('button', { name: 'Reject link' }))
-    const rejected = await screen.findByText('Marked “360” and “360” as different Recordings')
+    const rejected = await screen.findByText('Marked “360” and “360” as different recordings')
     await userEvent.click(within(rejected.parentElement!).getByRole('button', { name: 'Undo' }))
     expect(called('recording_undo')).toHaveLength(2)
   })
@@ -527,7 +527,7 @@ describe('Housekeeping Crate', () => {
 
     await userEvent.click(within(kind).getByText('What does a version link do?'))
     for (const line of VERSION_EXPLAINED) expect(within(kind).getByText(line)).toBeVisible()
-    expect(within(kind).getByText(/Plays, Swap in and Recording grouping are unaffected/)).toBeInTheDocument()
+    expect(within(kind).getByText(/Plays, Swap in and recording grouping are unaffected/)).toBeInTheDocument()
     expect(within(kind).getByText(/“Other versions”/)).toBeInTheDocument()
 
     await userEvent.click(within(kind).getByRole('button', { name: 'Accept link' }))
@@ -549,7 +549,7 @@ describe('Housekeeping Crate', () => {
       ],
     }
     renderCrate()
-    const kind = await screen.findByRole('region', { name: /Same Recording\?/ })
+    const kind = await screen.findByRole('region', { name: /Same recording\?/ })
     await within(kind).findByRole('group', { name: 'Song a' })
     expect(within(kind).queryByText('a.mp3')).toBeNull()
   })
@@ -608,7 +608,7 @@ describe('Housekeeping Crate', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Download & read all…' }))
     expect(called('crate_download_size')).toEqual([{ songs: null }])
-    const dialog = await screen.findByRole('dialog', { name: 'Download & read 2 Songs?' })
+    const dialog = await screen.findByRole('dialog', { name: 'Download & read 2 songs?' })
     expect(dialog).toHaveTextContent('2 files (1.9 GB) will be downloaded from the cloud')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Download & read' }))
     expect(called('crate_download_and_read')).toEqual([{ songs: null }])
@@ -625,9 +625,9 @@ describe('Housekeeping Crate', () => {
     expect(called('crate_cancel_download')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Cancelling…' })).toBeDisabled()
     await act(async () => finishDownload({ ...progress(2), done: 1, read: 1, cancelled: true }))
-    expect(await screen.findByText('Read 1 Song · cancelled with 1 to go')).toBeInTheDocument()
+    expect(await screen.findByText('Read 1 song · cancelled with 1 to go')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'OK' }))
-    expect(screen.queryByText(/Read 1 Song/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Read 1 song/)).not.toBeInTheDocument()
   })
 
   it('downloads and reads the selected Songs, and reports those it could not read', async () => {
@@ -650,7 +650,7 @@ describe('Housekeeping Crate', () => {
         notRead: [{ song: 'x', relPath: 'x.flac', result: { type: 'notRead', reason: 'The network connection was lost' } }],
       }),
     )
-    expect(await screen.findByText('Read 0 Songs · 1 not read: The network connection was lost')).toBeInTheDocument()
+    expect(await screen.findByText('Read 0 songs · 1 not read: The network connection was lost')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'OK' }))
   })
 
@@ -707,11 +707,11 @@ describe('Housekeeping Crate', () => {
         <PlaylistOverlays />
       </RouterProvider>,
     )
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to Housekeeping Crate…' }))
-    const dialog = screen.getByRole('dialog', { name: 'Add 2 Songs to Housekeeping Crate' })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to housekeeping crate…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add 2 songs to housekeeping crate' })
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Note (optional)' }), 'wrong year{Enter}')
     expect(called('crate_add_by_hand')).toEqual([{ songs: ['a', 'b'], note: 'wrong year' }])
-    expect(await screen.findByText('Added 2 Songs to the Housekeeping Crate')).toBeInTheDocument()
+    expect(await screen.findByText('Added 2 songs to the housekeeping crate')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -723,9 +723,9 @@ describe('Housekeeping Crate', () => {
         <PlaylistOverlays />
       </RouterProvider>,
     )
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to Housekeeping Crate…' }))
-    const dialog = screen.getByRole('dialog', { name: 'Add to Housekeeping Crate' })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to housekeeping crate…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add to housekeeping crate' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('the Library is open read-only')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('the library is open read-only')
   })
 })

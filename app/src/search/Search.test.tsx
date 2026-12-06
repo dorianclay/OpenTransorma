@@ -85,7 +85,7 @@ describe('the search drop-down', () => {
     const group = (name: string) => within(within(list).getByRole('group', { name })).getAllByRole('option')
     expect(group('Artists').map((o) => o.textContent)).toEqual(['Daft Punk'])
     expect(group('Albums').map((o) => o.textContent)).toEqual(['DiscoveryDaft Punk'])
-    expect(group('Songs').map((o) => o.textContent)).toEqual(['One More TimeDaft Punk', 'Digital Love (Missing)Daft Punk'])
+    expect(group('Songs').map((o) => o.textContent)).toEqual(['One More TimeDaft Punk', 'Digital Love (missing)Daft Punk'])
     expect(within(list).getByRole('option', { name: 'Show all results for “daft”' })).toBeInTheDocument()
     expect(searches()).toEqual([
       ['search_library', { query: 'daft', limits: { songs: 6, artists: 4, albums: 4 }, latestOnly: true }],
@@ -244,7 +244,7 @@ describe('the results page', () => {
     expect(within(artists).getByRole('link', { name: 'Daft Punk' })).toBeInTheDocument()
     const songs = screen.getByRole('table', { name: 'Songs' })
     const missing = within(songs).getByRole('cell', { name: /^Digital Love/ })
-    expect(within(missing).getByText('(Missing)')).toBeInTheDocument()
+    expect(within(missing).getByText('(missing)')).toBeInTheDocument()
     expect(searches()).toEqual([
       ['search_library', { query: 'daft', limits: { songs: 500, artists: 30, albums: 30 }, latestOnly: false }],
     ])
@@ -263,19 +263,19 @@ describe('the results page', () => {
   it('says how many Songs it shows when more match', async () => {
     answers.daft = { ...DAFT, moreSongs: true }
     showPage('daft')
-    expect(await screen.findByText(/Showing the best 2 Songs\./)).toBeInTheDocument()
+    expect(await screen.findByText(/Showing the best 2 songs\./)).toBeInTheDocument()
   })
 
   it('offers "Did you mean" when nothing matches', async () => {
     showPage('jornee')
-    expect(await screen.findByText('Nothing in your Library matches “jornee”.')).toBeInTheDocument()
+    expect(await screen.findByText('Nothing in your library matches “jornee”.')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('link', { name: 'Journée' }))
     expect(route()).toEqual({ view: 'search', query: 'Journée' })
   })
 
   it('asks for a Library when none is open, without searching', async () => {
     showPage('daft', { state: 'noLibrary' })
-    expect(screen.getByText('Open a Library to search it.')).toBeInTheDocument()
+    expect(screen.getByText('Open a library to search it.')).toBeInTheDocument()
     await act(async () => {})
     expect(searches()).toHaveLength(0)
   })

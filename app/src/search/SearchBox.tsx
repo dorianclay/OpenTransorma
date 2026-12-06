@@ -173,7 +173,7 @@ export function SearchBox() {
         ref={input}
         type="search"
         aria-label="Search"
-        placeholder="Search Songs, Artists, Albums, Styles…  /"
+        placeholder="Search songs, artists, albums, styles…  /"
         value={query}
         onChange={(e) => changeQuery(e.target.value)}
         onFocus={() => setFocused(true)}
@@ -314,8 +314,8 @@ function optionContent(
       )
     case 'song': {
       const { song } = option
-      // Marked as the Files view marks them: (Missing), (Unimportable)…
-      const status = song.status === 'present' ? '' : song.status[0].toUpperCase() + song.status.slice(1)
+      // Marked as the Files view marks them: (missing), (unimportable)…
+      const status = song.status === 'present' ? '' : song.status
       return item(
         i,
         <>

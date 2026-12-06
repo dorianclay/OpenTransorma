@@ -373,7 +373,7 @@ describe('the Import page', () => {
     act(() => editStaged(['a']))
     const dialog = await screen.findByRole('dialog', { name: 'Edit tags' })
     expect(calls('import_editor_view')).toEqual([{ files: ['a'] }])
-    expect(within(dialog).queryByText('Separator for this Song…')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('Separator for this song…')).not.toBeInTheDocument()
     const title = within(dialog).getByLabelText('Title')
     await userEvent.clear(title)
     await userEvent.type(title, 'New')

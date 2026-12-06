@@ -95,7 +95,7 @@ fn with_staging<R>(
 ) -> Result<R, String> {
     let (id, _) = open_library(&state.library)?;
     let mut guard = staging_of(slot, &state.data, id).map_err(err)?;
-    let staging = guard.as_mut().ok_or("no Library is open")?;
+    let staging = guard.as_mut().ok_or("no library is open")?;
     f(staging).map_err(err)
 }
 
@@ -155,7 +155,7 @@ pub async fn import_add(
         // Read without holding the staging: it takes a while.
         let read = import::read_paths(&paths, &root, &staged);
         let mut guard = staging_of(&slot, &state.data, id).map_err(err)?;
-        let staging = guard.as_mut().ok_or("no Library is open")?;
+        let staging = guard.as_mut().ok_or("no library is open")?;
         staging.add_read(read).map_err(err)
     })
     .await?;
@@ -187,7 +187,7 @@ pub async fn import_add_contents(
     let report = blocking(move || {
         let (id, _) = open_library(&state.library)?;
         let mut guard = staging_of(&slot, &state.data, id).map_err(err)?;
-        let staging = guard.as_mut().ok_or("no Library is open")?;
+        let staging = guard.as_mut().ok_or("no library is open")?;
         staging.add_contents(&name, &bytes).map_err(err)
     })
     .await?;
@@ -395,7 +395,7 @@ fn save_staged(
     let files: Vec<Uuid> = request.songs.iter().map(|s| s.0).collect();
     let targets = {
         let mut guard = staging_of(slot, &state.data, id).map_err(err)?;
-        let staging = guard.as_mut().ok_or("no Library is open")?;
+        let staging = guard.as_mut().ok_or("no library is open")?;
         staging.prepare_edit(&files).map_err(err)?
     };
     let mut request = request;
@@ -409,7 +409,7 @@ fn save_staged(
         let outcome = job.write(plan.allow_downloads);
         let report = {
             let mut guard = staging_of(slot, &state.data, id).map_err(err)?;
-            let staging = guard.as_mut().ok_or("no Library is open")?;
+            let staging = guard.as_mut().ok_or("no library is open")?;
             staging.record_edit(job, outcome).map_err(err)?
         };
         summary.add(report);
