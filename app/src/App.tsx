@@ -14,6 +14,7 @@ import type { Player } from './player'
 import type { Route } from './routes'
 import { RouterProvider } from './router'
 import { routePath, useRouter } from './routes'
+import { ScrollPage } from './ScrollPage'
 import { LibraryNotice, LibraryPrompt } from './shell/LibraryStatus'
 import { NowPlayingSidebar } from './shell/NowPlaying'
 import { PlayerNoticeToast } from './shell/PlayerNoticeToast'
@@ -68,10 +69,10 @@ function Shell() {
         <main className="main">
           <Tabs />
           <LibraryNotice status={library.status} />
-          {/* Keyed by route so each page starts scrolled to the top. */}
-          <div className={route.view === 'files' || route.view === 'playlist' || fillsPage(route) ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
+          {/* Keyed by route so each page starts scrolled to the top (Back and Forward restore it: scroll.tsx). */}
+          <ScrollPage className={route.view === 'files' || route.view === 'playlist' || fillsPage(route) ? 'page page-fill' : 'page scroll'} key={routePath(route)}>
             <View route={route} player={player} library={library} coreVersion={coreVersion} />
-          </div>
+          </ScrollPage>
         </main>
         <NowPlayingSidebar player={player} open={rightOpen} tab={rightTab} onTab={setRightTab} />
       </div>

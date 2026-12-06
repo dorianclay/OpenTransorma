@@ -1,8 +1,10 @@
 // The pieces Browse views share: tiles (an Album with its artwork, or an Artist,
 // Genre or Style), shelves of tiles, the full-width header every entity page opens
 // with, and its Play / Shuffle play / Add to Queue buttons.
+import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from '../router'
+import { useScrollRestore } from '../scroll'
 import { Icon } from '../shell/Icon'
 import type { PlaySource, Tile } from './api'
 import { initials, useArtwork } from './artwork'
@@ -43,15 +45,24 @@ export function Shelf({ title, kind, tiles, empty }: { title: string; kind: Tile
       {tiles.length === 0 ? (
         <p className="muted small">{empty}</p>
       ) : (
-        <ul className="shelf-row">
-          {tiles.map((t) => (
-            <li key={t.key}>
-              <TileCard kind={kind} tile={t} />
-            </li>
-          ))}
-        </ul>
+        <ShelfRow title={title} kind={kind} tiles={tiles} />
       )}
     </section>
+  )
+}
+
+/** A shelf's tiles, in one row that scrolls sideways; Back and Forward keep how far. */
+function ShelfRow({ title, kind, tiles }: { title: string; kind: TileKind; tiles: Tile[] }) {
+  const ref = useRef<HTMLUListElement>(null)
+  useScrollRestore(`shelf:${title}`, true, { element: ref })
+  return (
+    <ul ref={ref} className="shelf-row">
+      {tiles.map((t) => (
+        <li key={t.key}>
+          <TileCard kind={kind} tile={t} />
+        </li>
+      ))}
+    </ul>
   )
 }
 

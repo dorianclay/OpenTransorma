@@ -1,6 +1,7 @@
 // Home: artwork-forward shelves of what is new, what was played lately, and the
 // biggest Genres. With nothing to browse, it leads to adding a Library instead.
 import type { Library } from '../library'
+import { useScrollRestore } from '../scroll'
 import { AddLibrary } from './AddLibrary'
 import * as browse from './api'
 import { useLoad } from './load'
@@ -8,6 +9,7 @@ import { Shelf } from './tiles'
 
 export function HomePage({ coreVersion, library }: { coreVersion: string | null; library: Library }) {
   const { data: home, loading } = useLoad(browse.home)
+  useScrollRestore('page', !loading)
   const empty = home && !home.recentlyAdded.length && !home.recentlyPlayed.length && !home.genres.length
 
   return (

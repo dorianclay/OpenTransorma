@@ -22,6 +22,8 @@ The top bar holds only the Playlists toggle, Back and Forward on the left, Setti
 
 **Song rows** follow one rule in every Song table (Files, the Album, Artist, Genre and Style pages, search results, Playlists; #136, `app/src/views/SongTable.tsx` and `FileTree.tsx`): a click selects the row (Cmd/Ctrl-click adds or removes one, Shift-click selects a range), and a **double-click or Enter plays** from that Song with the page's Queue source. Space on a focused row selects it. The pages' Play and Shuffle play buttons stay.
 
+**Back and Forward restore the scroll position** (#137, `app/src/scroll.ts`): each history entry keeps, for the app session, where its page was scrolled: the page itself, the Home shelves (sideways), and each virtualized list (the Song tables, the grids, the Files tree) by its first visible row and how far into it. Going Back or Forward to the entry puts them back once the page's data has loaded, so a virtualized list lands on the same rows; when content still arrives after that (a Crate section's items), it keeps trying for up to two seconds, until the user scrolls. A new navigation, even to a page visited before, starts at the top. A page opts in with `useScrollRestore(key, ready)`; the router keys snapshots by history entry, not route. A Song a route highlights (an Album opened from search, Show in Files) is selected again but not scrolled to when a position is restored.
+
 ## Rules that apply everywhere
 
 1. **Tags are the ground truth.** The Library Database caches them and owns only what files can't hold.
