@@ -4,7 +4,7 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the engine c
 
 ## The Queue
 
-- **One flat Queue**, always visible and reorderable in the right sidebar under the now-playing details.
+- **One flat Queue**, reorderable, on the right sidebar's **Queue** tab.
 - **Play** on any Song in a list **replaces** the Queue with that whole list, in the order shown, starting at that Song. A toast offers **"Queue replaced · Undo"**.
 - **Play next** inserts the Song right after the current one. **Add to Queue** appends it to the end.
 - **Starting order**, which always matches what the user was looking at:
@@ -18,7 +18,9 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the engine c
 
 ### In the right sidebar
 
-- **Now playing** comes first: the artwork embedded in the file (the front cover, else the first picture; never read from a Cloud-only file, since that would download it), the title, jump-links to its Artists, Album, Genres and Styles and to its folder, and its Tags under **Tag details**.
+- **Two tabs** (#130): **Details** (the Song playing now) and the Queue, its tab labelled with the count: "Queue: 12 songs", "Queue: 1 song", or just "Queue" when it's empty (the panel then says "The queue is empty."). There is no separate count line. Only the chosen tab's panel is drawn; the Queue scrolls to the current Song each time its tab is opened. Left/Right, Home and End move between the tabs.
+- **Opening it:** the top bar's right-hand button (after Settings, a panel-right glyph mirroring the Playlists toggle) shows or hides the sidebar on whichever tab it was on. The player bar's **Queue** button (list lines with a small play triangle) opens it straight on the Queue tab, or closes it when it's already open on the Queue. Whether it's open (`opentransorma.sidebar.right`) and which tab is chosen (`opentransorma.sidebar.right.tab`, Details by default) are kept per device.
+- **Details:** the artwork embedded in the file (the front cover, else the first picture; never read from a Cloud-only file, since that would download it), the title, jump-links to its Artists, Album, Genres and Styles and to its folder, and its Tags under **Tag details**.
 - **Clicking** any entry, played or not, plays it. Each entry can be **removed**.
 - **Reordering:** drag an entry by its handle, or focus the handle and press Up/Down. Escape cancels a drag. The current Song stays current wherever it is moved.
 - **"Queue replaced · Undo"** shows for 8 seconds after Play, and only when there was a Queue to replace (Play into an empty Queue offers nothing). Undo works until the Queue is next edited (Play next, Add to Queue, moving or removing), whether or not the toast is still up.

@@ -681,6 +681,7 @@ describe("Adding Songs", () => {
           : base(cmd, args),
     );
     render(<App />);
+    await userEvent.click(screen.getByRole("tab", { name: /^Queue/ }));
     const button = await screen.findByRole("button", {
       name: "Save Queue as Playlist",
     });

@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SongDetails } from '../api'
 import type { Player } from '../player'
 import { RouterProvider } from '../router'
 import { useRouter } from '../routes'
 import { NowPlayingSidebar } from './NowPlaying'
+import type { RightTab } from './rightSidebar'
+import { queueTabLabel } from './rightSidebar'
 import { entry, fakePlayer, songRow } from './testing'
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }))
@@ -57,17 +60,23 @@ function Where() {
   return <output aria-label="Route">{JSON.stringify(route)}</output>
 }
 
-function show(player: Player) {
+/** The sidebar with its tab kept in state, as the app keeps it. */
+function Sidebar({ player, tab: initial }: { player: Player; tab: RightTab }) {
+  const [tab, setTab] = useState(initial)
+  return <NowPlayingSidebar player={player} open tab={tab} onTab={setTab} />
+}
+
+function show(player: Player, tab: RightTab = 'details') {
   return render(
     <RouterProvider>
-      <NowPlayingSidebar player={player} open />
+      <Sidebar player={player} tab={tab} />
       <Where />
     </RouterProvider>,
   )
 }
 
 const route = () => JSON.parse(screen.getByRole('status', { name: 'Route' }).textContent!)
-const nowPlaying = () => screen.getByRole('region', { name: 'Now playing' })
+const nowPlaying = () => screen.getByRole('tabpanel', { name: 'Details' })
 const queueList = () => screen.getByRole('list', { name: 'Queue' })
 const rows = () => within(queueList()).getAllByRole('listitem')
 
@@ -105,7 +114,41 @@ describe('Now playing', () => {
 
     show(fakePlayer())
     expect(within(nowPlaying()).getByText('Nothing playing.')).toBeInTheDocument()
-    expect(screen.getByText('The Queue is empty.')).toBeInTheDocument()
+  })
+})
+
+describe('Tabs', () => {
+  it('counts the Songs in the Queue tab, singular for one and bare when empty', () => {
+    expect(queueTabLabel(0)).toBe('Queue')
+    expect(queueTabLabel(1)).toBe('Queue: 1 song')
+    expect(queueTabLabel(12)).toBe('Queue: 12 songs')
+    expect(queueTabLabel(1234)).toBe('Queue: 1,234 songs')
+  })
+
+  it('switches between Details and the Queue, by click or arrow key, drawing only the chosen one', async () => {
+    show(fakePlayer({ entries: [entry(1), entry(2)], current }))
+    const details = screen.getByRole('tab', { name: 'Details' })
+    const queue = screen.getByRole('tab', { name: 'Queue: 2 songs' })
+    expect(details).toHaveAttribute('aria-selected', 'true')
+    expect(queue).toHaveAttribute('aria-selected', 'false')
+    expect(screen.queryByRole('list', { name: 'Queue' })).not.toBeInTheDocument()
+
+    await userEvent.click(queue)
+    expect(queue).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tabpanel', { name: 'Queue: 2 songs' })).toBeInTheDocument()
+    expect(await within(queueList()).findByText('Song s1')).toBeInTheDocument()
+    expect(screen.queryByRole('tabpanel', { name: 'Details' })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(queue, { key: 'ArrowLeft' })
+    expect(details).toHaveAttribute('aria-selected', 'true')
+    expect(details).toHaveFocus()
+    expect(nowPlaying()).toBeInTheDocument()
+  })
+
+  it('says the queue is empty, with a bare Queue tab', () => {
+    show(fakePlayer(), 'queue')
+    expect(screen.getByRole('tab', { name: 'Queue' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('The queue is empty.')).toBeInTheDocument()
   })
 })
 
@@ -113,7 +156,7 @@ describe('Queue', () => {
   const four = () => [entry(1), entry(2), entry(3, { flag: 'missing' }), entry(9)]
 
   it('lists every entry by name, played ones greyed out above the current one', async () => {
-    show(fakePlayer({ entries: four(), currentIndex: 1, current: songRow('s2', 'Song s2'), status: 'playing' }))
+    show(fakePlayer({ entries: four(), currentIndex: 1, current: songRow('s2', 'Song s2'), status: 'playing' }), 'queue')
 
     expect(await within(queueList()).findByText('Song s1')).toBeInTheDocument()
     expect(invoke).toHaveBeenCalledWith('songs_by_id', { ids: ['s1', 's2', 's3', 's9'] })
@@ -124,12 +167,13 @@ describe('Queue', () => {
     expect(third).toHaveTextContent('Song s3 (Missing)')
     // Not in the Library any more.
     expect(fourth).toHaveTextContent('Unknown Song')
-    expect(screen.getByText('4 Songs in the Queue.')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Queue: 4 songs' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText(/in the Queue/i)).not.toBeInTheDocument()
   })
 
   it('plays a clicked entry, played or not, but leaves the playing one alone', async () => {
     const player = fakePlayer({ entries: four(), currentIndex: 1, status: 'playing' })
-    show(player)
+    show(player, 'queue')
     await within(queueList()).findByText('Song s1')
 
     await userEvent.click(within(queueList()).getByRole('button', { name: /^Song s1/ }))
@@ -142,14 +186,14 @@ describe('Queue', () => {
 
   it('removes an entry', async () => {
     const player = fakePlayer({ entries: four() })
-    show(player)
+    show(player, 'queue')
     await userEvent.click(await screen.findByRole('button', { name: 'Remove Song s2 from the Queue' }))
     expect(player.remove).toHaveBeenCalledWith('e2')
   })
 
   it('reorders by dragging an entry onto another', async () => {
     const player = fakePlayer({ entries: four() })
-    show(player)
+    show(player, 'queue')
     const grip = await screen.findByRole('button', { name: 'Move Song s1' })
     const target = rows()[2]
     const elementFromPoint = vi.fn(() => target)
@@ -171,7 +215,7 @@ describe('Queue', () => {
 
   it('cancels a drag with Escape, and a drop in place moves nothing', async () => {
     const player = fakePlayer({ entries: four() })
-    show(player)
+    show(player, 'queue')
     const grip = await screen.findByRole('button', { name: 'Move Song s2' })
     document.elementFromPoint = () => rows()[0]
 
@@ -191,7 +235,7 @@ describe('Queue', () => {
 
   it('moves an entry up and down from the keyboard', async () => {
     const player = fakePlayer({ entries: four() })
-    show(player)
+    show(player, 'queue')
     const grip = await screen.findByRole('button', { name: 'Move Song s2' })
 
     fireEvent.keyDown(grip, { key: 'ArrowDown' })

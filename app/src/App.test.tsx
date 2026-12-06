@@ -215,28 +215,69 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled()
   })
 
-  it('opens and closes both sidebars, and remembers it', async () => {
+  it('opens and closes both sidebars from the top bar, and remembers it', async () => {
     const { unmount } = render(<App />)
     const playlists = screen.getByRole('complementary', { name: 'Playlists' })
-    const queue = screen.getByRole('complementary', { name: 'Now playing and Queue' })
+    const right = screen.getByRole('complementary', { name: 'Details and queue' })
     const leftToggle = screen.getByRole('button', { name: 'Playlists sidebar' })
-    const rightToggle = within(playerBar()).getByRole('button', { name: 'Queue' })
+    const rightToggle = within(screen.getByRole('banner')).getByRole('button', { name: 'Details and queue sidebar' })
     expect(leftToggle).toHaveAttribute('aria-expanded', 'true')
-    expect(within(queue).getByText('The Queue is empty.')).toBeVisible()
+    expect(rightToggle).toHaveAttribute('aria-expanded', 'true')
+    expect(rightToggle).toHaveAttribute('title', 'Hide details and queue')
+    // Details is the first tab shown.
+    expect(within(right).getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(right).getByText('Nothing playing.')).toBeVisible()
 
     await userEvent.click(leftToggle)
     await userEvent.click(rightToggle)
     expect(leftToggle).toHaveAttribute('aria-expanded', 'false')
     expect(rightToggle).toHaveAttribute('aria-expanded', 'false')
     expect(playlists).not.toBeVisible()
-    expect(queue).not.toBeVisible()
+    expect(right).not.toBeVisible()
 
     unmount()
     render(<App />)
     expect(screen.getByRole('button', { name: 'Playlists sidebar' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Details and queue sidebar' })).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('keeps the top bar to history, search and Settings: no app name, no theme toggle', () => {
+  it("opens the Queue tab from the player bar's Queue button, closes it from there, and remembers the tab", async () => {
+    const { unmount } = render(<App />)
+    const right = screen.getByRole('complementary', { name: 'Details and queue' })
+    const queueButton = within(playerBar()).getByRole('button', { name: 'Queue' })
+    const rightToggle = screen.getByRole('button', { name: 'Details and queue sidebar' })
+    // Open on Details: the button isn't showing the Queue yet.
+    expect(queueButton).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(queueButton)
+    expect(within(right).getByRole('tab', { name: 'Queue' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(right).getByText('The queue is empty.')).toBeVisible()
+    expect(queueButton).toHaveAttribute('aria-expanded', 'true')
+    expect(queueButton).toHaveAttribute('title', 'Hide the queue')
+
+    await userEvent.click(queueButton)
+    expect(right).not.toBeVisible()
+    expect(rightToggle).toHaveAttribute('aria-expanded', 'false')
+
+    // Closed, the button opens the sidebar straight on the Queue.
+    await userEvent.click(queueButton)
+    expect(right).toBeVisible()
+    expect(within(right).getByRole('tab', { name: 'Queue' })).toHaveAttribute('aria-selected', 'true')
+
+    unmount()
+    render(<App />)
+    const again = screen.getByRole('complementary', { name: 'Details and queue' })
+    expect(again).toBeVisible()
+    expect(within(again).getByRole('tab', { name: 'Queue' })).toHaveAttribute('aria-selected', 'true')
+
+    // Back on Details, the top-bar toggle closes and reopens it on Details.
+    await userEvent.click(within(again).getByRole('tab', { name: 'Details' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Details and queue sidebar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Details and queue sidebar' }))
+    expect(within(again).getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('keeps the top bar to history, search, Settings and the sidebar toggles: no app name, no theme toggle', () => {
     render(<App />)
     const bar = screen.getByRole('banner')
     expect(bar).not.toHaveTextContent('OpenTransorma')
@@ -245,6 +286,7 @@ describe('App shell', () => {
       'Back',
       'Forward',
       'Settings',
+      'Details and queue sidebar',
     ])
     // Search sits between the two button groups.
     const [start, search, end] = Array.from(bar.children)
@@ -355,8 +397,8 @@ describe('Files', () => {
 
     expect(invoke).toHaveBeenCalledWith('queue_play_folder', { folder: '', index: 1 })
     expect(await within(playerBar()).findByText('Alpha')).toBeInTheDocument()
-    const sidebar = screen.getByRole('complementary', { name: 'Now playing and Queue' })
-    expect(within(sidebar).getByText('3 Songs in the Queue.')).toBeInTheDocument()
+    const sidebar = screen.getByRole('complementary', { name: 'Details and queue' })
+    expect(within(sidebar).getByRole('tab', { name: 'Queue: 3 songs' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
     expect(invoke).toHaveBeenCalledWith('queue_pause')

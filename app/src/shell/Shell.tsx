@@ -18,10 +18,11 @@ export const RIGHT_SIDEBAR_ID = 'sidebar-now-playing'
 type Toggle = { open: boolean; toggle: () => void }
 
 /**
- * History and the Playlists toggle on the left, Settings on the right, and search
- * filling everything between (no app name: the window title has it).
+ * History and the Playlists toggle on the left, Settings and the right sidebar's
+ * toggle on the right, and search filling everything between (no app name: the
+ * window title has it).
  */
-export function TopBar({ left }: { left: Toggle }) {
+export function TopBar({ left, right }: { left: Toggle; right: Toggle }) {
   const { back, forward, canGoBack, canGoForward, navigate } = useRouter()
   return (
     <header className="topbar">
@@ -61,6 +62,17 @@ export function TopBar({ left }: { left: Toggle }) {
           onClick={() => navigate({ view: 'settings' })}
         >
           <Icon name="settings" />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Details and queue sidebar"
+          aria-expanded={right.open}
+          aria-controls={RIGHT_SIDEBAR_ID}
+          title={right.open ? 'Hide details and queue' : 'Show details and queue'}
+          onClick={right.toggle}
+        >
+          <Icon name="sidebarRight" />
         </button>
       </div>
     </header>
@@ -116,7 +128,19 @@ export function PlaylistsSidebar({ open }: { open: boolean }) {
   )
 }
 
-export function PlayerBar({ player, right }: { player: Player; right: Toggle }) {
+/**
+ * The player bar. Its Queue button opens the right sidebar on the Queue tab, or
+ * closes it when it already shows the Queue (`queueShown`).
+ */
+export function PlayerBar({
+  player,
+  queueShown,
+  toggleQueue,
+}: {
+  player: Player
+  queueShown: boolean
+  toggleQueue: () => void
+}) {
   const { queue, nowPlaying } = player
   const openSong = useOpenSong()
   const playing = queue.status === 'playing' || queue.status === 'downloading'
@@ -190,13 +214,14 @@ export function PlayerBar({ player, right }: { player: Player; right: Toggle }) 
         <VolumeControl player={player} />
         <button
           type="button"
-          className="pill"
-          aria-expanded={right.open}
+          className="icon-button"
+          aria-label="Queue"
+          aria-expanded={queueShown}
           aria-controls={RIGHT_SIDEBAR_ID}
-          onClick={right.toggle}
+          title={queueShown ? 'Hide the queue' : 'Show the queue'}
+          onClick={toggleQueue}
         >
-          <Icon name="sidebarRight" size={16} />
-          Queue
+          <Icon name="queue" />
         </button>
       </div>
     </footer>
