@@ -68,10 +68,9 @@ pub fn watch(library: LibraryHandle) {
             Ok(BeforeSleep::Ran(PublishOutcome::Diverged(_))) => {
                 log::warn!("not published before sleep: the Snapshot diverged")
             }
-            Ok(BeforeSleep::Ran(PublishOutcome::LeaseLost(holder))) => log::warn!(
-                "not published before sleep: {} holds the lease",
-                holder.device_name
-            ),
+            Ok(BeforeSleep::Ran(PublishOutcome::LeaseLost(_))) => {
+                log::warn!("not published before sleep: another device holds the lease")
+            }
             Ok(_) => {}
             Err(_) => log::warn!("publishing before sleep panicked"),
         }

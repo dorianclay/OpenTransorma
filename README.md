@@ -118,6 +118,12 @@ The `.deb` and `.rpm` don't update themselves: install the newer package from a 
 
 Please [open an issue](https://github.com/dorianclay/OpenTransorma/issues/new) with your system (macOS, Windows or Linux, and its version), the app version, what you did and what happened. If the housekeeping crate or a notice shows an error, its **Details** are useful to include. Please don't attach your music files.
 
+The app keeps a log file, and attaching it helps a lot. Open **Settings → Diagnostics** and click **Show log file**: it opens the folder with `opentransorma.log` (and up to four older logs) in Finder, Explorer or your file manager. The log records what the app did (how many files a scan found, when the library was saved) and what went wrong, with timestamps. It doesn't hold your music files or a list of your library, and it doesn't name your songs or their tags; an error can mention the folder your library is in. Where it is:
+
+- **macOS:** `~/Library/Logs/io.github.dorianclay.opentransorma`
+- **Windows:** `%LOCALAPPDATA%\io.github.dorianclay.opentransorma\logs`
+- **Linux:** `~/.local/share/io.github.dorianclay.opentransorma/logs`
+
 ## Building from source and contributing
 
 - [Development setup](docs/development.md): the toolchain, the layout and the common commands.

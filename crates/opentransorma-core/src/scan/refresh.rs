@@ -64,7 +64,7 @@ pub fn refresh(
         let stat = match walk::stat(&root, &rel_path) {
             Ok(stat) => stat,
             Err(e) => {
-                log::info!("couldn't look at {}: {e}", path.display());
+                log::debug!("couldn't look at {}: {e}", path.display());
                 continue;
             }
         };

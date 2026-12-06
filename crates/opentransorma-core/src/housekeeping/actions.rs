@@ -616,7 +616,7 @@ pub fn keep_my_playlist(library: &Library, rel_path: &str) -> Result<(), CrateEr
     library.require_read_write()?;
     let import_id = import_id(library.conn(), rel_path)?;
     let file = scan::read_playlist_file(library.root_folder(), rel_path)
-        .inspect_err(|e| log::info!("keeping {rel_path} as imported without reading it: {e}"))
+        .inspect_err(|e| log::debug!("keeping {rel_path} as imported without reading it: {e}"))
         .ok();
     let tx = library.conn().unchecked_transaction()?;
     if !scan::keep_mine(&tx, import_id, file.as_ref())? {

@@ -1,7 +1,9 @@
-// Settings: this device's settings, section by section: Appearance, then online lookup.
+// Settings: this device's settings, section by section: Appearance, online lookup, then
+// Diagnostics (the log file).
 import { LookupSettingsSection } from '../lookup/LookupSettings'
 import { useScrollRestore } from '../scroll'
 import { AppearanceSection } from './AppearanceSettings'
+import { DiagnosticsSection } from './DiagnosticsSettings'
 import './settings.css'
 
 export function SettingsPage() {
@@ -11,6 +13,7 @@ export function SettingsPage() {
       <h1 className="page-title">Settings</h1>
       <AppearanceSection />
       <LookupSettingsSection />
+      <DiagnosticsSection />
     </section>
   )
 }

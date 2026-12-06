@@ -74,7 +74,7 @@ pub(super) fn read(path: &Path, why: Unimportable) -> Result<FileTags, ReadError
         id3_version: None,
     };
     let mut tags = tags(&id3v2, id3v1.as_ref(), properties);
-    log::info!(
+    log::debug!(
         "read {} leniently ({} Tag values): lofty refused it: {}",
         path.display(),
         tags.values.len(),
@@ -137,7 +137,7 @@ fn clean_tag(tag: &[u8]) -> Vec<u8> {
     let flags = if major == 4 { flags & 0x80 } else { 0 };
     let mut frames = Vec::new();
     if let Err(e) = walk_id3v2(tag, |f| frames.push(raw_frame(&f))) {
-        log::info!("an ID3v2 tag was read up to where it broke off: {e}");
+        log::debug!("an ID3v2 tag was read up to where it broke off: {e}");
     }
     let kept: Vec<u8> = frames
         .into_iter()
@@ -145,7 +145,7 @@ fn clean_tag(tag: &[u8]) -> Vec<u8> {
             let ok = parses(major, flags, frame);
             if !ok {
                 let id = String::from_utf8_lossy(&frame[..if major == 2 { 3 } else { 4 }]);
-                log::info!("left out an ID3v2 frame lofty can't parse: {id}");
+                log::debug!("left out an ID3v2 frame lofty can't parse: {id}");
             }
             ok
         })
@@ -216,7 +216,7 @@ fn tags(id3v2: &[u8], id3v1: Option<&[u8; 128]>, properties: AudioProperties) ->
     match with_v1(id3v1).or_else(|_| with_v1(None)) {
         Ok(f) => native::mpeg_tags(&f, properties),
         Err(e) => {
-            log::info!("no Tags could be read leniently: {e}");
+            log::debug!("no Tags could be read leniently: {e}");
             FileTags {
                 properties,
                 ..FileTags::default()
