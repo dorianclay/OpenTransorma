@@ -4,7 +4,7 @@ OpenTransorma is a music player for the music you already have, in a folder on y
 
 ## Beta
 
-The first release, **OpenTransorma 0.1.0 (beta)**, does everything listed under [What it does](#what-it-does), but it's new, so keep a backup of your music folder. Known gaps:
+The first release, **OpenTransorma (beta) 0.1.0**, does everything listed under [What it does](#what-it-does), but it's new, so keep a backup of your music folder. Known gaps:
 
 - **Unsigned builds.** The app isn't notarized by Apple or code-signed for Windows yet, so your system warns you the first time you open it (see [Install](#install)). On macOS, it may ask again for access to your music folders after each update.
 - **Windows** hasn't been checked on a real machine yet: that OneDrive's cloud-only files are detected and never downloaded by a scan, and that the library is saved before Windows goes to sleep. **Download & read** for cloud-only files also still needs a hand check on real iCloud Drive and OneDrive folders.
