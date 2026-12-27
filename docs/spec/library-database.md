@@ -17,8 +17,9 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the layout d
     local.lock                          # OS-level lock: one app instance per Library per machine
     pending-plays.jsonl                 # Plays waiting while the Root Folder can't be written
     thumbnails/                         # rebuildable artwork thumbnails
-  device.json                           # device_id, device settings (output device, EQ/limiter, window, theme override, online lookup)
+  device.json                           # device_id, device settings (output device, EQ/limiter, window, theme override, online lookup, Last.fm)
   lookup/                               # online lookup's cache of answers (cache.db) and suggested covers (covers/)
+  lastfm/                               # Plays waiting to be sent to Last.fm (waiting.db)
 ```
 
 - **Opening a Library:** make sure the Snapshot and lock are downloaded locally, then take the local OS lock, then acquire the lease. Load the working copy: reuse the cached one if its `library_id` matches and its generation is at least the Snapshot's, otherwise copy the Snapshot in. Finally, fold any unseen Play events into the working copy.

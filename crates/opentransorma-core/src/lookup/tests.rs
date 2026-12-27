@@ -798,6 +798,9 @@ impl http::Http for Offline {
     fn get(&self, _: &str, _: &[(&str, &str)]) -> Result<HttpResponse, http::NetError> {
         Err(http::NetError::Unreachable("offline".into()))
     }
+    fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, NetError> {
+        unreachable!("lookup never posts")
+    }
 }
 
 #[test]

@@ -3102,6 +3102,7 @@ dependencies = [
  "libc",
  "lofty",
  "log",
+ "md-5",
  "notify",
  "percent-encoding",
  "rtrb",

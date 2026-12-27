@@ -6,6 +6,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,10 @@ struct LibrariesFile {
     #[serde(flatten)]
     other: serde_json::Map<String, serde_json::Value>,
 }
+
+/// Held while `device.json` is read, changed and written back, so settings saved from
+/// different threads at once never undo one another.
+static CHANGING_DEVICE: Mutex<()> = Mutex::new(());
 
 /// The app-data folder, e.g. `~/Library/Application Support/OpenTransorma` on macOS.
 #[derive(Debug, Clone)]
@@ -128,6 +133,28 @@ impl AppData {
         key: &str,
         value: &T,
     ) -> Result<(), AppDataError> {
+        let _changing = CHANGING_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+        self.write_device_setting(key, value)
+    }
+
+    /// Changes one device setting in place (from its default when it isn't set), with
+    /// no other change to `device.json` in between.
+    pub fn update_device_setting<T, R>(
+        &self,
+        key: &str,
+        change: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, AppDataError>
+    where
+        T: Serialize + for<'de> Deserialize<'de> + Default,
+    {
+        let _changing = CHANGING_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut value = self.device_setting(key)?.unwrap_or_default();
+        let result = change(&mut value);
+        self.write_device_setting(key, &value)?;
+        Ok(result)
+    }
+
+    fn write_device_setting<T: Serialize>(&self, key: &str, value: &T) -> Result<(), AppDataError> {
         let mut device = self.device()?;
         let value = serde_json::to_value(value).expect("settings always serialise");
         device.settings.insert(key.to_owned(), value);
@@ -240,6 +267,31 @@ mod tests {
 
         assert_eq!(device.device_id, id);
         assert_eq!(device.settings["theme"], "dark");
+    }
+
+    #[test]
+    fn settings_saved_from_several_threads_never_undo_one_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = AppData::at(dir.path());
+        app.device().unwrap();
+        std::thread::scope(|s| {
+            for thread in 0..4 {
+                let app = &app;
+                s.spawn(move || {
+                    for i in 0..20 {
+                        app.set_device_setting(&format!("mine-{thread}"), &i)
+                            .unwrap();
+                        app.update_device_setting("shared", |n: &mut u32| *n += 1)
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(app.device_setting("shared").unwrap(), Some(80));
+        for thread in 0..4 {
+            let mine = app.device_setting(&format!("mine-{thread}")).unwrap();
+            assert_eq!(mine, Some(19));
+        }
     }
 
     #[test]

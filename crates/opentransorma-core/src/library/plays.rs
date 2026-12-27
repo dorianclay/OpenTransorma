@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use super::{LIBRARY_FOLDER, Library, LibraryError};
 use crate::app_data::AppData;
+use crate::lastfm;
 use crate::plays::HeardPlay;
 use crate::queue::SongId;
 
@@ -121,6 +122,19 @@ impl Library {
         app: &AppData,
         heard: &HeardPlay,
     ) -> Result<Option<Play>, LibraryError> {
+        self.record_play_to(app, heard, None)
+    }
+
+    /// [`Library::record_play`], and keeps the Play among those waiting to be sent to
+    /// Last.fm when it has a destination ([`lastfm::destination`]), in a read-only
+    /// Library too. It is kept before it is recorded: once a Play is in Listening
+    /// History, a crash can't lose it for Last.fm.
+    pub fn record_play_to(
+        &self,
+        app: &AppData,
+        heard: &HeardPlay,
+        lastfm: Option<lastfm::Destination>,
+    ) -> Result<Option<Play>, LibraryError> {
         let Some(song) = self.song_at(&heard.path)? else {
             log::warn!("not recording a Play: not a Song of this Library");
             log::debug!("not recording a Play of {}", heard.path.display());
@@ -140,6 +154,9 @@ impl Library {
             album: song.album,
             album_artist: song.album_artist,
         };
+        if let Some(to) = lastfm {
+            lastfm::keep(app, to, &play);
+        }
         self.log_play(&play);
         if !self.is_read_only() {
             insert_play(&self.conn, &play)?;

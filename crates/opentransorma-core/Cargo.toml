@@ -18,6 +18,8 @@ flacenc = { version = "0.5.1", default-features = false }
 # Pinned: the DJ Data round-trip suite (tests/dj_data_round_trip.rs) must pass before any upgrade.
 lofty = "=0.25.5"
 log = "0.4.35"
+# Last.fm's request signature is an MD5 (docs/spec/lastfm.md); already in the tree.
+md-5 = "0.10.6"
 percent-encoding = "2.3.2"
 rtrb = "0.4.1"
 # Watching the Root Folder while the Library is open (FSEvents, ReadDirectoryChangesW, inotify).
