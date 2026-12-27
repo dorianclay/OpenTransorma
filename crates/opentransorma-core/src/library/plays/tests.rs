@@ -57,6 +57,7 @@ fn add_song(library: &Library) {
         )
         .unwrap();
     }
+    crate::facets::derive_songs(conn, &[SONG.as_bytes().to_vec()]).unwrap();
 }
 
 fn heard(path: PathBuf, started_at: i64) -> HeardPlay {
@@ -79,6 +80,7 @@ fn foreign_play(device_id: Uuid, started_at: i64) -> Play {
         duration_ms: 600_000,
         device_id,
         artist: Some("Band".into()),
+        artists: vec!["Band".into()],
         title: Some("Song".into()),
         album: Some("Album".into()),
         album_artist: Some("Band".into()),
@@ -131,6 +133,7 @@ fn a_play_is_appended_to_the_event_file_then_inserted() {
     assert_eq!(play.device_id, device);
     assert_eq!(play.id.get_version_num(), 7);
     assert_eq!(play.artist.as_deref(), Some("Band, Guest"));
+    assert_eq!(play.artists, ["Band", "Guest"]);
     assert_eq!(play.title.as_deref(), Some("Song"));
     assert_eq!(play.album.as_deref(), Some("Album"));
     assert_eq!(play.album_artist.as_deref(), Some("Band"));
@@ -149,6 +152,7 @@ fn a_play_is_appended_to_the_event_file_then_inserted() {
     assert_eq!(line["duration_ms"], 200_000);
     assert_eq!(line["device_id"], device.to_string());
     assert_eq!(line["artist"], "Band, Guest");
+    assert_eq!(line["artists"], serde_json::json!(["Band", "Guest"]));
     assert_eq!(line["album_artist"], "Band");
 
     assert_eq!(library.listening_history(10).unwrap(), [play]);
@@ -472,4 +476,102 @@ fn rel_paths_are_slash_separated_under_the_root() {
         Some("A/b.flac")
     );
     assert_eq!(rel_path(root, Path::new("/elsewhere/b.flac")), None);
+}
+
+#[test]
+fn artists_are_split_as_the_library_splits_them_at_play_time() {
+    let f = fixture();
+    let library = Library::create(&f.laptop, &f.music).unwrap();
+    add_song(&library);
+    library
+        .conn()
+        .execute("DELETE FROM tag WHERE field = 'ARTIST'", [])
+        .unwrap();
+    library
+        .conn()
+        .execute(
+            "INSERT INTO tag (song_id, field, ord, value)
+             VALUES (?1, 'ARTIST', 0, 'Tyler, The Creator, Kali Uchis')",
+            [SONG.as_bytes()],
+        )
+        .unwrap();
+    crate::facets::rederive_all(&library).unwrap();
+    let artists = |at| {
+        let heard = heard(f.song_path(), at);
+        let play = library.record_play(&f.laptop, &heard).unwrap().unwrap();
+        assert_eq!(
+            play.artist.as_deref(),
+            Some("Tyler, The Creator, Kali Uchis")
+        );
+        play.artists
+    };
+
+    assert_eq!(artists(DEC_5), ["Tyler", "The Creator", "Kali Uchis"]);
+    crate::facets::add_split_exception(&library, "ARTIST", "Tyler, The Creator").unwrap();
+    assert_eq!(artists(DEC_5 + 1), ["Tyler, The Creator", "Kali Uchis"]);
+
+    // What was recorded stays as it was.
+    let history = library.listening_history(10).unwrap();
+    assert_eq!(history[0].artists, ["Tyler, The Creator", "Kali Uchis"]);
+    assert_eq!(history[1].artists, ["Tyler", "The Creator", "Kali Uchis"]);
+}
+
+/// An event line as the app wrote it before Plays had `artists`.
+fn old_line(play: &Play) -> Vec<u8> {
+    let mut line: serde_json::Value = serde_json::from_slice(&event_line(play)).unwrap();
+    line.as_object_mut().unwrap().remove("artists").unwrap();
+    serde_json::to_vec(&line).unwrap()
+}
+
+#[test]
+fn plays_without_artists_still_fold_from_event_files_and_from_pending() {
+    let f = fixture();
+    let library = Library::create(&f.laptop, &f.music).unwrap();
+    add_song(&library);
+    let device = f.laptop.device().unwrap().device_id;
+    let phone = Uuid::new_v4();
+    let theirs = foreign_play(phone, DEC_5);
+    let waiting = foreign_play(device, DEC_5 + 1);
+    append_line(
+        &f.events().join(phone.to_string()).join("2026-12.jsonl"),
+        &old_line(&theirs),
+    )
+    .unwrap();
+    append_line(&library.dir.join(PENDING_FILE), &old_line(&waiting)).unwrap();
+
+    assert_eq!(library.fold_plays().unwrap(), 2);
+
+    let history = library.listening_history(10).unwrap();
+    assert_eq!(history[0].id, waiting.id);
+    assert_eq!(history[1].id, theirs.id);
+    for play in history {
+        assert_eq!(play.artist.as_deref(), Some("Band"));
+        assert!(play.artists.is_empty());
+    }
+}
+
+/// A line with `artists` as an app from before it reads it: the same `v`, and the
+/// fields it knows.
+#[test]
+fn a_line_with_artists_still_reads_as_version_1() {
+    #[derive(Deserialize)]
+    struct OldPlay {
+        id: Uuid,
+        artist: Option<String>,
+        title: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct OldEvent {
+        v: u32,
+        #[serde(flatten)]
+        play: OldPlay,
+    }
+    let play = foreign_play(Uuid::new_v4(), DEC_5);
+    let line = event_line(&play);
+    assert!(String::from_utf8_lossy(&line).contains("\"artists\""));
+    let old: OldEvent = serde_json::from_slice(&line).unwrap();
+    assert_eq!(old.v, 1);
+    assert_eq!(old.play.id, play.id);
+    assert_eq!(old.play.artist.as_deref(), Some("Band"));
+    assert_eq!(old.play.title.as_deref(), Some("Song"));
 }

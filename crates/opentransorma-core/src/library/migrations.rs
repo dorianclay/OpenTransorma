@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     LOOKUP_MIGRATION,
     UNIMPORTABLE_MIGRATION,
     VERSIONS_MIGRATION,
+    PLAY_ARTISTS_MIGRATION,
 ];
 
 /// Adds what Recording grouping needs. A Library migrated across it already has Tags,
@@ -51,6 +52,8 @@ const UNIMPORTABLE_MIGRATION: &str = include_str!("migration_unimportable.sql");
 /// Version links: a Song marked as another version of another Recording. Found by
 /// content, like [`SEARCH_MIGRATION`].
 const VERSIONS_MIGRATION: &str = include_str!("migration_versions.sql");
+/// Each Play's Artists, one by one. Found by content, like [`SEARCH_MIGRATION`].
+const PLAY_ARTISTS_MIGRATION: &str = include_str!("migration_play_artists.sql");
 
 /// The version `migration_facets.sql` brings the schema to. A Library migrated across
 /// it already has Tags, so its Facets and Albums are derived right away.
@@ -356,5 +359,37 @@ mod tests {
             states,
             [("stale".to_owned(), None), ("read".to_owned(), None)]
         );
+    }
+
+    #[test]
+    fn listening_history_is_kept_when_plays_get_their_artists() {
+        let before = MIGRATIONS
+            .iter()
+            .position(|m| *m == PLAY_ARTISTS_MIGRATION)
+            .unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..before] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as u32)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO play (id, song_id, started_at, tz_offset_min, played_ms,
+                               duration_ms, device_id, artist, title)
+                 VALUES (x'00000000000000000000000000000001', NULL, 5, 60, 100, 200, x'01',
+                         'Band, Guest', 'Song');",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let play: (i64, i64, String, String, Option<String>) = conn
+            .query_row(
+                "SELECT started_at, played_ms, artist, title, artists FROM play",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(play, (5, 100, "Band, Guest".into(), "Song".into(), None));
     }
 }

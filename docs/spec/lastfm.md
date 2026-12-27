@@ -49,7 +49,7 @@ When Last.fm refuses the session, the key or the secret, or has suspended the ke
 
 Last.fm takes one Artist per Play, and its naming guidelines credit the most prominent one unless a joint name has a full release of its own. So the **first Artist** is sent, split the way the Library splits them. With `, ` as a Separator, `Charli xcx, Billie Eilish` is sent as `Charli xcx`, while a name on the Split Exceptions list, such as `Tyler, The Creator`, stays whole.
 
-A Play stores its Artists as one text today, which can't be split reliably later. Plays must also store them **separately** from now on, in the event files and the `play` table. Older Plays don't need it, because they are never sent.
+A Play stores its Artists as one text, which can't be split reliably later, and also **separately**, in the event files and the `play` table (`artists`, [Library Database](library-database.md)). Older Plays have only the text, and don't need more, because they are never sent.
 
 The Album is sent when there is one, and the Album Artist when it differs from the Artist sent.
 
