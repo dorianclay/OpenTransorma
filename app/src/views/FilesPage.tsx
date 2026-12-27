@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react'
 import * as api from '../api'
 import type { Library } from '../library'
 import type { Player } from '../player'
-import { SongRowMenu } from '../browse/SongList'
-import type { RowMenuAt } from '../browse/SongList'
+import type { SongMenuAt } from '../menus/rows'
+import { SongMenu } from '../menus/SongMenu'
 import { useRouter } from '../routes'
 import { ActivityIndicator, RescanButton } from '../shell/LibraryStatus'
 import { DropArea } from '../import/ImportControls'
@@ -44,7 +44,7 @@ export function FilesPage({
   const { navigate } = useRouter()
   const { status } = library
   const libraryKey = status.state === 'open' ? status.libraryId : null
-  const [menu, setMenu] = useState<RowMenuAt | null>(null)
+  const [menu, setMenu] = useState<SongMenuAt | null>(null)
   const songAt = useSongPosition(song)
   const [folderAt] = useState<RevealTarget | null>(() => (folder !== undefined ? { folder } : null))
 
@@ -84,11 +84,11 @@ export function FilesPage({
           libraryId={libraryKey}
           currentId={player.nowPlaying?.id ?? null}
           onPlay={player.playFolder}
-          onRowMenu={(songs, at) => setMenu({ songs, at })}
+          onRowMenu={setMenu}
           reveal={songAt ?? folderAt}
         />
       )}
-      {menu && <SongRowMenu menu={menu} onClose={() => setMenu(null)} />}
+      {menu && <SongMenu {...menu} onClose={() => setMenu(null)} />}
     </section>
   )
 }

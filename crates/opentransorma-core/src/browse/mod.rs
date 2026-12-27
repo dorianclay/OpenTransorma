@@ -30,6 +30,10 @@ use crate::now_playing::{self, SongDetails};
 use crate::queue::{QueueSong, QueueSource, SongId};
 use crate::recordings;
 
+mod info;
+
+pub use info::{EntityInfo, FormatCount, Names, info};
+
 /// A Song whose Tags are known: read, or cached and stale. Use with `song` named `song`.
 const KNOWN: &str = "song.tags_state <> 'pending'";
 
@@ -210,6 +214,12 @@ pub fn grid_page(
 }
 
 const ARTIST_FACETS: &str = "'artist', 'album_artist'";
+
+/// Whether a `song` is one of the Artist's whose key is `?1`: theirs as Artist or Album
+/// Artist, or on an Album whose Album Artist they are.
+const ARTIST_SONGS: &str = "(song.id IN (SELECT song_id FROM song_facet
+                   WHERE facet IN ('artist', 'album_artist') AND value_key = ?1)
+      OR (song.album_key >= ?1 || char(31) AND song.album_key < ?1 || char(32)))";
 
 /// The table behind a grid, and the condition that keeps only its entities with Songs
 /// whose Tags are known.
@@ -427,10 +437,7 @@ pub fn artist(library: &Library, name: &str) -> Result<Option<ArtistView>, Libra
     let album_keys: Vec<String> = conn
         .prepare_cached(&format!(
             "SELECT DISTINCT album_key FROM song
-             WHERE album_key IS NOT NULL AND {KNOWN}
-               AND (id IN (SELECT song_id FROM song_facet
-                           WHERE facet IN ({ARTIST_FACETS}) AND value_key = ?1)
-                    OR (album_key >= ?1 || char(31) AND album_key < ?1 || char(32)))"
+             WHERE album_key IS NOT NULL AND {KNOWN} AND {ARTIST_SONGS}"
         ))?
         .query_map([&key], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
@@ -471,10 +478,7 @@ pub fn artist(library: &Library, name: &str) -> Result<Option<ArtistView>, Libra
 /// The ids of an Artist's Songs (as Artist or Album Artist, or on an Album of theirs).
 fn artist_song_ids(conn: &Connection, key: &str) -> Result<HashSet<Vec<u8>>, LibraryError> {
     conn.prepare_cached(&format!(
-        "SELECT id FROM song WHERE {KNOWN}
-           AND (id IN (SELECT song_id FROM song_facet
-                       WHERE facet IN ({ARTIST_FACETS}) AND value_key = ?1)
-                OR (album_key >= ?1 || char(31) AND album_key < ?1 || char(32)))"
+        "SELECT id FROM song WHERE {KNOWN} AND {ARTIST_SONGS}"
     ))?
     .query_map([key], |r| r.get(0))?
     .collect::<Result<_, _>>()
@@ -689,6 +693,64 @@ pub fn song(library: &Library, id: SongId) -> Result<Option<SongView>, LibraryEr
         copies,
         versions,
     }))
+}
+
+// ---------------------------------------------------------------------------------------
+// Entities by name
+
+/// An Album, Artist, Genre or Style as links and search results name it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Entity {
+    Album { artist: String, title: String },
+    Artist { name: String },
+    Genre { name: String },
+    Style { name: String },
+}
+
+/// What a named entity plays, found the way its page is ([`album`], [`artist`],
+/// [`tagged`]): its key, as a Queue source. `None` when it has no Song whose Tags are
+/// known (a stale link).
+pub fn resolve(library: &Library, entity: &Entity) -> Result<Option<QueueSource>, LibraryError> {
+    let source = match entity {
+        Entity::Album { artist, title } => QueueSource::Album {
+            key: album_key(artist, title),
+        },
+        Entity::Artist { name } => match artist_key(library, name)? {
+            Some(key) => QueueSource::Artist { key },
+            None => return Ok(None),
+        },
+        Entity::Genre { name } => QueueSource::Genre { key: fold(name) },
+        Entity::Style { name } => QueueSource::Style { key: fold(name) },
+    };
+    let Some((condition, key)) = songs_of(&source) else {
+        return Ok(None);
+    };
+    let has_songs: bool = library.conn().query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM song WHERE {condition})"),
+        [key],
+        |r| r.get(0),
+    )?;
+    Ok(has_songs.then_some(source))
+}
+
+/// The condition that picks an entity's Songs (whose Tags are known) from `song`, and
+/// the key it takes as `?1`. `None` for sources that aren't an Album, Artist, Genre or
+/// Style.
+fn songs_of(source: &QueueSource) -> Option<(String, &str)> {
+    let tagged = |facet: &str| {
+        format!(
+            "{KNOWN} AND song.id IN (SELECT song_id FROM song_facet
+                                     WHERE facet = '{facet}' AND value_key = ?1)"
+        )
+    };
+    match source {
+        QueueSource::Album { key } => Some((format!("{KNOWN} AND song.album_key = ?1"), key)),
+        QueueSource::Artist { key } => Some((format!("{KNOWN} AND {ARTIST_SONGS}"), key)),
+        QueueSource::Genre { key } => Some((tagged("genre"), key)),
+        QueueSource::Style { key } => Some((tagged("style"), key)),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------------------------

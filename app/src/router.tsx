@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from 'react'
 import { isEditable } from './keys'
+import { itemMenu, itemOf } from './menus/items'
 import type { Route, ScrollSnapshots } from './routes'
 import { HOME, RouterContext, reduce, routePath, startHistory, useRouter } from './routes'
 
@@ -66,16 +67,19 @@ function useHistoryShortcuts(back: () => void, forward: () => void) {
 
 /**
  * A jump-link to any route. Renders a real link so it is focusable and opens
- * with Enter; the click is handled in-app rather than by the webview.
+ * with Enter; the click is handled in-app rather than by the webview. A link to an
+ * Album, Artist, Genre, Style or Song has that item's menu, unless `menu` is false: a
+ * link inside a Song row leaves the right-click to the row.
  */
 export function Link({
   to,
   className,
   children,
+  menu = true,
   ...rest
-}: { to: Route; className?: string; children: ReactNode } & Omit<
+}: { to: Route; className?: string; children: ReactNode; menu?: boolean } & Omit<
   AnchorHTMLAttributes<HTMLAnchorElement>,
-  'href' | 'onClick'
+  'href' | 'onClick' | 'onContextMenu'
 >) {
   const { navigate } = useRouter()
   function onClick(e: MouseEvent<HTMLAnchorElement>) {
@@ -85,8 +89,15 @@ export function Link({
     e.stopPropagation()
     navigate(to)
   }
+  const item = menu ? itemOf(to) : null
   return (
-    <a href={`#${routePath(to)}`} className={className ?? 'jump'} onClick={onClick} {...rest}>
+    <a
+      href={`#${routePath(to)}`}
+      className={className ?? 'jump'}
+      onClick={onClick}
+      onContextMenu={item ? itemMenu(item) : undefined}
+      {...rest}
+    >
       {children}
     </a>
   )

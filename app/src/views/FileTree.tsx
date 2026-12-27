@@ -17,6 +17,9 @@ import type { SongRow } from '../api'
 import { folderSegment, parentFolder, useFileTree } from '../folder'
 import type { TreeRow } from '../folder'
 import { formatDuration } from '../format'
+import type { At } from '../menus/items'
+import type { SongMenuAt } from '../menus/rows'
+import { menuPointOf } from '../menus/webviewMenu'
 import { SONGS, write } from '../playlists/dnd'
 import { Link } from '../router'
 import { useScrollRestore } from '../scroll'
@@ -51,8 +54,8 @@ type Props = {
   currentId: string | null
   /** Plays the songs directly in `folder`, from `index`. */
   onPlay: (folder: string, index: number, song: SongRow) => void
-  /** Opens the song row menu for these songs at a point. */
-  onRowMenu: (songs: string[], at: { x: number; y: number }) => void
+  /** Opens the song menu for the row or the selection. */
+  onRowMenu: (menu: SongMenuAt) => void
   /** A folder or song to expand to, scroll to and highlight. */
   reveal?: RevealTarget | null
 }
@@ -145,12 +148,14 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
     anchor.current = song.id
   }
 
-  function openMenu(song: SongRow, at: { x: number; y: number }) {
+  function openMenu(row: { folder: string; index: number }, song: SongRow, at: At) {
     if (!selected.includes(song.id)) {
       setSelected([song.id])
       anchor.current = song.id
     }
-    onRowMenu(songsFor(song.id), at)
+    const songs = songsFor(song.id)
+    if (songs.length > 1) onRowMenu({ songs, at })
+    else onRowMenu({ songs: [song.id], at, row: song, onPlay: () => onPlay(row.folder, row.index, song) })
   }
 
   function onDragStart(e: DragEvent<HTMLDivElement>, song: SongRow) {
@@ -208,10 +213,7 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
       case 'F10':
         if (row.kind !== 'song' || !row.song || (e.key === 'F10' && !e.shiftKey)) return
         e.preventDefault()
-        {
-          const box = e.currentTarget.getBoundingClientRect()
-          openMenu(row.song, { x: box.left + 24, y: box.bottom })
-        }
+        openMenu(row, row.song, menuPointOf(e.currentTarget))
         return
     }
   }
@@ -302,7 +304,7 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault()
-                  openMenu(song, { x: e.clientX, y: e.clientY })
+                  openMenu(row, song, { x: e.clientX, y: e.clientY })
                 }}
                 onDragStart={(e) => onDragStart(e, song)}
                 title={song.relPath}
@@ -314,7 +316,11 @@ export function FileTree({ libraryId, currentId, onPlay, onRowMenu, reveal }: Pr
                   {status && <span className="muted"> ({status})</span>}
                 </span>
                 <span role="gridcell" className="ell">
-                  {song.artist && <Link to={{ view: 'artist', name: song.artist }}>{song.artist}</Link>}
+                  {song.artist && (
+                    <Link to={{ view: 'artist', name: song.artist }} menu={false}>
+                      {song.artist}
+                    </Link>
+                  )}
                 </span>
                 <span role="gridcell" className="ell">
                   {song.album}

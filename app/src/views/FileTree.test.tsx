@@ -81,6 +81,8 @@ beforeEach(() => {
   player = { nowPlaying: null, playFolder: vi.fn(async () => {}) } as unknown as Player
   invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
     switch (cmd) {
+      case 'library_status':
+        return OPEN
       case 'folder_listing':
         return listing(args!.folder as string)
       case 'folder_page': {
@@ -238,7 +240,7 @@ describe('Files tree', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Play next' })).toBeInTheDocument()
     expect(within(menu).queryByRole('menuitem', { name: 'Show song details' })).not.toBeInTheDocument()
     invoke.mockClear()
-    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Add to end of queue' }))
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Add to queue' }))
     // In the order shown: Jazz's songs, then the root folder's.
     expect(invoke).toHaveBeenCalledWith('queue_add', expect.objectContaining({ songs: ['j1', 'j2', 'a'] }))
   })
@@ -250,6 +252,9 @@ describe('Files tree', () => {
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     const menu = screen.getByRole('menu', { name: 'Songs' })
     expect(within(menu).getByRole('menuitem', { name: 'Show song details' })).toBeInTheDocument()
+    // Play does what a double-click does.
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Play' }))
+    expect(player.playFolder).toHaveBeenCalledWith('', 0, expect.objectContaining({ id: 'a' }))
   })
 
   it('shows a song: expands its folders, then selects and focuses its row', async () => {

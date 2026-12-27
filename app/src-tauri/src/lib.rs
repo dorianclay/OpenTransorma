@@ -17,6 +17,7 @@ mod media_controls;
 mod now_playing;
 mod playlist_covers;
 mod playlists;
+mod reveal;
 mod schedule;
 mod search;
 mod session;
@@ -670,6 +671,10 @@ pub fn run() {
             browse::song_view,
             browse::browse_play,
             browse::browse_add_to_queue,
+            browse::browse_play_next,
+            browse::browse_resolve,
+            browse::browse_song_ids,
+            browse::browse_info,
             now_playing::song_artwork,
             search::search_library,
             seek,
@@ -775,7 +780,8 @@ pub fn run() {
             app_icon::set_app_icon,
             app_icon::app_icon_preview,
             diagnostics::log_folder,
-            diagnostics::reveal_log_folder
+            diagnostics::reveal_log_folder,
+            reveal::reveal_song
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenTransorma");

@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use opentransorma_core::browse::{
-    self, AlbumView, ArtistView, Grid, Home, SongView, Tagged, TaggedView, Tile,
+    self, AlbumView, ArtistView, Entity, EntityInfo, Grid, Home, SongView, Tagged, TaggedView, Tile,
 };
 use opentransorma_core::library::songs::SongRow;
 use opentransorma_core::library::{Library, LibraryError};
-use opentransorma_core::queue::{QueueSource, SongId};
+use opentransorma_core::queue::{QueueController, QueueSong, QueueSource, SongId};
 
 use crate::{QueueView, Shared, blocking, err, with_queue};
 
@@ -110,19 +110,68 @@ pub async fn browse_play(
     .await
 }
 
-/// **Add to Queue** on an Album, Artist, Genre or Style page: appends the page's
-/// Songs, in the order it shows, to the end of the Queue without replacing it.
-/// Returns how many Songs were added.
-#[tauri::command]
-pub async fn browse_add_to_queue(source: QueueSource, state: Shared<'_>) -> Result<usize, String> {
-    let songs = read(&state, move |l| browse::queue_songs(l, &source))
-        .await?
-        .ok_or("only an album, artist, genre or style can be queued from here")?;
-    let added = songs.len();
+/// Appends or inserts the Songs of an Album, Artist, Genre or Style, in the order its
+/// page shows. Returns how many there were.
+async fn queue_page(
+    source: QueueSource,
+    state: Shared<'_>,
+    queue: impl FnOnce(&mut QueueController, Vec<QueueSong>) + Send + 'static,
+) -> Result<usize, String> {
+    let songs = page_songs(source, &state).await?;
+    let count = songs.len();
     with_queue(Arc::clone(&state), move |_, q| {
-        q.add_to_queue(songs);
+        queue(q, songs);
         Ok(())
     })
     .await?;
-    Ok(added)
+    Ok(count)
+}
+
+async fn page_songs(source: QueueSource, state: &Shared<'_>) -> Result<Vec<QueueSong>, String> {
+    read(state, move |l| browse::queue_songs(l, &source))
+        .await?
+        .ok_or_else(|| "only an album, artist, genre or style can be queued from here".into())
+}
+
+/// **Add to Queue** on an Album, Artist, Genre or Style: appends its Songs to the end of
+/// the Queue without replacing it. Returns how many Songs were added.
+#[tauri::command]
+pub async fn browse_add_to_queue(source: QueueSource, state: Shared<'_>) -> Result<usize, String> {
+    queue_page(source, state, QueueController::add_to_queue).await
+}
+
+/// **Play next** on an Album, Artist, Genre or Style: puts its Songs right after the
+/// current one. Returns how many Songs were added.
+#[tauri::command]
+pub async fn browse_play_next(source: QueueSource, state: Shared<'_>) -> Result<usize, String> {
+    queue_page(source, state, QueueController::play_next).await
+}
+
+/// What a named Album, Artist, Genre or Style plays (its key), or `None` if no Song is
+/// on it any more.
+#[tauri::command]
+pub async fn browse_resolve(
+    entity: Entity,
+    state: Shared<'_>,
+) -> Result<Option<QueueSource>, String> {
+    read(&state, move |l| browse::resolve(l, &entity)).await
+}
+
+/// The ids of its Songs, in the order its page shows them.
+#[tauri::command]
+pub async fn browse_song_ids(
+    source: QueueSource,
+    state: Shared<'_>,
+) -> Result<Vec<SongId>, String> {
+    let songs = page_songs(source, &state).await?;
+    Ok(songs.into_iter().map(|s| s.song).collect())
+}
+
+/// **Info** on an Album, Artist, Genre or Style.
+#[tauri::command]
+pub async fn browse_info(
+    source: QueueSource,
+    state: Shared<'_>,
+) -> Result<Option<EntityInfo>, String> {
+    read(&state, move |l| browse::info(l, &source)).await
 }

@@ -10,6 +10,8 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import * as api from '../api'
 import type { QueueEntry, SongRow } from '../api'
 import { formatDuration } from '../format'
+import type { At } from '../menus/items'
+import { SongMenu } from '../menus/SongMenu'
 import type { Player } from '../player'
 import { Icon } from './Icon'
 
@@ -61,6 +63,7 @@ export function QueueList({ player }: { player: Player }) {
   const { entries, currentIndex, status } = player.queue
   const { rows, need, generation } = useQueueSongs()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [menu, setMenu] = useState<{ entry: QueueEntry; at: At } | null>(null)
   // The drag in progress: state to draw it, ref for the window listeners.
   const [drag, setDragState] = useState<Drag | null>(null)
   const dragRef = useRef<Drag | null>(null)
@@ -164,6 +167,10 @@ export function QueueList({ player }: { player: Player }) {
               aria-setsize={entries.length}
               aria-posinset={index + 1}
               className={className}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setMenu({ entry, at: { x: e.clientX, y: e.clientY } })
+              }}
               style={{ height: QUEUE_ROW_HEIGHT, transform: `translateY(${item.start}px)` }}
             >
               <button
@@ -205,6 +212,18 @@ export function QueueList({ player }: { player: Player }) {
           )
         })}
       </ol>
+      {/* Play and Remove act on the entry: a Song can be in the Queue more than once. */}
+      {menu && (
+        <SongMenu
+          songs={[menu.entry.song]}
+          row={rows.get(menu.entry.song)}
+          at={menu.at}
+          onPlay={() => void player.jumpTo(menu.entry.id)}
+          playDisabled={playing && menu.entry.id === currentEntry}
+          remove={{ label: 'Remove from queue', onSelect: () => void player.remove(menu.entry.id) }}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
   )
 }

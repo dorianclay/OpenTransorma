@@ -7,6 +7,7 @@ import { Link } from '../router'
 import { useRouter } from '../routes'
 import { useOpenSong } from '../browse/openSong'
 import { CrateBadge } from '../crate/Badge'
+import { itemMenu } from '../menus/items'
 import { PlaylistsPanel } from '../playlists/Panels'
 import { SearchBox } from '../search/SearchBox'
 import { Icon } from './Icon'
@@ -149,7 +150,10 @@ export function PlayerBar({
   const empty = queue.entries.length === 0
   return (
     <footer className="player-bar" aria-label="Player">
-      <div className="player-now">
+      <div
+        className="player-now"
+        onContextMenu={nowPlaying ? itemMenu({ kind: 'song', id: nowPlaying.id, row: nowPlaying, playing: true }) : undefined}
+      >
         {nowPlaying ? (
           <>
             {/* The artwork and title open the Song: its Album with it highlighted, else its page. */}

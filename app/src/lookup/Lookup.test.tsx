@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { SongRowMenu } from '../browse/SongList'
+import { SongMenu } from '../menus/SongMenu'
 import { RouterProvider } from '../router'
 import { useRouter } from '../routes'
 import { SettingsPage } from '../settings/SettingsPage'
@@ -112,7 +112,7 @@ describe('Look up online…', () => {
     render(
       <RouterProvider>
         <Where />
-        <SongRowMenu menu={{ songs: ['a', 'b'], at: { x: 0, y: 0 } }} onClose={onClose} />
+        <SongMenu songs={['a', 'b']} at={{ x: 0, y: 0 }} onClose={onClose} />
       </RouterProvider>,
     )
     return onClose
@@ -125,7 +125,7 @@ describe('Look up online…', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Look up online…' }))
     expect(onClose).toHaveBeenCalled()
     expect(invoke).toHaveBeenCalledWith('lookup_songs', { songs: ['a', 'b'] })
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(invoke.mock.calls.filter(([cmd]) => cmd !== 'library_status')).toHaveLength(1))
     expect(screen.getByTestId('where')).toHaveTextContent('home')
   })
 

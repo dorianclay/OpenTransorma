@@ -80,6 +80,8 @@ pub enum QueueSource {
     Search {
         query: String,
     },
+    /// Songs picked by hand: a selection, or one Song away from any list.
+    Songs,
 }
 
 /// Where a Queue entry came from. v1 shows one list; a future two-tier Queue ("Next
@@ -638,6 +640,7 @@ mod tests {
             QueueSource::Style { key: "s".into() },
             QueueSource::Playlist { id: Uuid::nil() },
             QueueSource::Search { query: "q".into() },
+            QueueSource::Songs,
         ] {
             let mut q = Queue::new();
             let list = vec![song(9, "x"), song(2, "y"), song(5, "z")];

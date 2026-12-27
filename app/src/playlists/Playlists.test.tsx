@@ -793,7 +793,7 @@ describe("A Playlist page", () => {
     await openMix();
     fireEvent.contextMenu(screen.getByRole("cell", { name: "Charlie" }));
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Add to end of queue" }),
+      screen.getByRole("menuitem", { name: "Add to queue" }),
     );
     expect(calls("queue_add")).toEqual([{ songs: ["s3"] }]);
     expect(
@@ -810,6 +810,26 @@ describe("A Playlist page", () => {
     expect(
       await screen.findByText("Playing 2 songs next"),
     ).toBeInTheDocument();
+  });
+
+  it("plays from a row and removes it from the row menu, which is the Song menu", async () => {
+    await openMix();
+    const charlie = () => screen.getByRole("cell", { name: "Charlie" });
+    fireEvent.contextMenu(charlie());
+    const names = screen.getAllByRole("menuitem").map((i) => i.textContent);
+    expect(names).toContain("Go to artist");
+    expect(names.at(-1)).toBe("Remove from playlist");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Play" }));
+    expect(calls("playlist_play")).toEqual([
+      expect.objectContaining({ id: "p-mix", start: 2, shuffle: false }),
+    ]);
+    fireEvent.contextMenu(charlie());
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Remove from playlist" }),
+    );
+    expect(calls("playlist_remove_entries")).toEqual([
+      { id: "p-mix", positions: [2] },
+    ]);
   });
 
   it("removes Songs with Delete, by their place in the hand order", async () => {

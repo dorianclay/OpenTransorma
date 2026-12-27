@@ -10,6 +10,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import type { SongRow } from '../api'
 import { isEditable } from '../keys'
+import { openItemMenu } from '../menus/items'
+import type { At, Item } from '../menus/items'
+import { isMenuKey, menuPointOf } from '../menus/webviewMenu'
 import { songName } from '../player'
 import { useRouter } from '../routes'
 import { useOpenSong } from '../browse/openSong'
@@ -38,6 +41,20 @@ function optionsOf(view: SearchView): Option[] {
   if (options.length > 0) options.push({ kind: 'all' })
   else if (view.suggestion) options.push({ kind: 'suggestion', text: view.suggestion })
   return options
+}
+
+/** What a result's menu is for; "Show all results" and "Did you mean" have none. */
+function itemOfOption(option: Option): Item | null {
+  switch (option.kind) {
+    case 'artist':
+      return { kind: 'artist', name: option.artist.name }
+    case 'album':
+      return { kind: 'album', artist: option.album.albumArtist, title: option.album.title }
+    case 'song':
+      return { kind: 'song', id: option.song.id, row: option.song }
+    default:
+      return null
+  }
 }
 
 export function SearchBox() {
@@ -121,6 +138,14 @@ export function SearchBox() {
     }
   }
 
+  /** Opens a result's menu in place of the drop-down. */
+  function openMenu(option: Option, at: At) {
+    const item = itemOfOption(option)
+    if (!item) return
+    setDismissed(true)
+    openItemMenu(item, at)
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault()
     if (open && current >= 0) void choose(options[current])
@@ -128,6 +153,13 @@ export function SearchBox() {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    // The menu key on a picked result opens its menu; otherwise it is the text box's.
+    if (isMenuKey(e) && open && current >= 0) {
+      e.preventDefault()
+      const option = document.getElementById(optionId(current))
+      if (option) openMenu(options[current], menuPointOf(option))
+      return
+    }
     // Shift+Enter on a Song plays it instead of opening it.
     if (e.key === 'Enter' && e.shiftKey && open && current >= 0) {
       const option = options[current]
@@ -212,6 +244,7 @@ export function SearchBox() {
                 if (option.kind === 'song') void play(option)
               }}
               onHover={setActive}
+              onMenu={(i, at) => openMenu(options[i], at)}
             />
           )}
         </div>
@@ -234,6 +267,7 @@ function Dropdown({
   onChoose,
   onPlay,
   onHover,
+  onMenu,
 }: {
   query: string
   options: Option[]
@@ -242,6 +276,7 @@ function Dropdown({
   onChoose: (i: number) => void
   onPlay: (i: number) => void
   onHover: (i: number) => void
+  onMenu: (i: number, at: At) => void
 }) {
   const item = (i: number, children: ReactNode, extra?: { status?: string }) => (
     <div
@@ -252,6 +287,10 @@ function Dropdown({
       data-status={extra?.status}
       className="search-option"
       onClick={() => onChoose(i)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onMenu(i, { x: e.clientX, y: e.clientY })
+      }}
       onMouseMove={() => {
         if (i !== active) onHover(i)
       }}

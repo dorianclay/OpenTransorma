@@ -76,6 +76,7 @@ export function SongPage({ id }: { id: string }) {
         kind="Song"
         title={songName(song)}
         cover={song.id}
+        item={{ kind: 'song', id, row: song }}
         meta={
           <>
             <Links values={details.artists} to={(name) => ({ view: 'artist', name })} />

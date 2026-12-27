@@ -5,20 +5,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as api from '../api'
 import type { SongRow } from '../api'
-import { QueueMenuItems } from '../browse/SongList'
-import { addToCrate } from '../crate/addToCrate'
+import type { At } from '../menus/items'
+import { menuForRows } from '../menus/rows'
+import { SongMenu } from '../menus/SongMenu'
 import type { Player } from '../player'
 import { useRouter } from '../routes'
-import { editTags } from '../tags/open'
 import { SongTable } from '../views/SongTable'
 import * as playlists from './api'
 import type { PlaylistView, Sort, SortColumn } from './api'
-import { AddToPlaylistMenu } from './AddToPlaylist'
 import { exportPlaylistTo } from './export'
-import { Menu, MenuItem } from './Overlays'
 import { deletedToast, showToast, useReadOnly } from './store'
 
-type RowMenu = { indexes: number[]; at: { x: number; y: number }; adding: boolean } | null
+type RowMenu = { indexes: number[]; at: At } | null
 
 /** Column clicks cycle: ascending, descending, back to hand order. */
 function nextSort(sort: Sort | null, column: SortColumn): Sort | null {
@@ -184,7 +182,7 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
           onPlay={(index) => play(index, false)}
           sort={sort}
           onSort={(column) => setSort((s) => nextSort(s, column))}
-          onRowMenu={(indexes, at) => setMenu({ indexes, at, adding: false })}
+          onRowMenu={(indexes, at) => setMenu({ indexes, at })}
           onDeleteRows={readOnly ? undefined : remove}
           reorder={
             sort || readOnly
@@ -198,48 +196,13 @@ export function PlaylistPage({ id, player }: { id: string; player: Player }) {
         />
       )}
 
-      {menu &&
-        (menu.adding ? (
-          <AddToPlaylistMenu
-            songs={menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? [])}
-            at={menu.at}
-            onClose={() => setMenu(null)}
-          />
-        ) : (
-          <Menu at={menu.at} label="Songs" onClose={() => setMenu(null)}>
-            <QueueMenuItems
-              songs={menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? [])}
-              onClose={() => setMenu(null)}
-            />
-            <MenuItem onSelect={() => setMenu({ ...menu, adding: true })}>Add to playlist…</MenuItem>
-            <MenuItem
-              onSelect={() => {
-                setMenu(null)
-                editTags(menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? []))
-              }}
-            >
-              Edit tags…
-            </MenuItem>
-            <MenuItem
-              disabled={readOnly}
-              onSelect={() => {
-                setMenu(null)
-                addToCrate(menu.indexes.flatMap((i) => entries?.[i]?.song.id ?? []))
-              }}
-            >
-              Add to housekeeping crate…
-            </MenuItem>
-            <MenuItem
-              disabled={readOnly}
-              onSelect={() => {
-                setMenu(null)
-                remove(menu.indexes)
-              }}
-            >
-              Remove from playlist
-            </MenuItem>
-          </Menu>
-        ))}
+      {menu && (
+        <SongMenu
+          {...menuForRows(menu.indexes, menu.at, rowAt, (index) => play(index, false))}
+          remove={{ label: 'Remove from playlist', disabled: readOnly, onSelect: () => remove(menu.indexes) }}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </section>
   )
 }

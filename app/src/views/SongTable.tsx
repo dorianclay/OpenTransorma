@@ -15,6 +15,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import type { SongRow } from '../api'
 import { parentFolder } from '../folder'
 import { formatDuration } from '../format'
+import { isMenuKey, menuPointOf } from '../menus/webviewMenu'
 import type { Sort, SortColumn } from '../playlists/api'
 import { ROWS, SONGS, carries, read, write } from '../playlists/dnd'
 import type { RowsPayload } from '../playlists/dnd'
@@ -229,10 +230,9 @@ export function SongTable({
       onDeleteRows(rowsFor(index))
       return
     }
-    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    if (isMenuKey(e)) {
       e.preventDefault()
-      const box = e.currentTarget.getBoundingClientRect()
-      openMenu(index, { x: box.left + 24, y: box.bottom })
+      openMenu(index, menuPointOf(e.currentTarget))
       return
     }
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
@@ -332,7 +332,11 @@ export function SongTable({
                   {status && <span className="muted"> ({status})</span>}
                 </span>
                 <span role="cell" className="ell">
-                  {song.artist && <Link to={{ view: 'artist', name: song.artist }}>{song.artist}</Link>}
+                  {song.artist && (
+                    <Link to={{ view: 'artist', name: song.artist }} menu={false}>
+                      {song.artist}
+                    </Link>
+                  )}
                 </span>
                 <span role="cell" className="ell">
                   {song.album}

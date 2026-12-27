@@ -128,6 +128,9 @@ export const queueState = () => invoke<QueueView>('queue_state')
 /** Play from the Files view: the whole folder, in the order shown, from `index`. */
 export const queuePlayFolder = (folder: string, index: number) =>
   invoke<QueueView>('queue_play_folder', { folder, index })
+/** Play: replaces the Queue with these Songs, from `start`; `source` says where they came from. */
+export const queuePlay = (songs: string[], start: number, source: { kind: 'songs' } | { kind: 'search'; query: string }) =>
+  invoke<QueueView>('queue_play', { songs, start, source })
 export const queuePlayNext = (songs: string[]) => invoke<QueueView>('queue_play_next', { songs })
 export const queueAdd = (songs: string[]) => invoke<QueueView>('queue_add', { songs })
 export const queueNext = () => invoke<QueueView>('queue_next')
@@ -159,6 +162,8 @@ export type SongDetails = {
 
 export const songsById = (ids: string[]) => invoke<SongRow[]>('songs_by_id', { ids })
 export const songDetails = (id: string) => invoke<SongDetails | null>('song_details', { id })
+/** Shows a Song's file in Finder, Explorer or the file manager. */
+export const revealSong = (id: string) => invoke<null>('reveal_song', { id })
 /** The artwork embedded in a Song's file; empty when there is none to show. */
 export const songArtwork = (id: string) => invoke<ArrayBuffer>('song_artwork', { id })
 

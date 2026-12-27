@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { SongRowMenu } from '../browse/SongList'
+import { SongMenu } from '../menus/SongMenu'
 import { PlaylistOverlays } from '../playlists/Overlays'
 import { closeDialog } from '../playlists/store'
 import { RouterProvider } from '../router'
@@ -285,7 +285,7 @@ describe('the tag editor', () => {
   it('opens from a row menu for the selected Songs', async () => {
     render(
       <RouterProvider>
-        <SongRowMenu menu={{ songs: ['a', 'b'], at: { x: 0, y: 0 } }} onClose={() => {}} />
+        <SongMenu songs={['a', 'b']} at={{ x: 0, y: 0 }} onClose={() => {}} />
         <PlaylistOverlays />
       </RouterProvider>,
     )

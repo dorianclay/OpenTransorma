@@ -13,12 +13,14 @@
 //! | Windows | `%LOCALAPPDATA%\io.github.dorianclay.opentransorma\logs`  |
 //! | Linux   | `~/.local/share/io.github.dorianclay.opentransorma/logs`  |
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use log::LevelFilter;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
+
+use crate::reveal::reveal;
 
 /// The log file's name, without `.log`; older files are `opentransorma_<date>.log`.
 const LOG_FILE_NAME: &str = "opentransorma";
@@ -137,37 +139,6 @@ pub fn reveal_log_folder(app: AppHandle) -> Result<(), String> {
     let file = dir.join(LOG_FILE_NAME).with_extension("log");
     reveal(&dir, file.is_file().then_some(file.as_path()))
         .map_err(|e| format!("couldn't open the log folder: {e}"))
-}
-
-#[cfg(target_os = "macos")]
-fn reveal(dir: &Path, file: Option<&Path>) -> std::io::Result<()> {
-    let mut open = std::process::Command::new("open");
-    match file {
-        Some(file) => open.arg("-R").arg(file),
-        None => open.arg(dir),
-    };
-    open.spawn().map(drop)
-}
-
-#[cfg(target_os = "windows")]
-fn reveal(dir: &Path, file: Option<&Path>) -> std::io::Result<()> {
-    use std::os::windows::process::CommandExt;
-    let mut explorer = std::process::Command::new("explorer");
-    match file {
-        // Explorer parses its own command line: `/select,"path"` as one argument.
-        Some(file) => explorer.raw_arg(format!("/select,\"{}\"", file.display())),
-        None => explorer.arg(dir),
-    };
-    // Explorer's exit code means nothing, so it isn't waited for.
-    explorer.spawn().map(drop)
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn reveal(dir: &Path, _file: Option<&Path>) -> std::io::Result<()> {
-    std::process::Command::new("xdg-open")
-        .arg(dir)
-        .spawn()
-        .map(drop)
 }
 
 #[cfg(test)]

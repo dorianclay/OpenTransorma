@@ -80,6 +80,7 @@ export function ArtistPage({ name, player }: { name: string; player: Player }) {
       <Hero
         kind="Artist"
         title={artist.name}
+        item={{ kind: 'artist', name: artist.name }}
         cover={artist.albums[0]?.cover ?? artist.appearsOn[0]?.cover ?? null}
         meta={[songCount(artist.songs), albums > 0 && `${albums} ${albums === 1 ? 'album' : 'albums'}`]
           .filter(Boolean)
@@ -155,6 +156,7 @@ export function AlbumPage({
       <Hero
         kind={album.isCompilation ? 'Compilation' : 'Album'}
         title={album.title}
+        item={{ kind: 'album', artist: album.albumArtist, title: album.title }}
         cover={album.cover}
         meta={
           <>
@@ -214,7 +216,7 @@ function TaggedSongs({ kind, view, player }: { kind: Tagged; view: browse.Tagged
 
   return (
     <section className="page-body files">
-      <Hero kind={TAGGED[kind]} title={name} meta={songCount(view.songs)}>
+      <Hero kind={TAGGED[kind]} title={name} item={{ kind, name }} meta={songCount(view.songs)}>
         <PlayButtons source={source} what={name} />
       </Hero>
       <Chips label="Artists" kind="artist" tiles={view.artists} />

@@ -73,7 +73,7 @@ pub fn relative_path(root: &Path, path: &Path) -> Option<String> {
 
 /// `path` without a Windows verbatim prefix: `\\?\C:\x` is `C:\x`, and
 /// `\\?\UNC\server\share` is `\\server\share`. Other paths are returned as they are.
-fn without_verbatim(path: &Path) -> PathBuf {
+pub fn without_verbatim(path: &Path) -> PathBuf {
     let Some(s) = path.to_str() else {
         return path.to_owned();
     };

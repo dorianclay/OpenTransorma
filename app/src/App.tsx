@@ -21,6 +21,8 @@ import { PlayerNoticeToast } from './shell/PlayerNoticeToast'
 import { QueueToast } from './shell/QueueToast'
 import { isRightTab } from './shell/rightSidebar'
 import { PlayerBar, PlaylistsSidebar, Tabs, TopBar } from './shell/Shell'
+import { ItemMenus } from './menus/ItemMenus'
+import { useMenuEvents } from './menus/webviewMenu'
 import { useApplyTheme } from './theme'
 import { UpdatePrompt } from './updates/UpdatePrompt'
 import { FilesPage } from './views/FilesPage'
@@ -44,6 +46,7 @@ function Shell() {
   useApplyTheme()
   const player = usePlayer()
   useCoverChanges()
+  useMenuEvents()
   const library = useLibrary()
   // Files dropped anywhere on the window go to the Import page.
   const dropping = useWindowDrop()
@@ -87,6 +90,7 @@ function Shell() {
         <QueueToast player={player} />
       </div>
       <LibraryPrompt status={library.status} onLease={library.answerLease} onDivergence={library.answerDivergence} />
+      <ItemMenus />
       <UpdatePrompt playing={player.status.state === 'playing'} />
       {dropping && <DropOverlay />}
     </div>

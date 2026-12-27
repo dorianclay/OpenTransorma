@@ -6,13 +6,14 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the engine c
 
 - **One flat Queue**, reorderable, on the right sidebar's **Queue** tab.
 - **Play** on any Song in a list **replaces** the Queue with that whole list, in the order shown, starting at that Song. A toast offers **"Queue replaced · Undo"**.
-- **Play next** inserts the Song right after the current one. **Add to queue** appends it to the end.
+- **Play next** inserts the Song right after the current one. **Add to queue** appends it to the end. Both also work for a whole Album, Artist, Genre or Style, from its [menu](browse.md#right-click-menus).
 - **Starting order**, which always matches what the user was looking at:
   - **Album:** disc and track order.
   - **Artist:** their Albums oldest to newest, each in track order, then Singles & Loose Tracks.
   - **Genre / Style / Playlist:** the order shown on the page.
   - **Folder:** file order.
   - **Search results:** ranked order.
+  - **Songs picked by hand** (Play on a selection, or on a Song away from any list): just those, in the order shown.
 - **Played Songs** stay above the current one, greyed out and clickable. Only the **last 50** are kept in the Queue; the full record is Listening History.
 - **End of Queue:** playback stops. Repeat-all wraps back to the start.
 
@@ -22,12 +23,13 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the engine c
 - **Opening it:** the top bar's right-hand button (after Settings, a window with a right-hand sidebar, mirroring the Playlists toggle) shows or hides the sidebar on whichever tab it was on. The player bar's **Queue** button (Heroicons' queue list) opens it straight on the Queue tab, or closes it when it's already open on the Queue. Whether it's open (`opentransorma.sidebar.right`) and which tab is chosen (`opentransorma.sidebar.right.tab`, Details by default) are kept per device.
 - **Details:** the artwork embedded in the file (the front cover, else the first picture; never read from a Cloud-only file, since that would download it), the title, jump-links to its Artists, Album, Genres and Styles and to its folder, and its Tags under **Tag details**.
 - **Clicking** any entry, played or not, plays it. Each entry can be **removed**.
+- **Right-clicking** an entry opens the [Song menu](browse.md#right-click-menus) with **Remove from queue**. Its **Play** jumps to that entry instead of replacing the Queue (off for the one playing), and both act on the entry, since a Song can be in the Queue more than once. An entry whose Song is no longer in the Library can only be removed.
 - **Reordering:** drag an entry by its handle, or focus the handle and press Up/Down. Escape cancels a drag. The current Song stays current wherever it is moved.
 - **"Queue replaced · Undo"** shows for 8 seconds after Play, and only when there was a Queue to replace (Play into an empty Queue offers nothing). Undo works until the Queue is next edited (Play next, Add to queue, moving or removing), whether or not the toast is still up.
 
 ### Built for a second tier later
 
-Every Queue entry records its **origin**: `user` (Play next / Add to queue) or `source` (came from the list the Queue was started from, along with which Album, Playlist, Facet, folder or search). v1 shows everything as one list. A future two-tier Queue (a hand-built "Next up", then "Next from: …" and recommended Songs) can be built on these origins without changing the model. Recommendations are out of scope for v1.
+Every Queue entry records its **origin**: `user` (Play next / Add to queue) or `source` (came from the list the Queue was started from, along with which Album, Playlist, Facet, folder or search, or that the Songs were picked by hand). v1 shows everything as one list. A future two-tier Queue (a hand-built "Next up", then "Next from: …" and recommended Songs) can be built on these origins without changing the model. Recommendations are out of scope for v1.
 
 ## The player bar
 
