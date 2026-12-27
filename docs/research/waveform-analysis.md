@@ -12,7 +12,7 @@ benchmark in section 5, on **generated audio only**.
 
 - **How others do it:** split the audio into low, mid and high bands, keep one small number
   per band per column, and turn the balance into a colour when drawing. Mixxx uses filters,
-  Strawberry's moodbar an FFT. Overviews have 1,000 to 1,920 columns.
+  Strawberry's moodbar an FFT. Overviews have 1,000 to 1,920 columns (Serato: about 240).
 - **What suits this core:** either method, in about 100 lines. Cost doesn't separate them:
   filters on a mono mix and an FFT are within about 10% of each other in total time.
   `realfft` is already in `Cargo.lock`.
