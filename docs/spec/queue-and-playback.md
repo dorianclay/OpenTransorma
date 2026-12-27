@@ -68,7 +68,7 @@ The OS sees OpenTransorma as the music app that is playing (#161): media keys, h
 
 ## What counts as a Play
 
-A Play is recorded when the Song is **longer than 30 s** and the user has **actually listened** to **at least half of it or 4 minutes**, whichever comes first. This is Last.fm's rule, so scrobbling later needs no reinterpretation.
+A Play is recorded when the Song is **longer than 30 s** and the user has **actually listened** to **at least half of it or 4 minutes**, whichever comes first. This is Last.fm's rule, so a Play can be sent to [Last.fm](lastfm.md) as it is.
 
 - **Seeking:** jumping forward does not count as listening time.
 - **Pausing:** pausing and resuming is still one Play.

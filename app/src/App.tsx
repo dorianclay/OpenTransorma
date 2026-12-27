@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as api from './api'
 import { AlbumPage, ArtistPage, GridPage, HomePage, SongPage, TaggedPage, fillsPage } from './browse'
+import { LastfmToast } from './lastfm/LastfmToast'
 import { useLibrary } from './library'
 import type { Library } from './library'
 import { usePersistentState } from './persist'
@@ -87,6 +88,7 @@ function Shell() {
       <PlayerBar player={player} queueShown={queueShown} toggleQueue={toggleQueue} />
       <div className="toasts">
         <PlayerNoticeToast player={player} />
+        <LastfmToast />
         <QueueToast player={player} />
       </div>
       <LibraryPrompt status={library.status} onLease={library.answerLease} onDivergence={library.answerDivergence} />

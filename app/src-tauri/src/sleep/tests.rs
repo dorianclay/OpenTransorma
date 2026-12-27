@@ -58,7 +58,9 @@ impl Device {
             played_ms: 500,
             duration_ms: Some(500),
         };
-        self.handle.send(move |s| s.record_play(&heard)).unwrap();
+        self.handle
+            .send(move |s| s.record_play(&heard, None))
+            .unwrap();
     }
 
     fn unpublished(&self) -> bool {

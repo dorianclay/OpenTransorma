@@ -5,7 +5,8 @@ import type { QueueView, SongRow } from '../api'
 import { skipText, usePlayer } from '../player'
 import { RouterProvider } from '../router'
 import { routePath, useRouter } from '../routes'
-import { NOTICE_MS, PlayerNoticeToast } from './PlayerNoticeToast'
+import { NOTICE_MS } from './NoticeToast'
+import { PlayerNoticeToast } from './PlayerNoticeToast'
 import { entry, fakePlayer, songRow } from './testing'
 
 const { invoke, listeners } = vi.hoisted(() => ({

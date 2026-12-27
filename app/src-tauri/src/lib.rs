@@ -12,6 +12,7 @@ mod diagnostics;
 mod download;
 mod housekeeping;
 mod import;
+mod lastfm;
 mod lookup;
 mod media_controls;
 mod now_playing;
@@ -466,10 +467,13 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     app_icon::apply_saved(app, &data);
     lookup::start(app, library.clone(), data.clone());
     import::manage(app);
+    let lastfm = lastfm::start(app, data.clone())?;
 
     // Library events: tell the UI, and give each opened Library its own Queue.
     let handle = app.clone();
     let (q, f) = (Arc::clone(&queue), Arc::clone(&files));
+    let library_data = data.clone();
+    let plays_to_send = Arc::clone(&lastfm);
     std::thread::Builder::new()
         .name("library-events".into())
         .spawn(move || {
@@ -490,7 +494,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             Arc::clone(&player),
                             files,
                             ShuffleRng::from_entropy(),
-                            Some(QueueStore::for_library(&data, id)),
+                            Some(QueueStore::for_library(&library_data, id)),
                         );
                         forward_queue_events(&handle, controller.subscribe());
                         replace_queue(&q, Some(controller));
@@ -498,6 +502,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             handle.emit("queue-event", serde_json::json!({ "type": "changed" }));
                     }
                     SessionEvent::Closed => replace_queue(&q, None),
+                    SessionEvent::PlayToSend => plays_to_send.wake(),
                 }
             }
         })?;
@@ -518,7 +523,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         })?;
-    count_plays(plays, plays_rx, Arc::clone(&engine), library.clone())?;
+    count_plays(plays, plays_rx, Arc::clone(&engine), library.clone(), data)?;
 
     // Downloads of Cloud-only Songs finishing.
     let q = Arc::clone(&queue);
@@ -546,6 +551,7 @@ fn count_plays(
     events: mpsc::Receiver<PlayerEvent>,
     engine: Arc<dyn Player>,
     library: LibraryHandle,
+    data: AppData,
 ) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("plays".into())
@@ -566,7 +572,9 @@ fn count_plays(
                     heard.extend(tracker.tick(&engine.status(), Moment::now()));
                 }
                 for play in heard {
-                    if library.send(move |s| s.record_play(&play)).is_err() {
+                    // Decided now: the Library may take a while to record it.
+                    let lastfm = opentransorma_core::lastfm::destination(&data, &play);
+                    if library.send(move |s| s.record_play(&play, lastfm)).is_err() {
                         return;
                     }
                 }
@@ -756,6 +764,14 @@ pub fn run() {
             lookup::lookup_accept,
             lookup::lookup_dismiss,
             lookup::lookup_suggestion_cover,
+            lastfm::lastfm_status,
+            lastfm::lastfm_open_key_page,
+            lastfm::lastfm_connect,
+            lastfm::lastfm_cancel,
+            lastfm::lastfm_confirm_account,
+            lastfm::lastfm_set_send_plays,
+            lastfm::lastfm_disconnect,
+            lastfm::lastfm_remove_key,
             import::import_view,
             import::import_count,
             import::import_add,

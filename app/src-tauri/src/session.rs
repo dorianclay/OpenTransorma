@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use opentransorma_core::app_data::AppData;
+use opentransorma_core::lastfm;
 use opentransorma_core::library::songs::{self, FilePosition, SongLocation, SongRow, Subfolder};
 use opentransorma_core::library::{
     Access, DivergenceChoice, Heartbeat, LeaseHeld, LeaseState, Library, LibraryError, LibraryId,
@@ -143,6 +144,8 @@ pub enum SessionEvent {
     TagProgress(TagProgress),
     /// Songs were added or changed: lists should be read again.
     SongsChanged,
+    /// A Play was recorded that is to be sent to Last.fm.
+    PlayToSend,
 }
 
 /// The user's answer to [`LibraryStatus::LeaseHeld`].
@@ -471,17 +474,22 @@ impl Session {
         }
     }
 
-    /// Records a listening that counts as a Play in the open Library.
-    pub fn record_play(&self, heard: &HeardPlay) {
+    /// Records a listening that counts as a Play in the open Library. `lastfm` is where
+    /// it is to be sent, decided when the listening ended: this can run later, while the
+    /// Library is busy.
+    pub fn record_play(&self, heard: &HeardPlay, lastfm: Option<lastfm::Destination>) {
         let Some(library) = self.library() else {
             // Paths only at Debug: the log file is for sharing (#168).
             log::warn!("not recording a Play: no Library open");
             log::debug!("not recording a Play of {}", heard.path.display());
             return;
         };
-        if let Err(e) = library.record_play(&self.app, heard) {
+        if let Err(e) = library.record_play_to(&self.app, heard, lastfm) {
             log::warn!("couldn't record a Play: {e}");
             log::debug!("couldn't record a Play of {}", heard.path.display());
+        }
+        if lastfm.is_some() {
+            self.emit(SessionEvent::PlayToSend);
         }
     }
 
@@ -853,7 +861,7 @@ impl Session {
         // The Song playing now was heard in this Library: count it before closing.
         let heard = self.plays.lock().unwrap().finish(Moment::now());
         if let Some(heard) = heard {
-            self.record_play(&heard);
+            self.record_play(&heard, lastfm::destination(&self.app, &heard));
         }
         self.epoch += 1;
         self.stop.store(true, Ordering::Relaxed);

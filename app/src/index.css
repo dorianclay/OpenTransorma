@@ -242,6 +242,22 @@ p {
   background: var(--chip);
 }
 
+.settings-button {
+  position: relative;
+}
+
+/* Something in Settings needs the user. */
+.attention-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .icon-button[aria-expanded='true'] {
   color: var(--accent);
 }

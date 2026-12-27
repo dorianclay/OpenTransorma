@@ -9,7 +9,7 @@ Do the v1 decisions leave room for each later feature without a costly redesign?
 | **Moving / renaming files** (file tree, or from Tags) | Fits (W1) | Paths are relative to the Root Folder; a move made by the app updates `rel_path` directly, and the scanner re-matches moves made outside it ([Scanning](scanning.md)) |
 | **Multi-library UI** | Fits (H1) | `library_id`, the per-device `libraries.json`, one Snapshot per Library |
 | **Ratings / favourites** | Fits | A new column is a cheap migration. Decide with the feature whether ratings live in Tags (`POPM`, rating atoms) or the Library Database; the cloud-download and DJ Data costs of tag writes argue for the database |
-| **Last.fm scrobbling** | Fits | Plays have UUIDs, copies of the names at play time, and per-device event logs. The scrobble queue is "events not yet submitted", tracked per device. Spec: [Last.fm](lastfm.md) |
+| **Last.fm scrobbling** | Fits | Plays have UUIDs, copies of the names at play time, and per-device event logs. Built: Plays waiting to be sent are kept per device. Spec: [Last.fm](lastfm.md) |
 | **Two-tier Queue + recommended Songs** | Fits | Queue entries record their origin. Recommendations can draw on Listening History, Facets and Recordings |
 | **Several Root Folders per Library** | Fits | The `root_folder` table exists and paths are (Root Folder, relative path). The Snapshot lives in the first Root Folder; that folder going offline (e.g. an external drive) needs handling then |
 | **Smart playlists** | Fits | `playlist.kind` (`smart` + `rules`), with rules evaluated as queries over `song`, `tag`, `song_facet` and `play` ([Playlists](playlists.md)) |

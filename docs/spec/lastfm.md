@@ -1,6 +1,6 @@
 # Last.fm
 
-Sending Plays from OpenTransorma to the user's Last.fm account. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); what Last.fm allows and requires is in the [API findings](https://github.com/dorianclay/OpenTransorma/blob/research/lastfm-api/docs/research/lastfm-api.md). Not built yet.
+Sending Plays from OpenTransorma to the user's Last.fm account. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); what Last.fm allows and requires is in the [API findings](https://github.com/dorianclay/OpenTransorma/blob/research/lastfm-api/docs/research/lastfm-api.md).
 
 It goes one way, from the app to Last.fm. Loved tracks, importing Last.fm history and recommendations are out of scope.
 
@@ -14,8 +14,8 @@ Settings has a **Last.fm** section of its own.
 
 1. It explains where to create a key (a link to Last.fm's page), that a new one needs Last.fm Pro, and that the secret is shown only once, so it should be saved.
 2. The user pastes the key and secret and chooses **Connect**. A key or secret Last.fm refuses is said so there and then.
-3. The browser opens Last.fm, where the user allows access. The app never sees their password.
-4. The app asks Last.fm every few seconds whether access was allowed, and then shows the account as connected. **Cancel** stops asking, and so does the request running out after 60 minutes. Giving up halfway leaves nothing behind but the saved key and secret.
+3. The browser opens Last.fm, where the user allows access. The app never sees their password. It opens only Last.fm's own pages, by fixed `https://www.last.fm` addresses, in the default browser (`app/src-tauri/src/reveal.rs`).
+4. The app asks Last.fm every 5 seconds whether access was allowed (less often while it can't be reached), and then shows the account as connected. **Cancel** stops asking, and so does the request running out after 60 minutes. Giving up halfway leaves nothing behind but the key and secret, saved once Last.fm has accepted the key. If access was allowed for **another account** than the one Plays are waiting for, the app says how many would be dropped and asks before connecting it.
 
 The session Last.fm gives back is kept with the key and secret, per device and under the same rules. It doesn't expire; the user can end it on Last.fm's site.
 
@@ -77,8 +77,11 @@ What Last.fm's answers mean for a waiting Play:
 - **"The next day"** is 24 hours later, since Last.fm doesn't say when its day ends. Nothing is sent meanwhile.
 - **"Its names or age"** are Last.fm's ignored codes 1 to 4. A code it adds later counts as "anything else", for that Play alone.
 - **"Anything else" may be about one Play,** which must not hold up the rest for 14 days: each try holds half as many Plays, until the one at fault is alone. It is then put off by itself, and only sent alone, after the others.
+- **Sending has a thread of its own** (`app/src-tauri/src/lastfm.rs`), so it delays neither playback, closing a Library nor quitting, which waits for no answer.
 - An answer is read whatever its HTTP status: a 200 can be a failure, and a refused session arrives as a 403.
 
 ## Now playing
+
+Not built yet.
 
 **Off by default, with its own switch**, separate from sending Plays. When on, the Song is sent when it starts, on each pass of repeat-one, and when playback resumes after a long pause; not on a seek. A failed "now playing" is never sent again. It follows the same rules for names as a Play.

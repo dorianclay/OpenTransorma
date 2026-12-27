@@ -63,6 +63,13 @@
   font: inherit;
 }
 
+.settings-problem {
+  margin: 8px 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--chip);
+}
+
 /* A folder path (Diagnostics → Log file): selectable, so it can be copied. */
 .settings-path {
   flex: 1;

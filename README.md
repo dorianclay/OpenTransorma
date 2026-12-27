@@ -41,6 +41,7 @@ The first release, **OpenTransorma (beta) 0.1.0**, does everything listed under 
 - One queue you can reorder, with play next, add to queue, shuffle (which avoids the same artist twice in a row) and repeat (all or one). Replacing the queue can be undone.
 - The queue, its position, and shuffle and repeat are kept on each computer, and the app reopens paused where you left off.
 - Plays are counted the way Last.fm counts them (half the song or 4 minutes), for your play history.
+- **Last.fm** (off until you connect it in Settings): sends your plays to your Last.fm profile, with your own Last.fm API key; creating a new key needs a paid Last.fm Pro account. Plays made offline wait and are sent later, and a switch pauses sending. Only the artist, title, album, album artist, length and start time are sent.
 
 ### Playlists
 
@@ -98,7 +99,7 @@ Planned or decided:
 - **Checks on real Windows with OneDrive** ([#46](https://github.com/dorianclay/OpenTransorma/issues/46)).
 - An optional **DJ-style waveform** in the play bar ([#97](https://github.com/dorianclay/OpenTransorma/issues/97)).
 
-Ideas the design leaves room for, in no particular order and with no promises: moving and renaming files from the app, extended artwork (back covers, scanned booklets), EQ settings, several libraries at once, ratings, Last.fm scrobbling, smart playlists, crossfade, AAC conversion on Linux, and builds for Windows and Linux on ARM.
+Ideas the design leaves room for, in no particular order and with no promises: moving and renaming files from the app, extended artwork (back covers, scanned booklets), EQ settings, several libraries at once, ratings, smart playlists, crossfade, AAC conversion on Linux, and builds for Windows and Linux on ARM.
 
 ## Install
 
@@ -137,4 +138,5 @@ The app keeps a log file, and attaching it helps a lot. Open **Settings → Diag
 OpenTransorma is released under the [MIT licence](LICENSE).
 
 - Online lookup uses data from [MusicBrainz](https://musicbrainz.org/), covers from the [Cover Art Archive](https://coverartarchive.org/), and genres, styles and covers from [Discogs](https://www.discogs.com/) when you add a Discogs token. OpenTransorma isn't affiliated with any of them.
+- Plays are sent to [Last.fm](https://www.last.fm/) when you connect it. OpenTransorma isn't affiliated with Last.fm.
 - Icons from [Heroicons](https://heroicons.com/) (MIT).
