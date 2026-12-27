@@ -739,6 +739,7 @@ p {
   background: var(--panel);
   color: var(--fg);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
+  outline: none;
 }
 
 .prompt h2 {

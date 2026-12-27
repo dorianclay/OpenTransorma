@@ -462,6 +462,152 @@ fn home_shelves_show_recent_albums_and_the_biggest_genres() {
     assert_eq!(names(&home.genres), ["House", "Jazz"]);
 }
 
+fn name(kind: &str, name: &str) -> Entity {
+    let name = name.to_owned();
+    match kind {
+        "artist" => Entity::Artist { name },
+        "genre" => Entity::Genre { name },
+        _ => Entity::Style { name },
+    }
+}
+
+fn on_album(artist: &str, title: &str) -> Entity {
+    Entity::Album {
+        artist: artist.into(),
+        title: title.into(),
+    }
+}
+
+#[test]
+fn a_name_resolves_to_what_its_page_plays() {
+    let f = fixture();
+    f.add(
+        track("One", "Alpha, Beta")
+            .on("Ace", Some(2000), 1)
+            .by("Alpha")
+            .genre("House"),
+    );
+    f.add(track("Two", "Gamma").on("Hits", None, 1).compilation());
+    f.add_cloud_only_unread("Cloud/never read.m4a");
+    let resolved = |e: Entity| resolve(&f.library, &e).unwrap();
+    let artist = |key: &str| Some(QueueSource::Artist { key: key.into() });
+
+    assert_eq!(resolved(name("artist", "ALPHA")), artist("alpha"));
+    // A whole Artist Tag finds its first Artist, as the link to the page does.
+    assert_eq!(resolved(name("artist", "Beta, Alpha")), artist("beta"));
+    assert_eq!(
+        resolved(name("artist", "Various Artists")),
+        artist("various artists")
+    );
+    assert_eq!(
+        resolved(on_album("alpha", "ACE")),
+        Some(QueueSource::Album {
+            key: album_key("Alpha", "Ace")
+        })
+    );
+    assert_eq!(
+        resolved(name("genre", "house")),
+        Some(QueueSource::Genre {
+            key: "house".into()
+        })
+    );
+    for gone in [
+        name("artist", "Nobody"),
+        name("genre", "Alpha"),
+        name("style", "House"),
+        on_album("Beta", "Ace"),
+    ] {
+        assert_eq!(resolved(gone.clone()), None, "{gone:?}");
+    }
+}
+
+#[test]
+fn info_sums_up_an_entitys_songs_from_the_database() {
+    let f = fixture();
+    let one = f.add(
+        track("One", "Alpha")
+            .on("Ace", Some(1999), 1)
+            .genre("House / Techno"),
+    );
+    let two = f.add(
+        track("Two", "Alpha")
+            .on("Ace", Some(2003), 2)
+            .genre("House"),
+    );
+    f.add(track("Loose", "Alpha").genre("Jazz"));
+    f.play(one, 500);
+    f.play(one, 900);
+    f.play(two, 700);
+    // The second file is in another folder of the Album's, and cloud-only: nothing reads
+    // files, so neither matters. None of these files exist.
+    for (id, path, codec) in [
+        (one, "Alpha/Ace/CD1/1.flac", "FLAC"),
+        (two, "Alpha/Ace/CD2/2.wav", "PCM"),
+    ] {
+        f.conn()
+            .execute(
+                "UPDATE song SET rel_path = ?2, codec = ?3, is_cloud_only = 1 WHERE id = ?1",
+                params![id.0.as_bytes(), path, codec],
+            )
+            .unwrap();
+    }
+
+    let of = |e: Entity| {
+        let source = resolve(&f.library, &e).unwrap().unwrap();
+        info(&f.library, &source).unwrap().unwrap()
+    };
+    let ace = of(on_album("Alpha", "Ace"));
+    assert_eq!((ace.songs, ace.duration_ms), (2, 120_000));
+    assert_eq!((ace.first_year, ace.last_year), (Some(1999), Some(2003)));
+    assert_eq!(ace.genres.names, ["House", "Techno"]);
+    assert_eq!((ace.genres.more, ace.styles.names.len()), (0, 0));
+    assert_eq!((ace.plays, ace.last_played_at), (3, Some(900)));
+    assert_eq!((ace.first_added_at, ace.last_added_at), (1, 2));
+    let formats: Vec<_> = ace.formats.iter().map(|c| (&*c.name, c.songs)).collect();
+    assert_eq!(formats, [("FLAC", 1), ("WAV", 1)]);
+    assert_eq!(ace.folders, ["Alpha/Ace"]);
+
+    let alpha = of(name("artist", "Alpha"));
+    assert_eq!((alpha.songs, alpha.plays), (3, 3));
+    assert!(alpha.folders.is_empty(), "only an Album names its folder");
+    // The loose track's codec isn't known: its file name tells the format.
+    assert_eq!(alpha.formats[0].name, "FLAC");
+    assert_eq!(alpha.formats[0].songs, 2);
+
+    assert_eq!(of(name("genre", "Techno")).songs, 1);
+}
+
+#[test]
+fn an_album_spread_over_unrelated_folders_lists_them_and_missing_files_dont_count() {
+    let f = fixture();
+    let mut ids = Vec::new();
+    for (i, title) in ["One", "Two", "Three"].into_iter().enumerate() {
+        ids.push(f.add(track(title, "Alpha").on("Ace", None, i as i64 + 1)));
+    }
+    let set = |id: SongId, path: &str, status: &str| {
+        f.conn()
+            .execute(
+                "UPDATE song SET rel_path = ?2, status = ?3 WHERE id = ?1",
+                params![id.0.as_bytes(), path, status],
+            )
+            .unwrap();
+    };
+    set(ids[0], "New/Ace/1.mp3", "present");
+    set(ids[1], "Inbox/2.mp3", "present");
+    set(ids[2], "Old/3.mp3", "missing");
+    let source = resolve(&f.library, &on_album("Alpha", "Ace"))
+        .unwrap()
+        .unwrap();
+    let folders = || info(&f.library, &source).unwrap().unwrap().folders;
+
+    assert_eq!(folders(), ["Inbox", "New/Ace"]);
+    set(ids[1], "New/Ace/2.mp3", "present");
+    assert_eq!(folders(), ["New/Ace"]);
+    set(ids[0], "1.mp3", "present");
+    set(ids[1], "2.mp3", "present");
+    assert_eq!(folders(), [""], "the Root Folder itself");
+}
+
 /// Browsing a 100k-Song Library: every page a view reads must be quick.
 /// Run with `cargo test -p opentransorma-core --release -- --ignored --nocapture browse`.
 #[test]
@@ -579,6 +725,19 @@ fn browses_100k_songs_quickly() {
             .unwrap(),
         )
     });
+    for source in [
+        QueueSource::Genre {
+            key: "electronic".into(),
+        },
+        QueueSource::Artist {
+            key: "artist 7".into(),
+        },
+        QueueSource::Album {
+            key: album_key("Artist 70", "Album 70"),
+        },
+    ] {
+        time("info", &|| drop(info(l, &source).unwrap().unwrap()));
+    }
     println!("slowest: {} {:.2?}", worst.1, worst.0);
     assert!(
         worst.0 < Duration::from_millis(250),

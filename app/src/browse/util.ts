@@ -17,18 +17,24 @@ export function songCount(n: number): string {
   return `${n} ${n === 1 ? 'song' : 'songs'}`
 }
 
-/** Add to Queue on a page: its Songs, in the order shown, go to the end of the Queue. */
-export async function queuePage(source: PlaySource, what: string) {
+const queuedText = (songs: number, where: 'next' | 'end') =>
+  where === 'next' ? `Playing ${songCount(songs)} next` : `Added ${songCount(songs)} to the queue`
+
+/**
+ * Add to queue or Play next for an Album, Artist, Genre or Style: its Songs, in the order
+ * its page shows, go to the end of the Queue or right after the current Song.
+ */
+export async function queuePage(source: PlaySource, what: string, where: 'next' | 'end' = 'end') {
   try {
-    const added = await browse.addToQueue(source)
-    showToast(added === 0 ? `Nothing to add from ${what}` : `Added ${songCount(added)} to the queue`)
+    const added = await (where === 'next' ? browse.playNext(source) : browse.addToQueue(source))
+    showToast(added === 0 ? `Nothing to add from ${what}` : queuedText(added, where))
   } catch (e) {
     showToast(`Couldn't queue ${what}: ${e}`)
   }
 }
 
 /**
- * Play next (right after the current Song) or Add to end of Queue for Songs picked
+ * Play next (right after the current Song) or Add to queue for Songs picked
  * in a list, in the order given. The Queue decides what happens to Missing Songs, as
  * it does for any other Song.
  */
@@ -36,8 +42,7 @@ export async function queueSongs(songs: string[], where: 'next' | 'end') {
   if (songs.length === 0) return
   try {
     await (where === 'next' ? api.queuePlayNext(songs) : api.queueAdd(songs))
-    const n = songCount(songs.length)
-    showToast(where === 'next' ? `Playing ${n} next` : `Added ${n} to the queue`)
+    showToast(queuedText(songs.length, where))
   } catch (e) {
     showToast(`Couldn't queue ${songs.length === 1 ? 'that song' : 'those songs'}: ${e}`)
   }

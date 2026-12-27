@@ -7,7 +7,9 @@ import type { SongRow } from '../api'
 import type { Library } from '../library'
 import type { Player } from '../player'
 import { songName } from '../player'
-import { SongRowMenu } from '../browse/SongList'
+import { menuForRows } from '../menus/rows'
+import type { SongMenuAt } from '../menus/rows'
+import { SongMenu } from '../menus/SongMenu'
 import { Link } from '../router'
 import { useScrollRestore } from '../scroll'
 import { ROW_HEIGHT, SongTable } from '../views/SongTable'
@@ -26,7 +28,7 @@ export function SearchPage({ query, library, player }: { query: string; library:
   const libraryKey = library.status.state === 'open' ? library.status.libraryId : null
   const found = useSearch(query, PAGE_LIMITS, { pauseMs: 0, refresh: true, enabled: libraryKey !== null })
   const [error, setError] = useState<string | null>(null)
-  const [adding, setAdding] = useState<{ songs: string[]; at: { x: number; y: number } } | null>(null)
+  const [menu, setMenu] = useState<SongMenuAt | null>(null)
   const view = found.view
   const songs = view?.songs
   const rowAt = useCallback((index: number) => songs?.[index], [songs])
@@ -123,9 +125,7 @@ export function SearchPage({ query, library, player }: { query: string; library:
                   label="Songs"
                   currentId={player.nowPlaying?.id ?? null}
                   onPlay={play}
-                  onRowMenu={(indexes, at) =>
-                    setAdding({ songs: indexes.flatMap((i) => view.songs[i]?.id ?? []), at })
-                  }
+                  onRowMenu={(indexes, at) => setMenu(menuForRows(indexes, at, rowAt, play))}
                 />
               </div>
               {view.moreSongs && <More>{`Showing the best ${view.songs.length} songs.`}</More>}
@@ -133,7 +133,7 @@ export function SearchPage({ query, library, player }: { query: string; library:
           )}
         </>
       )}
-      {adding && <SongRowMenu menu={adding} onClose={() => setAdding(null)} />}
+      {menu && <SongMenu {...menu} onClose={() => setMenu(null)} />}
     </section>
   )
 }

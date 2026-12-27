@@ -307,7 +307,7 @@ describe('Album page', () => {
     fireEvent.click(screen.getByRole('cell', { name: 'First' }), { metaKey: true })
     fireEvent.contextMenu(screen.getByRole('cell', { name: 'First' }))
     expect(screen.queryByRole('menuitem', { name: 'Show song details' })).toBeNull()
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to end of queue' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to queue' }))
     expect(invoke).toHaveBeenCalledWith('queue_add', { songs: ['a1', 'a2'] })
     expect(await screen.findByText('Added 2 songs to the queue')).toBeInTheDocument()
   })

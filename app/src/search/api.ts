@@ -1,6 +1,7 @@
 // Typed wrappers over the search command (app/src-tauri/src/search.rs).
 import { invoke } from '@tauri-apps/api/core'
-import type { QueueView, SongRow } from '../api'
+import { queuePlay } from '../api'
+import type { SongRow } from '../api'
 
 export type ArtistMatch = { name: string }
 export type AlbumMatch = { title: string; albumArtist: string }
@@ -28,4 +29,4 @@ export const searchLibrary = (query: string, limits: Limits, latestOnly: boolean
 
 /** Play: replaces the Queue with these Songs, started from the search, from `start`. */
 export const playSearch = (songs: string[], start: number, query: string) =>
-  invoke<QueueView>('queue_play', { songs, start, source: { kind: 'search', query } })
+  queuePlay(songs, start, { kind: 'search', query })

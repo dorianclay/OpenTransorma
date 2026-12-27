@@ -9,7 +9,7 @@ Spec for v1 (#108). Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md). Sugge
 - **Off by default.** A Settings switch turns it on, and Settings says what is sent and to whom.
 - **Only Artist, Album, Title and length** may leave the machine: never audio, file paths or anything else.
 - **Rate limits:** MusicBrainz 1 request a second, with a User-Agent naming the app and its repository; Discogs 60 a minute. Pauses offline. Answers are cached, "not found" included, so nothing is asked twice.
-- **Which Songs:** those with Tag gaps (missing Title, Artist, Album, Album Artist, Year, Genre or cover art), plus **Look up…** for any Songs, from the row menu and Album pages.
+- **Which Songs:** those with Tag gaps (missing Title, Artist, Album, Album Artist, Year, Genre or cover art), plus **Look up online…** for any Songs, from the Song and Album menus and Album pages.
 - **Suggestions only,** stored per Song and field with the current value, the suggested value, the source, the confidence and the release it came from, plus the suggested cover. They can be dismissed and are checked again when the Song's Tags change. Accepting writes through the tag editor's save (write guard, Undo); nothing here writes a file.
 
 ## What is sent, and to whom
@@ -39,7 +39,7 @@ Spec for v1 (#108). Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md). Sugge
 - **What triggers a request:** a Song of the group misses Title (none, or only the file name, as the Crate judges it), Artist, Album, Album Artist (on a non-compilation Album), Year, Genre or a front cover. This is the issue's list, whatever the Library's gap checklist says. Track number, disc number and Style are only filled alongside.
 - **Covers** are judged by reading the file's front cover (`now_playing::embedded_artwork`) on the worker, never on the Library thread. A cloud-only file isn't read, because that would download it, so it is taken to have one.
 - **Groups with nothing missing** are recorded as `nothing_missing` without any request. So the first pass reads each file once.
-- **Look up…** (row menu, Album page) queues the chosen Songs first; each is looked up with its Album even if it was looked up before. The answers usually come from the cache. While the switch is off it opens Settings instead, and nothing is queued.
+- **Look up online…** (the Song and Album [menus](browse.md#right-click-menus), Album page) queues the chosen Songs first; each is looked up with its Album even if it was looked up before. The answers usually come from the cache. While the switch is off it opens Settings instead, and nothing is queued.
 - **Read-only Libraries** aren't looked up: nothing could be stored.
 
 ## Matching and confidence

@@ -1,6 +1,7 @@
 // Typed wrappers over the Browse commands in app/src-tauri/src/browse.rs.
 import { invoke } from '@tauri-apps/api/core'
 import type { QueueView, SongDetails, SongRow } from '../api'
+import type { Entity } from '../menus/items'
 
 export type Grid = 'artists' | 'albums' | 'genres' | 'styles'
 /** A Genre or a Style. */
@@ -75,3 +76,30 @@ export const play = (source: PlaySource, start: number, shuffle: boolean) =>
   invoke<QueueView>('browse_play', { source, start, shuffle })
 /** Add to Queue: appends the page's Songs, in the order shown; resolves with how many. */
 export const addToQueue = (source: PlaySource) => invoke<number>('browse_add_to_queue', { source })
+/** Play next: puts its Songs right after the current one; resolves with how many. */
+export const playNext = (source: PlaySource) => invoke<number>('browse_play_next', { source })
+/** What a named Album, Artist, Genre or Style plays, or null if no Song is on it any more. */
+export const resolve = (entity: Entity) => invoke<PlaySource | null>('browse_resolve', { entity })
+/** The ids of its Songs, in the order its page shows them. */
+export const songIds = (source: PlaySource) => invoke<string[]>('browse_song_ids', { source })
+
+/** The first few names, the most used first, and how many more there are. */
+export type Names = { names: string[]; more: number }
+
+/** What Info shows about an Album, Artist, Genre or Style. Times are Unix milliseconds. */
+export type EntityInfo = {
+  songs: number
+  durationMs: number
+  firstYear: number | null
+  lastYear: number | null
+  genres: Names
+  styles: Names
+  plays: number
+  lastPlayedAt: number | null
+  firstAddedAt: number
+  lastAddedAt: number
+  formats: { name: string; songs: number }[]
+  /** Albums only: root-relative, `''` for the Root Folder. Several when they share none. */
+  folders: string[]
+}
+export const info = (source: PlaySource) => invoke<EntityInfo | null>('browse_info', { source })

@@ -3,6 +3,8 @@
 // with, and its Play / Shuffle play / Add to Queue buttons.
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
+import { itemMenu } from '../menus/items'
+import type { Item } from '../menus/items'
 import { Link } from '../router'
 import { useScrollRestore } from '../scroll'
 import { Icon } from '../shell/Icon'
@@ -89,16 +91,19 @@ export function Hero({
   title,
   cover = null,
   meta,
+  item,
   children,
 }: {
   kind: string
   title: string
   cover?: string | null
   meta?: ReactNode
+  /** What the page is about, for the header's menu. */
+  item?: Item
   children?: ReactNode
 }) {
   return (
-    <header className="hero">
+    <header className="hero" onContextMenu={item && itemMenu(item)}>
       <Art cover={cover} name={title} className="hero-art" />
       <div className="hero-text">
         <div className="hero-kind">{kind}</div>

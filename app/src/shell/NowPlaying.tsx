@@ -7,6 +7,7 @@ import * as api from '../api'
 import type { SongDetails, SongRow } from '../api'
 import { useArtworkVersion } from '../browse/artwork'
 import { parentFolder } from '../folder'
+import { itemMenu } from '../menus/items'
 import type { Player } from '../player'
 import { songName } from '../player'
 import type { Route } from '../routes'
@@ -170,16 +171,18 @@ function NowPlayingDetails({ song, downloading }: { song: SongRow; downloading: 
   const artwork = useArtwork(song.id)
   const artists = details ? details.artists : song.artist ? [song.artist] : []
   const folder = parentFolder(song.relPath)
+  // On what stands for the Song itself; its Artists, Album, Genres and Styles have their own.
+  const onContextMenu = itemMenu({ kind: 'song', id: song.id, row: song, playing: true })
 
   return (
     <>
       {artwork ? (
-        <img className="artwork" src={artwork} alt={`Artwork of ${songName(song)}`} />
+        <img className="artwork" src={artwork} alt={`Artwork of ${songName(song)}`} onContextMenu={onContextMenu} />
       ) : (
-        <div className="artwork" aria-hidden="true" />
+        <div className="artwork" aria-hidden="true" onContextMenu={onContextMenu} />
       )}
-      <div>
-        <Link to={{ view: 'song', id: song.id }} className="np-title jump">
+      <div onContextMenu={onContextMenu}>
+        <Link to={{ view: 'song', id: song.id }} className="np-title jump" menu={false}>
           {songName(song)}
         </Link>
       </div>
@@ -199,7 +202,7 @@ function NowPlayingDetails({ song, downloading }: { song: SongRow; downloading: 
         <Links label="Genre" plural="Genres" values={details?.genres ?? []} to={(name) => ({ view: 'genre', name })} />
         <Links label="Style" plural="Styles" values={details?.styles ?? []} to={(name) => ({ view: 'style', name })} />
         <dt>File</dt>
-        <dd className="np-path" title={song.relPath}>
+        <dd className="np-path" title={song.relPath} onContextMenu={onContextMenu}>
           <Link to={{ view: 'files', folder: folder || undefined }}>{song.relPath}</Link>
           {song.cloudOnly && <span className="muted"> (cloud-only)</span>}
         </dd>

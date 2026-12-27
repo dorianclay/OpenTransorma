@@ -5,7 +5,7 @@ import type { LibraryStatus, SongRow } from '../api'
 import { PlaylistOverlays } from '../playlists/Overlays'
 import { closeDialog } from '../playlists/store'
 import { RouterProvider } from '../router'
-import { SongRowMenu } from '../browse/SongList'
+import { SongMenu } from '../menus/SongMenu'
 import { Tabs } from '../shell/Shell'
 import type { Item, ItemKind, Overview, Show } from './api'
 import { CratePage } from './CratePage'
@@ -709,7 +709,7 @@ describe('Housekeeping Crate', () => {
   it('adds Songs to the Crate from a row menu, with an optional note', async () => {
     render(
       <RouterProvider>
-        <SongRowMenu menu={{ songs: ['a', 'b'], at: { x: 0, y: 0 } }} onClose={() => {}} />
+        <SongMenu songs={['a', 'b']} at={{ x: 0, y: 0 }} onClose={() => {}} />
         <PlaylistOverlays />
       </RouterProvider>,
     )
@@ -721,17 +721,14 @@ describe('Housekeeping Crate', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('says why adding to the Crate is refused in a read-only Library', async () => {
+  it("doesn't offer adding to the Crate in a read-only Library", async () => {
     status = { ...OPEN, readOnly: { reason: 'leaseLost', deviceName: 'Studio Mac' } }
     render(
       <RouterProvider>
-        <SongRowMenu menu={{ songs: ['a'], at: { x: 0, y: 0 } }} onClose={() => {}} />
+        <SongMenu songs={['a']} at={{ x: 0, y: 0 }} onClose={() => {}} />
         <PlaylistOverlays />
       </RouterProvider>,
     )
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Add to housekeeping crate…' }))
-    const dialog = screen.getByRole('dialog', { name: 'Add to housekeeping crate' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('the library is open read-only')
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Add to housekeeping crate…' })).toBeDisabled())
   })
 })
