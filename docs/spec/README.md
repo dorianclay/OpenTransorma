@@ -14,7 +14,7 @@ Ready to be broken into build issues. Vocabulary is in [`GLOSSARY.md`](../../GLO
 - **[Browse views and entity pages](browse.md)**
 - **[Housekeeping Crate](housekeeping-crate.md)**
 - **[Looking up missing Tags and covers online](metadata-lookup.md):** MusicBrainz, the Cover Art Archive and Discogs; what is sent, matching, suggestions.
-- **[Last.fm](lastfm.md):** the user's own API key, connecting in Settings, which Plays are sent and when.
+- **[Last.fm](lastfm.md):** the user's own API key, connecting in Settings, which Plays are sent and when, now playing.
 - **[Packaging, signing and updates](packaging.md):** bundles, signing, updates, CI and releases, and the log file (Settings → Diagnostics).
 - **[Post-v1 fit check](post-v1-fit.md):** later features, the hooks built into v1, and warnings for later work.
 

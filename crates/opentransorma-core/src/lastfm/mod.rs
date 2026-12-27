@@ -17,6 +17,7 @@
 
 pub mod api;
 pub mod connect;
+pub mod now_playing;
 pub mod sender;
 #[cfg(test)]
 mod tests;
@@ -283,6 +284,15 @@ pub fn set_send_plays(app: &AppData, on: bool, now_ms: i64) -> Result<(), AppDat
                 connection.sends_from = now_ms;
             }
             connection.send_plays = on;
+        }
+    })
+}
+
+/// Turns showing the playing Song on the user's profile on or off.
+pub fn set_show_now_playing(app: &AppData, on: bool) -> Result<(), AppDataError> {
+    LastfmSettings::update(app, |s| {
+        if let Some(connection) = &mut s.connection {
+            connection.show_now_playing = on;
         }
     })
 }

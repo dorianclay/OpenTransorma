@@ -164,6 +164,21 @@ impl Library {
         Ok(Some(play))
     }
 
+    /// What Last.fm is told about the Song at `path` while it plays: the same names a Play
+    /// of it would be sent with. `None` if it isn't a Song of this Library, or has no
+    /// Title or no Artist.
+    pub fn lastfm_track(&self, path: &Path) -> Result<Option<lastfm::Track>, LibraryError> {
+        Ok(self.song_at(path)?.and_then(|song| {
+            lastfm::Track::new(
+                &song.artists,
+                song.title.as_deref(),
+                song.album.as_deref(),
+                song.album_artist.as_deref(),
+                song.duration_ms.unwrap_or(0),
+            )
+        }))
+    }
+
     /// Folds every device's event files into Listening History: inserts the Plays it
     /// doesn't have yet. Returns how many were inserted. Does nothing in a read-only
     /// Library.

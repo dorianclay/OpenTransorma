@@ -3,7 +3,7 @@
 //!
 //! One thread sends, whatever Library is open, and is woken when a Play is recorded or a
 //! setting changes. While an account is being connected, another asks Last.fm whether the
-//! user has allowed access. Neither ever holds up the UI, the Library or playback, and
+//! user has allowed access, and a third shows the playing Song. None ever holds up the UI, the Library or playback, and
 //! nothing waits for them on quitting: a Play leaves the waiting list only once Last.fm
 //! has answered.
 //!
@@ -11,6 +11,7 @@
 //! token or session is in it, nor in anything a command returns.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -18,13 +19,16 @@ use opentransorma_core::app_data::AppData;
 use opentransorma_core::lastfm::api::{ApiError, Client, Session};
 use opentransorma_core::lastfm::connect::{Attempt, ConnectError, Connected, Page, connect};
 use opentransorma_core::lastfm::sender::{Sender, Step};
-use opentransorma_core::lastfm::{self, ApiKey, LastfmSettings, Problem, Status};
+use opentransorma_core::lastfm::{
+    self, ApiKey, LastfmSettings, Problem, Status, Track, now_playing,
+};
 use opentransorma_core::lookup::http::UreqHttp;
 use opentransorma_core::plays::Moment;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::reveal::open_page;
+use crate::session::LibraryHandle;
 use crate::{blocking, err};
 
 /// How long the worker rests at most, so Plays that are too old are given up.
@@ -94,6 +98,10 @@ struct Inner {
     connecting: Option<(u64, Stage)>,
     attempts: u64,
     connect_error: Option<String>,
+    /// Counts the Songs to show as playing now: only the last is worth sending.
+    songs: u64,
+    /// The one to send next.
+    now_playing: Option<Track>,
 }
 
 type OpenPage = Box<dyn Fn(&Page) -> io::Result<()> + Send + Sync>;
@@ -151,6 +159,10 @@ impl Lastfm {
         std::thread::Builder::new()
             .name("lastfm".into())
             .spawn(move || me.send_plays())?;
+        let me = Arc::clone(&lastfm);
+        std::thread::Builder::new()
+            .name("lastfm-now".into())
+            .spawn(move || me.show_songs())?;
         Ok(lastfm)
     }
 
@@ -191,6 +203,53 @@ impl Lastfm {
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
             inner.woken = false;
+        }
+    }
+
+    /// The Song at `path` is playing now: shows it on the user's profile, if that is on.
+    /// Never waits.
+    pub fn now_playing(self: &Arc<Self>, library: &LibraryHandle, path: PathBuf) {
+        let number = {
+            let mut inner = self.lock();
+            inner.songs += 1;
+            inner.now_playing = None;
+            inner.songs
+        };
+        if !now_playing::is_on(&self.data) {
+            return;
+        }
+        let me = Arc::clone(self);
+        // The Library may be busy, or closing: then it isn't shown.
+        let _ = library.send(move |s| {
+            let track = s.library().map(|l| l.lastfm_track(&path));
+            let track = match track {
+                Some(Ok(track)) => track,
+                Some(Err(e)) => return log::warn!("couldn't read the playing Song: {e}"),
+                None => None,
+            };
+            let mut inner = me.lock();
+            if inner.songs == number && track.is_some() {
+                inner.now_playing = track;
+                me.changed.notify_all();
+            }
+        });
+    }
+
+    /// Sends each Song to show as playing now, once.
+    fn show_songs(&self) {
+        loop {
+            let track = self
+                .changed
+                .wait_while(self.lock(), |i| i.now_playing.is_none())
+                .unwrap_or_else(|e| e.into_inner())
+                .now_playing
+                .take();
+            let Some(track) = track else { continue };
+            if let Err(e) = now_playing::show(&self.data, &self.client, &track) {
+                log::warn!("couldn't use Last.fm's settings: {e}");
+            }
+            // It may have refused the sign-in or key.
+            self.show();
         }
     }
 
@@ -383,6 +442,10 @@ impl Lastfm {
         Ok(())
     }
 
+    fn set_show_now_playing(&self, on: bool) -> Result<(), String> {
+        lastfm::set_show_now_playing(&self.data, on).map_err(err)
+    }
+
     fn disconnect(&self, remove_key: bool) -> Result<(), String> {
         self.cancel();
         {
@@ -503,6 +566,11 @@ pub async fn lastfm_confirm_account(lastfm: Shared<'_>) -> Result<(), String> {
 #[tauri::command]
 pub async fn lastfm_set_send_plays(on: bool, lastfm: Shared<'_>) -> Result<(), String> {
     acting(lastfm, move |l| l.set_send_plays(on)).await
+}
+
+#[tauri::command]
+pub async fn lastfm_set_show_now_playing(on: bool, lastfm: Shared<'_>) -> Result<(), String> {
+    acting(lastfm, move |l| l.set_show_now_playing(on)).await
 }
 
 /// Forgets the session and drops the waiting Plays; the key and secret are kept.

@@ -226,6 +226,47 @@ fn now_playing_sends_the_same_names_without_a_time() {
     assert!(!request.params.keys().any(|k| k.contains("timestamp")));
 }
 
+#[test]
+fn now_playing_is_sent_only_while_both_switches_are_on_and_never_again() {
+    let f = connected(working);
+    let track = Track::of_play(&play("Guess", CONNECTED)).unwrap();
+    let show = || now_playing::show(&f.app, &client(&f.fake), &track).unwrap();
+    let sent = || f.fake.seen_of("track.updateNowPlaying").len();
+    assert!(!now_playing::is_on(&f.app), "off until turned on");
+    show();
+    assert_eq!(sent(), 0);
+
+    set_show_now_playing(&f.app, true).unwrap();
+    assert!(now_playing::is_on(&f.app));
+    show();
+    assert_eq!(sent(), 1);
+
+    set_send_plays(&f.app, false, CONNECTED + 1).unwrap();
+    assert!(!now_playing::is_on(&f.app));
+    show();
+    assert_eq!(sent(), 1);
+    set_send_plays(&f.app, true, CONNECTED + 2).unwrap();
+
+    // Trouble that passes: one try, and nothing for the user to fix.
+    let trouble: [fn() -> Reply; 3] = [|| Reply::Drop, || error(500, 11), || error(429, 29)];
+    for reply in trouble {
+        f.fake.answer(move |_| reply());
+        let before = sent();
+        show();
+        assert_eq!(sent(), before + 1);
+        assert_eq!(f.status().problem, None);
+    }
+    assert_eq!(f.status().waiting, 0);
+
+    // A refused session needs the user, as for a Play.
+    f.fake.answer(|_| error(403, 9));
+    show();
+    assert_eq!(f.status().problem, Some(Problem::SignIn));
+    let before = sent();
+    show();
+    assert_eq!(sent(), before);
+}
+
 // ---- Which Plays -----------------------------------------------------------------------
 
 #[test]
@@ -341,6 +382,10 @@ fn a_recorded_play_waits_whatever_library_it_is_in_read_only_ones_included() {
     assert_eq!(due[0].id, play.id);
     assert_eq!(due[0].track.artist, "Tyler, The Creator");
     assert_eq!(due[0].track.title, "Song");
+    // "Now playing" says the same.
+    let playing = library.lastfm_track(&heard.path).unwrap();
+    assert_eq!(playing.as_ref(), Some(&due[0].track));
+    assert_eq!(library.lastfm_track(&music.join("b.flac")).unwrap(), None);
 }
 
 // ---- Waiting and sending again ----------------------------------------------------------

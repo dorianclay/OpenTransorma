@@ -75,6 +75,9 @@ beforeEach(() => {
       case 'lastfm_set_send_plays':
         view = { ...view, sendPlays: args!.on as boolean }
         return null
+      case 'lastfm_set_show_now_playing':
+        view = { ...view, showNowPlaying: args!.on as boolean }
+        return null
       case 'lastfm_disconnect':
         view = { ...NOTHING, hasKey: true }
         return null
@@ -196,6 +199,16 @@ describe('Settings: once connected', () => {
     expect(called('lastfm_set_send_plays')).toEqual([['lastfm_set_send_plays', { on: false }]])
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Send plays' })).not.toBeChecked())
     expect(screen.getByText(/never sent, even if you turn it on later/)).toBeInTheDocument()
+  })
+
+  it("shows what's playing now only once that is turned on", async () => {
+    view = CONNECTED
+    renderSettings()
+    const playing = await screen.findByRole('switch', { name: "Show what's playing now" })
+    expect(playing).not.toBeChecked()
+    await userEvent.click(playing)
+    expect(called('lastfm_set_show_now_playing')).toEqual([['lastfm_set_show_now_playing', { on: true }]])
+    await waitFor(() => expect(playing).toBeChecked())
   })
 
   it('says how many waiting plays disconnecting drops, counted just then', async () => {

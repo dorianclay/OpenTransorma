@@ -38,5 +38,6 @@ export const cancelConnecting = () => invoke<void>('lastfm_cancel')
 /** Connects the other account, dropping the Plays waiting for the first. */
 export const confirmAccount = () => invoke<void>('lastfm_confirm_account')
 export const setSendPlays = (on: boolean) => invoke<void>('lastfm_set_send_plays', { on })
+export const setShowNowPlaying = (on: boolean) => invoke<void>('lastfm_set_show_now_playing', { on })
 export const disconnectLastfm = () => invoke<void>('lastfm_disconnect')
 export const removeKey = () => invoke<void>('lastfm_remove_key')

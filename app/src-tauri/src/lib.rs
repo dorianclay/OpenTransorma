@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use opentransorma_core::app_data::AppData;
+use opentransorma_core::lastfm::now_playing::NowPlaying;
 use opentransorma_core::library::songs::SongRow;
 use opentransorma_core::playback::{
     AudioEngine, AudioSettings, OutputDevice, Player, PlayerEvent, PlayerStatus,
@@ -523,7 +524,14 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         })?;
-    count_plays(plays, plays_rx, Arc::clone(&engine), library.clone(), data)?;
+    count_plays(
+        plays,
+        plays_rx,
+        Arc::clone(&engine),
+        library.clone(),
+        data,
+        lastfm,
+    )?;
 
     // Downloads of Cloud-only Songs finishing.
     let q = Arc::clone(&queue);
@@ -545,14 +553,17 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Feeds the player's events and, every [`PlayTracker::TICK_INTERVAL`], its status to
-/// the [`PlayTracker`], and records each listening that counts as a Play.
+/// the [`PlayTracker`], and records each listening that counts as a Play. Also tells
+/// Last.fm's side which Song is playing now, for the user's profile.
 fn count_plays(
     plays: SharedPlays,
     events: mpsc::Receiver<PlayerEvent>,
     engine: Arc<dyn Player>,
     library: LibraryHandle,
     data: AppData,
+    lastfm: Arc<lastfm::Lastfm>,
 ) -> std::io::Result<()> {
+    let mut now_playing = NowPlaying::default();
     std::thread::Builder::new()
         .name("plays".into())
         .spawn(move || {
@@ -563,18 +574,25 @@ fn count_plays(
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 };
                 let mut heard = Vec::new();
+                let playing;
                 {
                     let mut tracker = plays.lock().unwrap();
                     // Events first, then the status, as the tracker expects.
                     for event in first.into_iter().chain(events.try_iter()) {
                         heard.extend(tracker.on_event(&event, Moment::now()));
+                        now_playing.on_event(&event);
                     }
-                    heard.extend(tracker.tick(&engine.status(), Moment::now()));
+                    let status = engine.status();
+                    heard.extend(tracker.tick(&status, Moment::now()));
+                    playing = now_playing.tick(&status, Moment::now());
+                }
+                if let Some(path) = playing {
+                    lastfm.now_playing(&library, path);
                 }
                 for play in heard {
                     // Decided now: the Library may take a while to record it.
-                    let lastfm = opentransorma_core::lastfm::destination(&data, &play);
-                    if library.send(move |s| s.record_play(&play, lastfm)).is_err() {
+                    let to = opentransorma_core::lastfm::destination(&data, &play);
+                    if library.send(move |s| s.record_play(&play, to)).is_err() {
                         return;
                     }
                 }
@@ -770,6 +788,7 @@ pub fn run() {
             lastfm::lastfm_cancel,
             lastfm::lastfm_confirm_account,
             lastfm::lastfm_set_send_plays,
+            lastfm::lastfm_set_show_now_playing,
             lastfm::lastfm_disconnect,
             lastfm::lastfm_remove_key,
             import::import_view,

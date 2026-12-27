@@ -420,6 +420,63 @@ fn another_account_is_connected_only_once_the_user_agrees_to_drop_the_plays() {
     assert_eq!(app.fake.seen_of("track.scrobble").len(), 1, "never sent");
 }
 
+// ---- Now playing -----------------------------------------------------------------------
+
+#[test]
+fn the_playing_song_is_shown_only_once_that_is_turned_on() {
+    let app = app(working);
+    let (library, song) = app.library();
+    app.connect();
+    let play = || {
+        app.lastfm.now_playing(&library, song.clone());
+        // The Library thread has looked it up.
+        library.call(|_| ()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        app.fake.seen_of("track.updateNowPlaying").len()
+    };
+    assert_eq!(play(), 0);
+    app.lastfm.set_show_now_playing(true).unwrap();
+    app.lastfm.set_send_plays(false).unwrap();
+    assert_eq!(play(), 0);
+    app.lastfm.set_send_plays(true).unwrap();
+    play();
+    let sent = app
+        .fake
+        .wait_for("track.updateNowPlaying", |seen| !seen.is_empty());
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].get("artist"), "Charli xcx");
+    assert_eq!(sent[0].get("track"), "Guess");
+
+    // Refused: the user hears of it, and it isn't tried again.
+    app.fake.answer(|_| error(403, 9));
+    play();
+    app.wait_for("the refusal", |v| v.status.problem.is_some());
+    assert_eq!(play(), 2);
+}
+
+#[test]
+fn only_the_latest_song_is_shown_after_a_slow_answer() {
+    let app = app(working);
+    let (library, song) = app.library();
+    app.connect();
+    app.lastfm.set_show_now_playing(true).unwrap();
+    app.fake.answer(|_| Reply::Hang(Duration::from_millis(500)));
+    let show = || app.lastfm.now_playing(&library, song.clone());
+    show();
+    app.fake
+        .wait_for("track.updateNowPlaying", |seen| seen.len() == 1);
+    let started = Instant::now();
+    for _ in 0..5 {
+        show();
+    }
+    library.call(|_| ()).unwrap();
+    assert!(started.elapsed() < Duration::from_millis(400), "waited");
+    app.fake
+        .wait_for("track.updateNowPlaying", |seen| seen.len() == 2);
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(app.fake.seen_of("track.updateNowPlaying").len(), 2);
+}
+
 #[test]
 fn disconnecting_drops_what_waits_and_removing_the_key_forgets_everything() {
     let app = app(working);

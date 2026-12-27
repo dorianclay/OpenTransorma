@@ -82,6 +82,4 @@ What Last.fm's answers mean for a waiting Play:
 
 ## Now playing
 
-Not built yet.
-
-**Off by default, with its own switch**, separate from sending Plays. When on, the Song is sent when it starts, on each pass of repeat-one, and when playback resumes after a long pause; not on a seek. A failed "now playing" is never sent again. It follows the same rules for names as a Play.
+**Off by default, with its own switch**, separate from sending Plays. When on, the Song is sent when it starts, on each pass of repeat-one, and when playback resumes after a long pause, which is **5 minutes** or more; not on a seek. Turning the switch on shows the next Song to start, not the one already playing. A failed "now playing" is never sent again. It follows the same rules for names as a Play.

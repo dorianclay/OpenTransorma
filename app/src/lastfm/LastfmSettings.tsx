@@ -137,6 +137,21 @@ export function LastfmSettingsSection() {
             Songs you play while this is off are never sent, even if you turn it on later. They still count in your
             listening history.
           </p>
+          <label className="settings-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={view.showNowPlaying}
+              onChange={(e) => {
+                const on = e.target.checked
+                void act(() => api.setShowNowPlaying(on))
+              }}
+            />
+            Show what's playing now
+          </label>
+          <p className="muted small settings-note">
+            Your Last.fm profile shows each song while you play it. Nothing is shown while Send plays is off.
+          </p>
         </>
       )}
       <p className="muted small settings-note">{WHAT_IS_SENT}</p>
