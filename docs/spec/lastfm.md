@@ -1,12 +1,41 @@
 # Last.fm
 
-Sending Plays from OpenTransorma to the user's Last.fm account. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); what Last.fm allows and requires is in the [API findings](https://github.com/dorianclay/OpenTransorma/blob/research/lastfm-api/docs/research/lastfm-api.md). Not built yet; how the user connects, and how status and errors are shown, is still to be decided ([#184](https://github.com/dorianclay/OpenTransorma/issues/184)).
+Sending Plays from OpenTransorma to the user's Last.fm account. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); what Last.fm allows and requires is in the [API findings](https://github.com/dorianclay/OpenTransorma/blob/research/lastfm-api/docs/research/lastfm-api.md). Not built yet.
 
 It goes one way, from the app to Last.fm. Loved tracks, importing Last.fm history and recommendations are out of scope.
 
 ## The API key
 
 **Each user enters their own Last.fm API key and secret.** The app ships none, so release builds and builds from source behave the same, and Last.fm's limits apply to each user separately. Creating a key has needed a paid Last.fm Pro account since 2026-12-01, and its secret is shown only once; Settings says so. The key and secret are kept per device and treated like the Discogs token: never in the Library Database, never sent back to the UI, never logged ([Looking up missing Tags and covers online](metadata-lookup.md)).
+
+## Connecting
+
+Settings has a **Last.fm** section of its own.
+
+1. It explains where to create a key (a link to Last.fm's page), that a new one needs Last.fm Pro, and that the secret is shown only once, so it should be saved.
+2. The user pastes the key and secret and chooses **Connect**. A key or secret Last.fm refuses is said so there and then.
+3. The browser opens Last.fm, where the user allows access. The app never sees their password.
+4. The app asks Last.fm every few seconds whether access was allowed, and then shows the account as connected. **Cancel** stops asking, and so does the request running out after 60 minutes. Giving up halfway leaves nothing behind but the saved key and secret.
+
+The session Last.fm gives back is kept with the key and secret, per device and under the same rules. It doesn't expire; the user can end it on Last.fm's site.
+
+**Settings says what is sent:** "When Last.fm is connected, OpenTransorma sends it the artist, title, album, album artist, length and start time of the songs you play on this computer, and they appear on your Last.fm profile. No audio, file names or anything else about you or your files is sent. Your API key, secret and sign-in stay on this computer and are never saved in the library."
+
+### Once connected
+
+- **A short status:** the account name, when a Play was last sent, and how many are waiting ("Connected as dorian. Last play sent 5 minutes ago. 3 waiting."). When Last.fm can't be reached it says it will try again later; that isn't treated as a problem.
+- **Send plays,** on once connected. While it is off, nothing is sent, "now playing" included, and Plays made then are **never** sent, so it works as a private mode. They still count in Listening History. Plays already waiting stay waiting, and go out when it is turned on again.
+- **Show what's playing now,** off by default ([Now playing](#now-playing)).
+- **Disconnect** forgets the session and drops the waiting Plays, saying first how many there are. The key and secret are kept, so connecting again takes one click and allowing access in the browser.
+- **Remove key** disconnects too, and deletes the key and secret. It warns first that Last.fm won't show the secret again.
+
+### When something needs the user
+
+When Last.fm refuses the session, the key or the secret, or has suspended the key, sending stops and Plays wait. The app then shows:
+
+- **a toast** in plain words with a link to Settings, once when it happens and once each time the app starts until it is fixed;
+- **a badge on the Settings button** in the top bar until it is fixed, which screen readers hear as part of the button's name;
+- **what is wrong and how to fix it** in the Last.fm section: connect again, or correct the key.
 
 ## Which Plays are sent
 
@@ -38,7 +67,7 @@ What Last.fm's answers mean for a waiting Play:
 | Accepted, or ignored because of its names or age | Done; not sent again |
 | Ignored for the daily limit | Waits, and is tried again the next day |
 | 8, 11, 16, 29, or no answer | Waits; tried again after a growing delay |
-| 9 (session refused), 10, 13 or 26 (key or secret refused) | Everything waits until the user reconnects or corrects the key |
+| 9 (session refused), 10, 13 or 26 (key or secret refused) | Everything waits until the user reconnects or corrects the key ([When something needs the user](#when-something-needs-the-user)) |
 | 6 or 7 (something wrong with a Play) | The batch is sent again one Play at a time, and only the bad one is given up |
 | Anything else | Waits; tried again after a growing delay, until it is 14 days old |
 
