@@ -13,6 +13,9 @@ import { PlaylistsPanel } from '../playlists/Panels'
 import { SearchBox } from '../search/SearchBox'
 import { Icon } from './Icon'
 import { PlayerArtwork } from './PlayerArtwork'
+import { formatDuration } from '../format'
+import { Waveform, useSeek } from './waveformPrototype/Waveform'
+import { useProto } from './waveformPrototype/store'
 import { RepeatButton, SeekBar, ShuffleButton, VolumeControl } from './PlayerControls'
 
 export const LEFT_SIDEBAR_ID = 'sidebar-playlists'
@@ -153,8 +156,10 @@ export function PlayerBar({
   const openSong = useOpenSong()
   const playing = queue.status === 'playing' || queue.status === 'downloading'
   const empty = queue.entries.length === 0
-  return (
-    <footer className="player-bar" aria-label="Player">
+  // PROTOTYPE (#180): the same parts, laid out four ways.
+  const { variant } = useProto()
+  const seek = useSeek(player)
+  const now = (
       <div
         className="player-now"
         onContextMenu={nowPlaying ? itemMenu({ kind: 'song', id: nowPlaying.id, row: nowPlaying, playing: true }) : undefined}
@@ -185,7 +190,8 @@ export function PlayerBar({
           <span className="muted">Nothing playing</span>
         )}
       </div>
-      <div className="player-center">
+  )
+  const controls = (
         <div className="player-controls">
           <ShuffleButton player={player} />
           <button
@@ -213,8 +219,8 @@ export function PlayerBar({
           </button>
           <RepeatButton player={player} />
         </div>
-        <SeekBar player={player} />
-      </div>
+  )
+  const end = (
       <div className="player-end">
         <VolumeControl player={player} />
         <button
@@ -229,6 +235,51 @@ export function PlayerBar({
           <Icon name="queue" />
         </button>
       </div>
+  )
+  const elapsed = <span className="small muted time">{formatDuration(seek.shown)}</span>
+  const total = <span className="small muted time">{formatDuration(seek.duration)}</span>
+  const wave = <Waveform player={player} seek={seek} />
+  if (variant === 'A')
+    return (
+      <footer className="player-bar wf-a" aria-label="Player">
+        {now}
+        <div className="player-center">
+          {controls}
+          <div className="seek">{elapsed}{wave}{total}</div>
+        </div>
+        {end}
+      </footer>
+    )
+  if (variant === 'B')
+    return (
+      <footer className="wf-b-footer" aria-label="Player">
+        {wave}
+        <div className="player-bar">
+          {now}
+          <div className="player-center">
+            <div className="player-controls">{elapsed}{controls}{total}</div>
+          </div>
+          {end}
+        </div>
+      </footer>
+    )
+  if (variant === 'C')
+    return (
+      <footer className="player-bar wf-c" aria-label="Player">
+        {now}
+        {controls}
+        <div className="seek">{elapsed}{wave}{total}</div>
+        {end}
+      </footer>
+    )
+  return (
+    <footer className="player-bar" aria-label="Player">
+      {now}
+      <div className="player-center">
+        {controls}
+        <SeekBar player={player} />
+      </div>
+      {end}
     </footer>
   )
 }

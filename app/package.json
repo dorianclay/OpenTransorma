@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "prototype:waveform": "vite --port 5180 --open /prototype-waveform.html"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",

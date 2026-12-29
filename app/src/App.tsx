@@ -36,7 +36,7 @@ const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
 
 export default function App() {
   return (
-    <RouterProvider>
+    <RouterProvider initial={{ view: 'files', folder: '' }}>
       <Shell />
     </RouterProvider>
   )
