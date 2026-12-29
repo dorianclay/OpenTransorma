@@ -1,13 +1,8 @@
 # PROTOTYPE: the waveform in the play bar (issue #180)
 
-Throwaway; never merged. Run `npm run prototype:waveform` in `app/`.
+Throwaway; never merged. Run `npm run prototype:waveform` in `app/`. The real app shell with a
+pretend Library, made-up waveforms and no sound.
 
-Three layouts of the player bar, switched with `?variant=`, inside the real app shell with a
-pretend Library, made-up waveforms and no sound:
-
-- **A** in the seek bar's place, bars
-- **B** a strip across the window, on top of the player bar
-- **C** one line, beside the buttons
-- **Off** today's plain seek bar
-
-The panel changes colours, shape, sides, played style, height and theme on any of them.
+This commit shows the chosen design: in the seek bar's place, with the choices in Settings,
+Appearance, Play bar. The commit before it has the three layouts that were compared: in the
+seek bar's place, a strip across the window, and one line beside the buttons.

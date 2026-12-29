@@ -156,8 +156,8 @@ export function PlayerBar({
   const openSong = useOpenSong()
   const playing = queue.status === 'playing' || queue.status === 'downloading'
   const empty = queue.entries.length === 0
-  // PROTOTYPE (#180): the same parts, laid out four ways.
-  const { variant } = useProto()
+  // PROTOTYPE (#180): the same parts, with the waveform or the plain seek bar.
+  const { on } = useProto()
   const seek = useSeek(player)
   const now = (
       <div
@@ -239,7 +239,7 @@ export function PlayerBar({
   const elapsed = <span className="small muted time">{formatDuration(seek.shown)}</span>
   const total = <span className="small muted time">{formatDuration(seek.duration)}</span>
   const wave = <Waveform player={player} seek={seek} />
-  if (variant === 'A')
+  if (on)
     return (
       <footer className="player-bar wf-a" aria-label="Player">
         {now}
@@ -247,28 +247,6 @@ export function PlayerBar({
           {controls}
           <div className="seek">{elapsed}{wave}{total}</div>
         </div>
-        {end}
-      </footer>
-    )
-  if (variant === 'B')
-    return (
-      <footer className="wf-b-footer" aria-label="Player">
-        {wave}
-        <div className="player-bar">
-          {now}
-          <div className="player-center">
-            <div className="player-controls">{elapsed}{controls}{total}</div>
-          </div>
-          {end}
-        </div>
-      </footer>
-    )
-  if (variant === 'C')
-    return (
-      <footer className="player-bar wf-c" aria-label="Player">
-        {now}
-        {controls}
-        <div className="seek">{elapsed}{wave}{total}</div>
         {end}
       </footer>
     )

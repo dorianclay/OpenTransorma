@@ -1,41 +1,35 @@
-// PROTOTYPE (#180): which variant and looks are shown, kept in the URL.
+// PROTOTYPE (#180): the chosen design: layout A, with the user's choices, kept in the URL.
 import { useSyncExternalStore } from 'react'
 
-export type Variant = 'A' | 'B' | 'C' | 'off'
 export type Look = {
   colours: 'warm' | 'dj' | 'bands' | 'accent'
   shape: 'bars' | 'filled'
-  sides: 'mirrored' | 'one'
-  played: 'fade' | 'dim' | 'grey'
-  height: number
+  sides: 'one' | 'mirrored'
+  height: 'short' | 'medium' | 'tall'
 }
-export const VARIANTS: Variant[] = ['A', 'B', 'C', 'off']
-export const NAMES: Record<Variant, string> = {
-  A: 'In the seek bar’s place',
-  B: 'Strip across the window',
-  C: 'One line, beside the buttons',
-  off: 'Today’s plain seek bar',
+export const HEIGHT: Record<Look['height'], number> = { short: 20, medium: 24, tall: 36 }
+export const DEFAULT: Look = { colours: 'warm', shape: 'bars', sides: 'one', height: 'medium' }
+export const CHOICES: { [K in keyof Look]: { name: string; options: [Look[K], string][] } } = {
+  colours: { name: 'Colours', options: [['warm', 'Warm blend'], ['dj', 'DJ blend'], ['bands', 'Three layers'], ['accent', 'One colour']] },
+  shape: { name: 'Shape', options: [['bars', 'Bars'], ['filled', 'Filled']] },
+  sides: { name: 'Sides', options: [['one', 'One-sided'], ['mirrored', 'Mirrored']] },
+  height: { name: 'Height', options: [['short', 'Short'], ['medium', 'Medium'], ['tall', 'Tall']] },
 }
-const OWN: Record<Variant, Look> = {
-  A: { colours: 'warm', shape: 'bars', sides: 'mirrored', played: 'fade', height: 34 },
-  B: { colours: 'bands', shape: 'filled', sides: 'one', played: 'dim', height: 48 },
-  C: { colours: 'dj', shape: 'filled', sides: 'mirrored', played: 'grey', height: 46 },
-  off: { colours: 'warm', shape: 'bars', sides: 'mirrored', played: 'fade', height: 34 },
-}
+const KEYS = Object.keys(DEFAULT) as (keyof Look)[]
 
-type State = { variant: Variant; look: Look; changed: boolean }
+type State = { on: boolean; look: Look; isDefault: boolean }
 const subscribers = new Set<() => void>()
 let state = read()
 
 function read(): State {
   const q = new URLSearchParams(location.search)
-  const variant = VARIANTS.find((v) => v === q.get('variant')) ?? 'A'
-  const mine: Record<string, unknown> = {}
-  for (const key of Object.keys(OWN.A)) {
+  const look: Record<string, string> = { ...DEFAULT }
+  for (const key of KEYS) {
     const value = q.get(key)
-    if (value !== null) mine[key] = key === 'height' ? Number(value) : value
+    if (CHOICES[key].options.some(([v]) => v === value)) look[key] = value!
   }
-  return { variant, look: { ...OWN[variant], ...mine }, changed: Object.keys(mine).length > 0 }
+  // On here, to be seen at once; the real option is off by default.
+  return { on: q.get('waveform') !== 'off', look: look as Look, isDefault: KEYS.every((k) => look[k] === DEFAULT[k]) }
 }
 function write(change: (q: URLSearchParams) => void) {
   const q = new URLSearchParams(location.search)
@@ -44,13 +38,8 @@ function write(change: (q: URLSearchParams) => void) {
   state = read()
   subscribers.forEach((f) => f())
 }
-let last: Variant = state.variant === 'off' ? 'A' : state.variant
-export const setVariant = (v: Variant) => {
-  if (v !== 'off') last = v
-  write((q) => q.set('variant', v))
-}
-export const setOn = (on: boolean) => setVariant(on ? last : 'off')
-export const setLook = (key: keyof Look, value: string | number) => write((q) => q.set(key, String(value)))
-export const resetLook = () => write((q) => Object.keys(OWN.A).forEach((k) => q.delete(k)))
+export const setOn = (on: boolean) => write((q) => q.set('waveform', on ? 'on' : 'off'))
+export const setLook = (key: keyof Look, value: string) => write((q) => q.set(key, value))
+export const resetLook = () => write((q) => KEYS.forEach((k) => q.delete(k)))
 export const useProto = () =>
   useSyncExternalStore((f) => (subscribers.add(f), () => void subscribers.delete(f)), () => state)

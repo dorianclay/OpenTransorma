@@ -7,13 +7,13 @@ import type { Player } from '../../player'
 import { useThemeChoice } from '../../theme'
 import { waveOf } from './songs'
 import type { Wave } from './songs'
-import { useProto } from './store'
+import { HEIGHT, useProto } from './store'
 import type { Look } from './store'
 
 type Rgb = [number, number, number]
 const hex = (h: string): Rgb => [1, 3, 5].map((i) => parseInt(h.trim().slice(i, i + 2), 16)) as Rgb
 
-function draw(canvas: HTMLCanvasElement, wave: Wave, look: Look, plain: boolean) {
+function draw(canvas: HTMLCanvasElement, wave: Wave, look: Look) {
   const ratio = devicePixelRatio || 1
   const w = (canvas.width = Math.round(canvas.clientWidth * ratio))
   const h = (canvas.height = Math.round(canvas.clientHeight * ratio))
@@ -25,8 +25,10 @@ function draw(canvas: HTMLCanvasElement, wave: Wave, look: Look, plain: boolean)
   const step = look.shape === 'bars' ? Math.round(4 * ratio) : 1
   const width = look.shape === 'bars' ? Math.round(2.5 * ratio) : 1
   const points = wave.peak.length
+  // Stretched so the Song's loudest point fills the height, however quiet it is.
+  const gain = 1 / wave.peak.reduce((most, v) => Math.max(most, v), 0.01)
   const column = (level: number, x: number, fill: string) => {
-    const tall = Math.max(ratio, level * h)
+    const tall = Math.max(ratio, Math.min(1, level * gain) * h)
     c.fillStyle = fill
     const y = look.sides === 'mirrored' ? (h - tall) / 2 : h - tall
     if (look.shape === 'bars') {
@@ -44,8 +46,7 @@ function draw(canvas: HTMLCanvasElement, wave: Wave, look: Look, plain: boolean)
       return most
     }
     const [low, mid, high, peak] = [top(wave.low), top(wave.mid), top(wave.high), top(wave.peak)]
-    if (plain) column(peak, x, colour('--muted'))
-    else if (look.colours === 'accent') column(peak, x, colour('--accent'))
+    if (look.colours === 'accent') column(peak, x, colour('--accent'))
     else if (look.colours === 'bands') {
       column(peak, x, `rgb(${bands[0]})`)
       column(Math.min(peak, mid * 0.72), x, `rgb(${bands[1]})`)
@@ -97,8 +98,8 @@ export function Waveform({ player, seek }: { player: Player; seek: Seek }) {
   useEffect(() => {
     if (!wave) return
     const paint = () => {
-      draw(rest.current!, wave, look, look.played === 'grey')
-      draw(played.current!, wave, look, false)
+      draw(rest.current!, wave, look)
+      draw(played.current!, wave, look)
     }
     // After the theme is on the page.
     const frame = requestAnimationFrame(paint)
@@ -134,8 +135,8 @@ export function Waveform({ player, seek }: { player: Player; seek: Seek }) {
   return (
     <div
       ref={box}
-      className={`wf wf-${look.played} ${scrub !== null ? 'wf-dragging' : ''}`}
-      style={{ height: look.height }}
+      className={`wf ${scrub !== null ? 'wf-dragging' : ''}`}
+      style={{ height: HEIGHT[look.height] }}
       role="slider"
       tabIndex={0}
       aria-label="Seek"
