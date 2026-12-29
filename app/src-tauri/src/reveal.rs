@@ -1,10 +1,11 @@
 //! Showing a file in the OS's file manager: Finder, Explorer, or the file manager's
-//! folder on Linux. Paths are passed as arguments to the program itself, never through a
-//! shell.
+//! folder on Linux; and opening one of Last.fm's pages in the browser. Paths and
+//! addresses are passed as arguments to the program itself, never through a shell.
 
 use std::path::Path;
 use std::process::Command;
 
+use opentransorma_core::lastfm::connect::Page;
 use opentransorma_core::queue::SongId;
 
 use crate::song_files::SongLookup;
@@ -76,6 +77,36 @@ fn command(dir: &Path, _file: Option<&Path>) -> Command {
     open
 }
 
+/// Opens one of Last.fm's own pages in the browser. Takes a [`Page`] rather than an
+/// address, so nothing else can be opened. Never log its address or this command: it can
+/// hold the user's API key.
+pub fn open_page(page: &Page) -> std::io::Result<()> {
+    page_command(&page.address()).spawn().map(drop)
+}
+
+#[cfg(target_os = "macos")]
+fn page_command(address: &str) -> Command {
+    let mut open = Command::new("open");
+    open.arg(address);
+    open
+}
+
+/// What a double-clicked link does, without `cmd`, which would take the `&` in an address
+/// for the end of a command. (Explorer opens a folder for some addresses with a `?`.)
+#[cfg(target_os = "windows")]
+fn page_command(address: &str) -> Command {
+    let mut open = Command::new("rundll32.exe");
+    open.arg("url.dll,FileProtocolHandler").arg(address);
+    open
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn page_command(address: &str) -> Command {
+    let mut open = Command::new("xdg-open");
+    open.arg(address);
+    open
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -140,6 +171,25 @@ mod tests {
         assert_eq!(args, ["-R".as_ref(), file.as_os_str()]);
         #[cfg(not(target_os = "macos"))]
         assert_eq!(args, [dir.as_os_str()]);
+    }
+
+    #[test]
+    fn a_page_is_opened_by_its_whole_address_as_one_argument() {
+        use opentransorma_core::lastfm::Secret;
+        let page = Page::Allow {
+            key: Secret::new("fake key\" & calc"),
+            token: Secret::new("fake-token"),
+        };
+        let command = page_command(&page.address());
+        let shell = ["cmd", "cmd.exe", "sh", "powershell"];
+        assert!(!shell.iter().any(|s| command.get_program() == *s));
+        let address = command.get_args().last().unwrap().to_str().unwrap();
+        assert_eq!(
+            address,
+            "https://www.last.fm/api/auth/?api_key=fake%20key%22%20%26%20calc&token=fake-token"
+        );
+        // Windows quotes an argument only for these, and rundll32 would keep the quotes.
+        assert!(!address.contains([' ', '"', '\t']));
     }
 
     #[test]

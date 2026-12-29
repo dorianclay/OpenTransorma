@@ -6,6 +6,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,10 @@ struct LibrariesFile {
     other: serde_json::Map<String, serde_json::Value>,
 }
 
+/// Held while `device.json` is read, changed and written back, so settings saved from
+/// different threads at once never undo one another.
+static CHANGING_DEVICE: Mutex<()> = Mutex::new(());
+
 /// The app-data folder, e.g. `~/Library/Application Support/OpenTransorma` on macOS.
 #[derive(Debug, Clone)]
 pub struct AppData {
@@ -97,6 +102,15 @@ impl AppData {
     /// A damaged file is reported, never replaced: replacing it would give this device
     /// a new identity.
     pub fn device(&self) -> Result<Device, AppDataError> {
+        if let Some(device) = read_json(&self.dir.join("device.json"))? {
+            return Ok(device);
+        }
+        let _changing = CHANGING_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+        self.device_or_new()
+    }
+
+    /// [`AppData::device`], while [`CHANGING_DEVICE`] is held.
+    fn device_or_new(&self) -> Result<Device, AppDataError> {
         let path = self.dir.join("device.json");
         if let Some(device) = read_json(&path)? {
             return Ok(device);
@@ -115,11 +129,7 @@ impl AppData {
         &self,
         key: &str,
     ) -> Result<Option<T>, AppDataError> {
-        let device = self.device()?;
-        Ok(device
-            .settings
-            .get(key)
-            .and_then(|v| serde_json::from_value(v.clone()).ok()))
+        Ok(setting(&self.device()?, key))
     }
 
     /// Sets one device setting in `device.json`, keeping everything else.
@@ -128,7 +138,30 @@ impl AppData {
         key: &str,
         value: &T,
     ) -> Result<(), AppDataError> {
-        let mut device = self.device()?;
+        let _changing = CHANGING_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+        self.write_device_setting(key, value)
+    }
+
+    /// Changes one device setting in place (from its default when it isn't set), with
+    /// no other change to `device.json` in between.
+    pub fn update_device_setting<T, R>(
+        &self,
+        key: &str,
+        change: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, AppDataError>
+    where
+        T: Serialize + for<'de> Deserialize<'de> + Default,
+    {
+        let _changing = CHANGING_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+        let device = self.device_or_new()?;
+        let mut value = setting(&device, key).unwrap_or_default();
+        let result = change(&mut value);
+        self.write_device_setting(key, &value)?;
+        Ok(result)
+    }
+
+    fn write_device_setting<T: Serialize>(&self, key: &str, value: &T) -> Result<(), AppDataError> {
+        let mut device = self.device_or_new()?;
         let value = serde_json::to_value(value).expect("settings always serialise");
         device.settings.insert(key.to_owned(), value);
         write_json_atomic(&self.dir.join("device.json"), &device)
@@ -161,6 +194,10 @@ impl AppData {
     fn read_libraries(&self) -> Result<LibrariesFile, AppDataError> {
         Ok(read_json(&self.libraries_path())?.unwrap_or_default())
     }
+}
+
+fn setting<T: for<'de> Deserialize<'de>>(device: &Device, key: &str) -> Option<T> {
+    serde_json::from_value(device.settings.get(key)?.clone()).ok()
 }
 
 /// Current time as Unix milliseconds.
@@ -240,6 +277,30 @@ mod tests {
 
         assert_eq!(device.device_id, id);
         assert_eq!(device.settings["theme"], "dark");
+    }
+
+    #[test]
+    fn settings_saved_from_several_threads_never_undo_one_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = AppData::at(dir.path());
+        std::thread::scope(|s| {
+            for thread in 0..4 {
+                let app = &app;
+                s.spawn(move || {
+                    for i in 0..20 {
+                        app.set_device_setting(&format!("mine-{thread}"), &i)
+                            .unwrap();
+                        app.update_device_setting("shared", |n: &mut u32| *n += 1)
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(app.device_setting("shared").unwrap(), Some(80));
+        for thread in 0..4 {
+            let mine = app.device_setting(&format!("mine-{thread}")).unwrap();
+            assert_eq!(mine, Some(19));
+        }
     }
 
     #[test]

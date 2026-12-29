@@ -7,6 +7,7 @@ import { Link } from '../router'
 import { useRouter } from '../routes'
 import { useOpenSong } from '../browse/openSong'
 import { CrateBadge } from '../crate/Badge'
+import { useLastfm } from '../lastfm/store'
 import { itemMenu } from '../menus/items'
 import { PlaylistsPanel } from '../playlists/Panels'
 import { SearchBox } from '../search/SearchBox'
@@ -26,6 +27,9 @@ type Toggle = { open: boolean; toggle: () => void }
  */
 export function TopBar({ left, right }: { left: Toggle; right: Toggle }) {
   const { back, forward, canGoBack, canGoForward, navigate } = useRouter()
+  // Until it is fixed, unlike the toast (docs/spec/lastfm.md).
+  const needsUser = Boolean(useLastfm()?.problem)
+  const settingsLabel = needsUser ? 'Settings, Last.fm needs attention' : 'Settings'
   return (
     <header className="topbar">
       <div className="topbar-start">
@@ -58,12 +62,13 @@ export function TopBar({ left, right }: { left: Toggle; right: Toggle }) {
       <div className="topbar-end">
         <button
           type="button"
-          className="icon-button"
-          aria-label="Settings"
-          title="Settings"
+          className="icon-button settings-button"
+          aria-label={settingsLabel}
+          title={settingsLabel}
           onClick={() => navigate({ view: 'settings' })}
         >
           <Icon name="settings" />
+          {needsUser && <span className="attention-dot" />}
         </button>
         <button
           type="button"

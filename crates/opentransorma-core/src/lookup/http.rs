@@ -1,10 +1,10 @@
-//! The one way lookup talks to the network: a plain HTTPS `GET` ([`Http`]), so tests can
-//! point it at a local mock server and see every request.
+//! The one way lookup and Last.fm talk to the network ([`Http`]): a plain HTTPS `GET`, or
+//! a `POST` of a form, so tests can point it at a local mock server and see every request.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The User-Agent every lookup request carries: the app, its version and its repository,
+/// The User-Agent every request carries: the app, its version and its repository,
 /// as MusicBrainz asks. No contact details of the user's.
 pub fn user_agent() -> String {
     format!(
@@ -37,9 +37,13 @@ pub enum NetError {
     TooLarge,
 }
 
-/// A `GET` with extra headers (only Discogs' `Authorization`).
 pub trait Http: Send + Sync {
+    /// A `GET` with extra headers (only Discogs' `Authorization`).
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse, NetError>;
+
+    /// A `POST` of an already encoded form (Last.fm). It isn't redirected: the form holds
+    /// the user's key and session, meant for that address alone.
+    fn post_form(&self, url: &str, form: &str) -> Result<HttpResponse, NetError>;
 }
 
 /// [`Http`] over `ureq`: rustls with the ring provider and Mozilla's roots, 20-second
@@ -97,25 +101,42 @@ impl Http for UreqHttp {
         }
         // The error says what failed without the URL's query (which holds the Tags
         // asked about) or any header.
-        let mut response = request.call().map_err(net_error)?;
-        let status = response.status().as_u16();
-        let retry_after = response
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.trim().parse().ok());
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_BODY_BYTES)
-            .read_to_vec()
-            .map_err(net_error)?;
-        Ok(HttpResponse {
-            status,
-            retry_after,
-            body,
-        })
+        read(request.call().map_err(net_error)?)
     }
+
+    fn post_form(&self, url: &str, form: &str) -> Result<HttpResponse, NetError> {
+        let response = self
+            .agent
+            .post(url)
+            .config()
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .build()
+            .content_type("application/x-www-form-urlencoded")
+            .send(form)
+            .map_err(net_error)?;
+        read(response)
+    }
+}
+
+fn read(mut response: ureq::http::Response<ureq::Body>) -> Result<HttpResponse, NetError> {
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse().ok());
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_BODY_BYTES)
+        .read_to_vec()
+        .map_err(net_error)?;
+    Ok(HttpResponse {
+        status,
+        retry_after,
+        body,
+    })
 }
 
 fn net_error(e: ureq::Error) -> NetError {

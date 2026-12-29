@@ -17,8 +17,9 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the layout d
     local.lock                          # OS-level lock: one app instance per Library per machine
     pending-plays.jsonl                 # Plays waiting while the Root Folder can't be written
     thumbnails/                         # rebuildable artwork thumbnails
-  device.json                           # device_id, device settings (output device, EQ/limiter, window, theme override, online lookup)
+  device.json                           # device_id, device settings (output device, EQ/limiter, window, theme override, online lookup, Last.fm)
   lookup/                               # online lookup's cache of answers (cache.db) and suggested covers (covers/)
+  lastfm/                               # Plays waiting to be sent to Last.fm (waiting.db)
 ```
 
 - **Opening a Library:** make sure the Snapshot and lock are downloaded locally, then take the local OS lock, then acquire the lease. Load the working copy: reuse the cached one if its `library_id` matches and its generation is at least the Snapshot's, otherwise copy the Snapshot in. Finally, fold any unseen Play events into the working copy.
@@ -85,7 +86,7 @@ The schema as built is [`schema_v1.sql`](../../crates/opentransorma-core/src/lib
 - **`playlist_folder`**: `id`, `parent_id`, `name`, `ord`.
 - **`playlist`**: `id`, `folder_id`, `name`, `ord`, `source` (`user` | `imported:<rel_path>`), `kind` (`manual`; `smart` later, with `rules`), `previous_order` (the hand order saved by *Apply this order*). See [Playlists](playlists.md).
 - **`playlist_entry`**: `playlist_id`, `ord`, `song_id`. Entries point at the **Song**, not the Recording. If a Song goes Missing and its Recording exists as another Song, the Housekeeping Crate offers to swap it in; it never swaps silently.
-- **`play`**: `id` (UUID), `song_id`, `started_at` (UTC), `tz_offset_min`, `played_ms`, `duration_ms`, `device_id`, `artist`, `title`, `album`, `album_artist`. The names are a copy taken at play time, so scrobbling works after tag edits or deletion. Play counts and last-played are derived from this table. The same rows are appended to the device's event file first; the database is the folded view.
+- **`play`**: `id` (UUID), `song_id`, `started_at` (UTC), `tz_offset_min`, `played_ms`, `duration_ms`, `device_id`, `artist`, `artists`, `title`, `album`, `album_artist`. The names are a copy taken at play time, so scrobbling works after tag edits or deletion. `artist` is the Artist tag's values joined into one text; `artists` is the Artists one by one, in order, as the Library split them at play time (Separators and Split Exceptions; a JSON array in both places). Plays recorded before `artists` was added have none, and are left alone. Play counts and last-played are derived from this table. The same rows are appended to the device's event file first; the database is the folded view.
 - **`play_event_file`**: `file` (`<device-id>/<yyyy-mm>.jsonl`), `folded_bytes`: how far each event file has been folded, always just after a complete line. Event files are named by the month of the Play's start in UTC; a trailing line without its newline is left for the next fold.
 - **`artwork`**: `id`, `album_key`, `root_folder_id`, `rel_path`, `kind` (`cover` | `back` | `leaflet` | `disc` | `other`), `ord`, `media_type` (`image/*` | `application/pdf`, so scanned booklets fit later; hook H2 in [Post-v1 fit check](post-v1-fit.md)). Embedded covers are read from the files and are not rows. v1 ships the table; the extended-artwork UI is later work.
 - **`library_setting`**: `key`, `value`, for per-Library settings such as which tag field feeds which Facet. Per-device settings live in `device.json`, never here.
@@ -98,4 +99,4 @@ The schema as built is [`schema_v1.sql`](../../crates/opentransorma-core/src/lib
 
 - **Version number:** `PRAGMA user_version`, advanced by forward-only migrations that run on the working copy.
 - **Newer Snapshot:** an older app that finds a Snapshot with a newer version opens the Library **read-only** and asks the user to update.
-- **Format bumps:** derived tables can be dropped and rebuilt instead of migrated. Changing the Play event format means bumping a `v` field in each JSONL line.
+- **Format bumps:** derived tables can be dropped and rebuilt instead of migrated. Changing the Play event format means bumping a `v` field in each JSONL line. Adding an **optional** field, such as `artists`, doesn't: an older app stops folding at a newer `v`, but skips a field it doesn't know.

@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use super::{LIBRARY_FOLDER, Library, LibraryError};
 use crate::app_data::AppData;
+use crate::lastfm;
 use crate::plays::HeardPlay;
 use crate::queue::SongId;
 
@@ -62,6 +63,12 @@ pub struct Play {
     /// The Song's names as they were at play time, so scrobbling works after tag edits.
     /// Several Artist tag values are joined with `", "`, the usual way artists are written.
     pub artist: Option<String>,
+    /// The Artists one by one, in order, as the Library split them at play time
+    /// (Separators and Split Exceptions). Empty when the Song had none, and for Plays
+    /// recorded before this was added. Optional in the event files, so it needs no new
+    /// [`PLAY_EVENT_VERSION`]: older apps skip it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artists: Vec<String>,
     pub title: Option<String>,
     pub album: Option<String>,
     pub album_artist: Option<String>,
@@ -94,6 +101,7 @@ struct SongNames {
     id: SongId,
     duration_ms: Option<u64>,
     artist: Option<String>,
+    artists: Vec<String>,
     title: Option<String>,
     album: Option<String>,
     album_artist: Option<String>,
@@ -114,6 +122,19 @@ impl Library {
         app: &AppData,
         heard: &HeardPlay,
     ) -> Result<Option<Play>, LibraryError> {
+        self.record_play_to(app, heard, None)
+    }
+
+    /// [`Library::record_play`], and keeps the Play among those waiting to be sent to
+    /// Last.fm when it has a destination ([`lastfm::destination`]), in a read-only
+    /// Library too. It is kept before it is recorded: once a Play is in Listening
+    /// History, a crash can't lose it for Last.fm.
+    pub fn record_play_to(
+        &self,
+        app: &AppData,
+        heard: &HeardPlay,
+        lastfm: Option<lastfm::Destination>,
+    ) -> Result<Option<Play>, LibraryError> {
         let Some(song) = self.song_at(&heard.path)? else {
             log::warn!("not recording a Play: not a Song of this Library");
             log::debug!("not recording a Play of {}", heard.path.display());
@@ -128,15 +149,34 @@ impl Library {
             duration_ms: heard.duration_ms.or(song.duration_ms).unwrap_or(0),
             device_id: app.device()?.device_id,
             artist: song.artist,
+            artists: song.artists,
             title: song.title,
             album: song.album,
             album_artist: song.album_artist,
         };
+        if let Some(to) = lastfm {
+            lastfm::keep(app, to, &play);
+        }
         self.log_play(&play);
         if !self.is_read_only() {
             insert_play(&self.conn, &play)?;
         }
         Ok(Some(play))
+    }
+
+    /// What Last.fm is told about the Song at `path` while it plays: the same names a Play
+    /// of it would be sent with. `None` if it isn't a Song of this Library, or has no
+    /// Title or no Artist.
+    pub fn lastfm_track(&self, path: &Path) -> Result<Option<lastfm::Track>, LibraryError> {
+        Ok(self.song_at(path)?.and_then(|song| {
+            lastfm::Track::new(
+                &song.artists,
+                song.title.as_deref(),
+                song.album.as_deref(),
+                song.album_artist.as_deref(),
+                song.duration_ms.unwrap_or(0),
+            )
+        }))
     }
 
     /// Folds every device's event files into Listening History: inserts the Plays it
@@ -221,7 +261,7 @@ impl Library {
     pub fn listening_history(&self, limit: usize) -> Result<Vec<Play>, LibraryError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, song_id, started_at, tz_offset_min, played_ms, duration_ms,
-                    device_id, artist, title, album, album_artist
+                    device_id, artist, title, album, album_artist, artists
              FROM play ORDER BY started_at DESC, id DESC LIMIT ?1",
         )?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
@@ -316,7 +356,7 @@ impl Library {
         let Some(rel_path) = rel_path(&self.root_folder, path) else {
             return Ok(None);
         };
-        let song = self
+        let Some(mut song) = self
             .conn
             .query_row(
                 "SELECT id, duration_ms,
@@ -331,28 +371,43 @@ impl Library {
                         id: SongId(uuid_from(r, 0)?),
                         duration_ms: r.get::<_, Option<i64>>(1)?.map(|d| d.max(0) as u64),
                         artist: r.get(2)?,
+                        artists: Vec::new(),
                         title: r.get(3)?,
                         album: r.get(4)?,
                         album_artist: r.get(5)?,
                     })
                 },
             )
-            .optional()?;
-        Ok(song)
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        // The Library's own splitting, never the joined text split again.
+        song.artists = self
+            .conn
+            .prepare_cached(
+                "SELECT value FROM song_facet WHERE song_id = ?1 AND facet = 'artist'
+                 ORDER BY ord",
+            )?
+            .query_map([song.id.0.as_bytes()], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(Some(song))
     }
 }
 
 /// Inserts a Play unless the table has it already. Returns whether it was new.
 fn insert_play(conn: &Connection, play: &Play) -> rusqlite::Result<bool> {
     let song_id = play.song_id.map(|s| *s.0.as_bytes());
+    let artists = (!play.artists.is_empty())
+        .then(|| serde_json::to_string(&play.artists).expect("names always serialise"));
     let inserted = conn.execute(
         // A Song this copy of the Library doesn't have (yet) leaves song_id empty; the
         // names still say what was played.
         "INSERT OR IGNORE INTO play (id, song_id, started_at, tz_offset_min, played_ms,
                                      duration_ms, device_id, artist, title, album,
-                                     album_artist)
+                                     album_artist, artists)
          VALUES (?1, (SELECT id FROM song WHERE id = ?2), ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-                 ?10, ?11)",
+                 ?10, ?11, ?12)",
         (
             play.id.as_bytes(),
             song_id,
@@ -365,6 +420,7 @@ fn insert_play(conn: &Connection, play: &Play) -> rusqlite::Result<bool> {
             &play.title,
             &play.album,
             &play.album_artist,
+            artists,
         ),
     )?;
     Ok(inserted > 0)
@@ -372,6 +428,7 @@ fn insert_play(conn: &Connection, play: &Play) -> rusqlite::Result<bool> {
 
 fn play_from_row(r: &Row<'_>) -> rusqlite::Result<Play> {
     let song_id: Option<Vec<u8>> = r.get(1)?;
+    let artists: Option<String> = r.get(11)?;
     Ok(Play {
         id: uuid_from(r, 0)?,
         song_id: song_id.and_then(|b| Uuid::from_slice(&b).ok()).map(SongId),
@@ -381,6 +438,9 @@ fn play_from_row(r: &Row<'_>) -> rusqlite::Result<Play> {
         duration_ms: r.get::<_, i64>(5)?.max(0) as u64,
         device_id: uuid_from(r, 6)?,
         artist: r.get(7)?,
+        artists: artists
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default(),
         title: r.get(8)?,
         album: r.get(9)?,
         album_artist: r.get(10)?,

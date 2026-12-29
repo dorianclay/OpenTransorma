@@ -880,8 +880,8 @@ pub fn media_type(bytes: &[u8]) -> Option<&'static str> {
 /// Characters left as they are in a query value; everything else is percent-encoded.
 const QUERY: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.');
 
-/// `text` as a URL query value or path segment.
-fn query(text: &str) -> String {
+/// `text` as a URL query value or path segment, or as a form's name or value.
+pub(crate) fn query(text: &str) -> String {
     utf8_percent_encode(text, QUERY).to_string()
 }
 

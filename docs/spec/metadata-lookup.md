@@ -105,7 +105,7 @@ In the Library Database (`migration_lookup.sql`):
   - For the Crate (#109): `lookup_suggestions(offset, limit)` is a page by Song path then field, with the Songs it names. `lookup_accept(ids)` returns per Song `{ request: { songs, changes }, cover }`, ready for `tags_save`: `set` changes carry the value the suggestion was found against as `shown`, so a field changed on disk meanwhile is a conflict, not overwritten. A cover comes as `{ op: "pasted", data }`. `lookup_dismiss(ids)`. `lookup_suggestion_cover(id)` returns the image bytes.
 - **Events:** `lookup-suggestions-changed` (stored suggestions changed), `lookup-status`.
 - **The Crate** shows and accepts the suggestions in its Suggested tags group: see [Housekeeping Crate](housekeeping-crate.md), "As built (UI)".
-- **HTTP client:** `ureq` 3 (MIT OR Apache-2.0), with rustls using the *ring* provider the app's updater already builds with, and `webpki-roots` (CDLA-Permissive-2.0, Mozilla's roots). Timeouts are 20 s, there are at most 5 redirects, and the system proxy is taken from the environment. Only the lookup worker uses it.
+- **HTTP client:** `ureq` 3 (MIT OR Apache-2.0), with rustls using the *ring* provider the app's updater already builds with, and `webpki-roots` (CDLA-Permissive-2.0, Mozilla's roots). Timeouts are 20 s, there are at most 5 redirects, and the system proxy is taken from the environment. Only online lookup and [Last.fm](lastfm.md) use it.
 
 ## Not in v1
 
