@@ -2,7 +2,7 @@
 
 An optional overview of the whole playing Song, coloured by frequency, in place of the plain seek bar. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md). How such a waveform can be computed, and what it costs, is in the [analysis findings](https://github.com/dorianclay/OpenTransorma/blob/research/waveform-analysis/docs/research/waveform-analysis.md). The look was chosen from a throwaway prototype (#180, branch `prototype/waveform-play-bar`).
 
-A zoomed waveform scrolling around the playhead is out of scope. When waveforms are computed, where they are kept, and what shows while one isn't ready are still to be decided (#185).
+A zoomed waveform scrolling around the playhead is out of scope.
 
 ## In the player bar
 
@@ -18,7 +18,28 @@ A zoomed waveform scrolling around the playhead is out of scope. When waveforms 
 - **Click or drag** to seek. As with the plain seek bar, a drag moves the played part and seeks on release.
 - **Keyboard:** the arrow keys move 5 s, Page Up and Page Down 30 s, Home and End to either end. Quick presses add up. The focus ring shows around the waveform.
 - It is a slider to screen readers, which hear "1:05 of 3:20" as they do now.
-- It can't seek when the plain seek bar can't: a Queue reopened paused, until it resumes.
+- It can't seek when the plain seek bar can't: a Queue reopened paused, until it resumes. The waveform still shows.
+
+## Computing waveforms
+
+- **Only while the option is on,** for the playing Song and the next one in the Queue. Turning it on starts with the playing Song at once. The rest of the Library is never analysed ahead: a 4-minute Song took under a second.
+- **Off the playback and UI threads,** one Song at a time, at normal priority, the playing Song first. When a Song is no longer playing or next, its analysis is dropped.
+- **In a decode of its own,** apart from the loudness measurement, which runs in the background and skips many Songs.
+- **What is kept:** 1,440 points over the whole Song, each with its peak and its low, mid and high levels, a byte each (5,760 bytes). Bands split at 200 Hz and 2 kHz, over every channel, so sound that is opposite in two channels doesn't vanish.
+- **Cloud-only Songs are never downloaded for a waveform.** Once the app has downloaded one to play it, it is analysed like any other.
+- **Files are only read,** never written.
+
+### Until it is ready
+
+The plain seek bar shows, in the space the waveform will take, so nothing moves when it appears and seeking always works. It stays for a Song that can't be analysed, without a message; that is tried again the next time the Song plays.
+
+### The cache
+
+- **On this device,** in `<app-data>/OpenTransorma/waveforms/`, for every Library on it, and never in the Library Database: waveforms would make that 7 to 8 times as large, and the whole file is copied at every publish. Each device computes its own. A read-only Library gets waveforms too.
+- **At most 10 MB** on disk, about 1,600 Songs. Over that, the ones played longest ago go first; they are computed again when next played.
+- **Found by the audio, not the file:** by the Song's audio key ([Scanning](scanning.md)), so editing Tags, renaming or moving a file keeps its waveform, and changed audio gets a new one. A Song without an audio key yet gets one first.
+- **A version number** for the analysis: after a change to how it is computed, older waveforms count as missing.
+- **It can be deleted at any time.** A damaged cache is started again, never reported as an error. Turning the option off keeps it.
 
 ## The user's choices
 
