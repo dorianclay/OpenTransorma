@@ -34,7 +34,7 @@ Every Queue entry records its **origin**: `user` (Play next / Add to queue) or `
 ## The player bar
 
 - **Lower left:** the playing Song's artwork, 60 px square (the artwork embedded in its file, else its Album's cover, else the warm placeholder), with its title and Artist beside it. Clicking the artwork or the title **opens** the Song (#127, [Browse](browse.md#opening-a-song)); the artwork is left out of the keyboard order since the title does the same.
-- **Centre:** shuffle, previous, play/pause, next and repeat over the **seek bar**. The centre column takes half the bar's width (the sides a quarter each, so it stays centred) and the seek bar fills it up to 720 px, with the elapsed and total time either side (#158).
+- **Centre:** shuffle, previous, play/pause, next and repeat over the **seek bar**. The centre column takes half the bar's width (the sides a quarter each, so it stays centred) and the seek bar fills it up to 720 px, with the elapsed and total time either side (#158). The user can have the Song's [waveform](waveform.md) in its place.
 - **Right:** the volume (its speaker crossed out at no volume) and the Queue button.
 - **Sliders** (seek and volume) have no knob: a plain track filled up to the value, which thickens on hover and keyboard focus and shows the focus ring. Pointer and keyboard work as on any slider, and screen readers hear the value in words ("1:05 of 3:20", "80%").
 

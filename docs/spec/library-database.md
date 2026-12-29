@@ -17,7 +17,7 @@ Spec for v1. Vocabulary is from [`GLOSSARY.md`](../../GLOSSARY.md); the layout d
     local.lock                          # OS-level lock: one app instance per Library per machine
     pending-plays.jsonl                 # Plays waiting while the Root Folder can't be written
     thumbnails/                         # rebuildable artwork thumbnails
-  device.json                           # device_id, device settings (output device, EQ/limiter, window, theme override, online lookup, Last.fm)
+  device.json                           # device_id, device settings (output device, EQ/limiter, window, theme override, online lookup, Last.fm, waveform)
   lookup/                               # online lookup's cache of answers (cache.db) and suggested covers (covers/)
   lastfm/                               # Plays waiting to be sent to Last.fm (waiting.db)
 ```
