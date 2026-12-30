@@ -7,12 +7,12 @@ import './waveform.css'
 
 const CHOICES: { [K in keyof Look]: { name: string; options: [Look[K], string][] } } = {
   colours: {
-    name: 'Colours',
+    name: 'Colors',
     options: [
       ['warm', 'Warm blend'],
       ['dj', 'DJ blend'],
       ['layers', 'Three layers'],
-      ['accent', 'One colour'],
+      ['accent', 'One color'],
     ],
   },
   shape: {

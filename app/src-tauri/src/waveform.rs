@@ -245,7 +245,9 @@ impl Waveforms {
             Err(WaveformError::Dropped) => None,
             Err(WaveformError::CloudOnly) => Some(Outcome::NotHere),
             Err(e) => {
-                log::info!("no waveform for {}: {e}", path.display());
+                // The log file is for sharing (#168).
+                log::info!("no waveform for a song: {e}");
+                log::debug!("that was {}", path.display());
                 Some(Outcome::Failed)
             }
         }

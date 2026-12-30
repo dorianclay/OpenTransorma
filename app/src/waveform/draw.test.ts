@@ -62,13 +62,14 @@ describe('blend', () => {
 
 describe('columns', () => {
   it('stretches a quiet Song to the full height', () => {
-    const drawn = columns(waveOf([0.02, 0.01, 0, 0], [0.01, 0.01, 0, 0]), 2, 'accent', palette)
-    expect(drawn.map(([part]) => part.level)).toEqual([1, 0.5])
+    const drawn = columns(waveOf([0.5, 0.02, 0, 0], [0.5, 0.01, 0, 0]), 2, 'accent', palette)
+    expect(drawn[0][0].level).toBe(1)
+    expect(drawn[1][0].level).toBeCloseTo(0.5)
     expect(drawn[0][0].colour).toBe('#c0613a')
   })
 
   it("doesn't stretch the noise of a silent one", () => {
-    const [[part]] = columns(waveOf([0.0001, 0, 0, 0]), 1, 'warm', palette)
+    const [[part]] = columns(waveOf([0, 0.0001, 0, 0]), 1, 'warm', palette)
     expect(part.level).toBeCloseTo(0.1)
     expect(columns(waveOf([0, 0, 0, 0]), 1, 'warm', palette)[0][0].level).toBe(0)
   })
@@ -81,11 +82,25 @@ describe('columns', () => {
     expect(parts[2].level).toBeCloseTo(0.2)
   })
 
-  it('takes the highest of the points a column covers, and repeats points when there are few', () => {
-    const wave = waveOf([0.1, 1, 0, 0], [1, 1, 0, 0], [0.2, 1, 0, 0], [0.5, 1, 0, 0])
+  it('shows how loud a Song is even when its peaks are at the maximum throughout', () => {
+    const quiet = [1, 0.03, 0.1, 0.06]
+    const loud = [1, 0.5, 0.2, 0.1]
+    const [[intro], [drop]] = columns(waveOf(quiet, loud), 2, 'warm', palette)
+    expect(drop.level).toBe(1)
+    expect(intro.level).toBeCloseTo(0.22, 2)
+  })
+
+  it('counts every band in how loud it is', () => {
+    const [[both], [one]] = columns(waveOf([1, 0.3, 0.4, 0], [1, 0.3, 0, 0]), 2, 'accent', palette)
+    expect(both.level).toBe(1)
+    expect(one.level).toBeCloseTo(0.6)
+  })
+
+  it('averages the points a column covers by energy, and repeats points when there are few', () => {
+    const wave = waveOf([1, 1, 0, 0], [1, 1, 0, 0], [1, 0.7, 0, 0], [1, 0.1, 0, 0])
     const levels = (count: number) => columns(wave, count, 'accent', palette).map(([p]) => p.level)
-    expect(levels(2)).toEqual([1, 0.5])
-    expect(levels(8).map((v) => v.toFixed(1))).toEqual(['0.1', '0.1', '1.0', '1.0', '0.2', '0.2', '0.5', '0.5'])
+    expect(levels(2).map((v) => v.toFixed(1))).toEqual(['1.0', '0.5'])
+    expect(levels(8).map((v) => v.toFixed(1))).toEqual(['1.0', '1.0', '1.0', '1.0', '0.7', '0.7', '0.1', '0.1'])
   })
 })
 
@@ -106,7 +121,7 @@ describe('draw', () => {
     element.getContext = (() => context) as never
     return { element, rects }
   }
-  const half = waveOf([1, 1, 0, 0], [0.5, 1, 0, 0])
+  const half = waveOf([1, 1, 0, 0], [1, 0.5, 0, 0])
 
   it('is sharp at any display scale', () => {
     const { element, rects } = canvas()

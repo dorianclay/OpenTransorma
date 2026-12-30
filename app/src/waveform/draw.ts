@@ -21,7 +21,9 @@ const BAR_STEP = 4
 const BAR_WIDTH = 2.5
 
 const css = (rgb: number[]) => `rgb(${rgb.map(Math.round).join(', ')})`
-const highest = (levels: Float32Array) => levels.reduce((most, v) => Math.max(most, v), 0)
+
+/** The average level over some points, by energy: what the ear takes as how loud it is. */
+const average = (levels: Float32Array) => Math.sqrt(levels.reduce((sum, v) => sum + v * v, 0) / levels.length)
 
 /**
  * One colour for a point: a mix of the bands' colours. The weights are steep, so the
@@ -33,30 +35,35 @@ export function blend(low: number, mid: number, high: number, bands: Palette['ba
   const weights = [low ** 4, (mid * 0.95) ** 4, (high * 1.1) ** 4]
   const sum = weights[0] + weights[1] + weights[2]
   if (sum === 0) return bands[0]
-  const average = (of: (band: Rgb) => number) => bands.reduce((n, band, i) => n + of(band) * weights[i], 0) / sum
-  const mixed = [0, 1, 2].map((k) => average((band) => band[k]))
-  const lift = average((band) => Math.max(...band)) / Math.max(...mixed, 1)
+  const mean = (of: (band: Rgb) => number) => bands.reduce((n, band, i) => n + of(band) * weights[i], 0) / sum
+  const mixed = [0, 1, 2].map((k) => mean((band) => band[k]))
+  const lift = mean((band) => Math.max(...band)) / Math.max(...mixed, 1)
   return mixed.map((v) => Math.min(255, Math.round(v * lift))) as Rgb
 }
 
 /**
- * What to draw in each of `count` columns, back to front. Levels are stretched so that the
- * Song's highest fills the height, however quiet it is.
+ * What to draw in each of `count` columns, back to front. A column is as high as the Song
+ * is loud there, not as its highest sample: in most modern music that is at the maximum
+ * nearly all the time, which would draw a solid block. Levels are stretched so that the
+ * loudest column fills the height, however quiet the Song is.
  */
 export function columns(wave: Wave, count: number, colours: Look['colours'], palette: Palette): Part[][] {
   const { bands, accent } = palette
-  const drawn = colours === 'layers' ? [wave.low, wave.mid, wave.high] : [wave.peak]
-  const top = Math.max(SILENCE, ...drawn.map(highest))
-  const points = wave.peak.length
-  return Array.from({ length: count }, (_, i) => {
+  const points = wave.low.length
+  const loudness = Array.from({ length: count }, (_, i) => {
     const from = Math.floor((i / count) * points)
     const to = Math.max(from + 1, Math.floor(((i + 1) / count) * points))
-    const level = (of: Float32Array) => highest(of.subarray(from, to))
-    if (colours === 'layers') return drawn.map((of, k) => ({ level: level(of) / top, colour: css(bands[k]) }))
-    const colour =
-      colours === 'accent' ? accent : css(blend(level(wave.low), level(wave.mid), level(wave.high), bands))
-    return [{ level: level(wave.peak) / top, colour }]
+    return [wave.low, wave.mid, wave.high].map((band) => average(band.subarray(from, to)))
   })
+  if (colours === 'layers') {
+    const top = Math.max(SILENCE, ...loudness.flat())
+    return loudness.map((levels) => levels.map((level, k) => ({ level: level / top, colour: css(bands[k]) })))
+  }
+  const whole = loudness.map((levels) => Math.hypot(...levels))
+  const top = Math.max(SILENCE, ...whole)
+  return loudness.map(([low, mid, high], i) => [
+    { level: whole[i] / top, colour: colours === 'accent' ? accent : css(blend(low, mid, high, bands)) },
+  ])
 }
 
 /** Draws the whole waveform, `ratio` device pixels to a CSS px. */

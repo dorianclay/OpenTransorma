@@ -321,9 +321,9 @@ describe('Settings → Appearance → Play bar', () => {
     )
     await waitFor(() => expect(waveform()).toBeInTheDocument())
     for (const [group, label, key, value] of [
-      ['Colours', 'DJ blend', 'colours', 'dj'],
-      ['Colours', 'Three layers', 'colours', 'layers'],
-      ['Colours', 'One colour', 'colours', 'accent'],
+      ['Colors', 'DJ blend', 'colours', 'dj'],
+      ['Colors', 'Three layers', 'colours', 'layers'],
+      ['Colors', 'One color', 'colours', 'accent'],
       ['Shape', 'Filled', 'shape', 'filled'],
       ['Sides', 'Mirrored', 'sides', 'mirrored'],
       ['Height', 'Tall', 'height', 'tall'],

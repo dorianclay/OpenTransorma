@@ -1,7 +1,7 @@
 /* The waveform in the player bar (Waveform.tsx) and its choices in Settings
    (PlayBarSettings.tsx). */
 
-/* The band colours, light and dark (docs/spec/waveform.md, "Colours"). Six-digit hex:
+/* The band colors, light and dark (docs/spec/waveform.md, "Colors"). Six-digit hex:
    draw.ts mixes them. */
 :root {
   --wave-warm-low: #b04a26;
