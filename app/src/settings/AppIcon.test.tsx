@@ -53,6 +53,8 @@ beforeEach(() => {
         const s = args!.settings as AppIconSettings
         return `data:${s.crateColour},${s.tile},${args!.size}`
       }
+      case 'waveform_settings':
+        return null
       default:
         throw new Error(`unexpected command ${cmd}`)
     }
