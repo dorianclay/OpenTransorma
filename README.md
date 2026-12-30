@@ -6,12 +6,12 @@ OpenTransorma is a music player for the music you already have, in a folder on y
 
 ## Beta
 
-The first release, **OpenTransorma (beta) 0.1.0**, does everything listed under [What it does](#what-it-does), but it's new, so keep a backup of your music folder. Known gaps:
+The first public release, **OpenTransorma (beta) 0.2.0**, does everything listed under [What it does](#what-it-does), but it's new, so keep a backup of your music folder. Known gaps:
 
 - **Unsigned builds.** The app isn't notarized by Apple or code-signed for Windows yet, so your system warns you the first time you open it (see [Install](#install)). On macOS, it may ask again for access to your music folders after each update.
 - **Windows** hasn't been checked on a real machine yet: that OneDrive's cloud-only files are detected and never downloaded by a scan, and that the library is saved before Windows goes to sleep. **Download & read** for cloud-only files also still needs a hand check on real iCloud Drive and OneDrive folders.
 - **Converting to AAC on Windows** is built but hasn't been tried on a real Windows machine.
-- **Updating from one release to the next** will first be tested with the second release.
+- **Updating from one release to the next** hasn't been tested on every system yet.
 - If two computers both changed the library while apart, you choose which side's changes to keep (**Keep mine** or **Keep theirs**); plays from both are always kept. Merging the two comes later.
 
 ## What it does
@@ -85,7 +85,7 @@ One place, the **Housekeeping** tab, to review what needs attention, without pop
 ### Appearance and the app icon
 
 - Choose light, dark or the system's appearance.
-- Choose the app icon: the record crate in one of several colours or your own, with or without a tile behind it.
+- Choose the app icon: the record crate in one of several colors or your own, with or without a tile behind it.
 
 ### Updates
 

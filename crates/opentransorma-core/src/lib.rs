@@ -37,6 +37,6 @@ pub fn version() -> &'static str {
 mod tests {
     #[test]
     fn version_matches_manifest() {
-        assert_eq!(super::version(), "0.1.0");
+        assert_eq!(super::version(), "0.2.0");
     }
 }
