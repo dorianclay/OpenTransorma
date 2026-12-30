@@ -35,6 +35,8 @@ use crate::audio_key::{AUDIO_KEY_VERSION, AudioKey, audio_key};
 use crate::library::Library;
 use matching::{Candidate, Verdict};
 
+#[cfg(test)]
+pub(crate) use cloud::downloads_allowed_here;
 pub use cloud::{
     DownloadsAllowed, DownloadsForbidden, allow_downloads_on_this_thread,
     forbid_downloads_on_this_thread, is_download_refused,
@@ -51,6 +53,7 @@ pub(crate) use read_tags::record_written;
 pub use read_tags::{TagBatch, TagProgress, TagReading, read_tags};
 pub use refresh::{Refresh, refresh};
 pub use rules::FileKind;
+pub(crate) use walk::is_cloud_only;
 pub use walk::{FileId, FoundFile, Walk, WalkProblem, walk};
 
 /// The audio or playlist file at `rel_path` as the walk would record it now, by `lstat`

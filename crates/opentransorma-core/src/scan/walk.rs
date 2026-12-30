@@ -225,6 +225,13 @@ pub(super) fn system_time_ms(t: std::time::SystemTime) -> i64 {
     }
 }
 
+/// Whether the file at `path` is cloud-only now, by its flags alone: it isn't read, so
+/// nothing is downloaded.
+pub(crate) fn is_cloud_only(path: &Path) -> io::Result<bool> {
+    let (_, _, cloud_only) = platform_bits(&std::fs::metadata(path)?);
+    Ok(cloud_only)
+}
+
 /// File ID, OS hidden flag and cloud-only flag from `lstat`-style metadata.
 #[cfg(target_os = "macos")]
 fn platform_bits(meta: &std::fs::Metadata) -> (Option<FileId>, bool, bool) {
