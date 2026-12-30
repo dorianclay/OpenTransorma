@@ -222,6 +222,21 @@ impl QueueController {
         }
     }
 
+    /// The current Song, playing or not, then the one that plays when it ends (if that
+    /// isn't the same one), whether their files are here or not.
+    pub fn playing_and_next(&self) -> Vec<SongId> {
+        let next = self.queue.next_index(Advance::Ended);
+        let mut songs: Vec<SongId> = self
+            .queue
+            .current()
+            .into_iter()
+            .chain(next.map(|i| &self.queue.entries()[i]))
+            .map(|entry| entry.song)
+            .collect();
+        songs.dedup();
+        songs
+    }
+
     /// Play: replaces the Queue with `list` (in the order shown) and plays the Song at
     /// `start`. Sends [`QueueEvent::Replaced`] so the UI can offer undo.
     pub fn play(&mut self, list: Vec<QueueSong>, start: usize, source: QueueSource) {

@@ -96,6 +96,17 @@ export function songName(song: SongRow): string {
   return song.title ?? song.relPath.split('/').pop() ?? song.relPath
 }
 
+/**
+ * The current Song's length and position. Seeking needs a Song loaded in the player, so a
+ * Queue reopened paused can't seek until it resumes.
+ */
+export function playbackOf({ status, queue, nowPlaying }: Player) {
+  const loaded = status.state !== 'stopped' && status.path !== null
+  const duration = (loaded ? status.durationMs : null) ?? nowPlaying?.durationMs ?? null
+  const position = loaded ? status.positionMs : queue.positionMs
+  return { duration, position, canSeek: loaded && duration !== null && duration > 0 }
+}
+
 export function usePlayer(): Player {
   const [status, setStatus] = useState<PlayerStatus>(STOPPED)
   const [queue, setQueue] = useState<QueueView>(EMPTY_QUEUE)

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { Repeat } from '../api'
 import { formatDuration } from '../format'
+import { playbackOf } from '../player'
 import type { Player } from '../player'
 import { Icon } from './Icon'
 
@@ -55,11 +56,12 @@ export function RepeatButton({ player }: { player: Player }) {
 
 /**
  * Where playback is in the current Song: a filled track with no thumb. Dragging moves
- * the fill and seeks on release; the keyboard seeks at once. Seeking needs a Song
- * loaded in the player, so a Queue reopened paused can't seek until it resumes.
+ * the fill and seeks on release; the keyboard seeks at once. `height` is set where the
+ * waveform will take its place.
  */
-export function SeekBar({ player }: { player: Player }) {
-  const { status, queue, nowPlaying } = player
+export function SeekBar({ player, height }: { player: Player; height?: number }) {
+  const { nowPlaying } = player
+  const { duration, position, canSeek } = playbackOf(player)
   // While the bar is dragged: where it is (state, to draw it; ref, to seek on release).
   const [scrub, setScrubState] = useState<number | null>(null)
   const scrubRef = useRef<number | null>(null)
@@ -67,10 +69,6 @@ export function SeekBar({ player }: { player: Player }) {
     scrubRef.current = value
     setScrubState(value)
   }
-  const loaded = status.state !== 'stopped' && status.path !== null
-  const duration = (loaded ? status.durationMs : null) ?? nowPlaying?.durationMs ?? null
-  const position = loaded ? status.positionMs : queue.positionMs
-  const canSeek = loaded && duration !== null && duration > 0
   const shown = Math.min(scrub ?? position, duration ?? 0)
 
   function startScrub() {
@@ -89,7 +87,7 @@ export function SeekBar({ player }: { player: Player }) {
   }
 
   return (
-    <div className="seek">
+    <div className="seek" style={{ height }}>
       <span className="small muted time">{nowPlaying ? formatDuration(shown) : ''}</span>
       <input
         type="range"

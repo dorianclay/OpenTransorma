@@ -11,9 +11,11 @@ import { useLastfm } from '../lastfm/store'
 import { itemMenu } from '../menus/items'
 import { PlaylistsPanel } from '../playlists/Panels'
 import { SearchBox } from '../search/SearchBox'
+import { useWaveformSettings } from '../waveform/store'
+import { PlayerSeek } from '../waveform/Waveform'
 import { Icon } from './Icon'
 import { PlayerArtwork } from './PlayerArtwork'
-import { RepeatButton, SeekBar, ShuffleButton, VolumeControl } from './PlayerControls'
+import { RepeatButton, ShuffleButton, VolumeControl } from './PlayerControls'
 
 export const LEFT_SIDEBAR_ID = 'sidebar-playlists'
 export const RIGHT_SIDEBAR_ID = 'sidebar-now-playing'
@@ -153,8 +155,9 @@ export function PlayerBar({
   const openSong = useOpenSong()
   const playing = queue.status === 'playing' || queue.status === 'downloading'
   const empty = queue.entries.length === 0
+  const withWaveform = useWaveformSettings().settings?.on
   return (
-    <footer className="player-bar" aria-label="Player">
+    <footer className={withWaveform ? 'player-bar with-waveform' : 'player-bar'} aria-label="Player">
       <div
         className="player-now"
         onContextMenu={nowPlaying ? itemMenu({ kind: 'song', id: nowPlaying.id, row: nowPlaying, playing: true }) : undefined}
@@ -213,7 +216,7 @@ export function PlayerBar({
           </button>
           <RepeatButton player={player} />
         </div>
-        <SeekBar player={player} />
+        <PlayerSeek player={player} />
       </div>
       <div className="player-end">
         <VolumeControl player={player} />

@@ -622,6 +622,22 @@ fn a_song_known_to_be_unfetchable_is_skipped_at_once() {
 }
 
 #[test]
+fn the_playing_song_and_the_next_are_told_wherever_their_files_are() {
+    let mut f = Fixture::new();
+    assert_eq!(f.controller.playing_and_next(), []);
+    f.controller.play(songs(3), 0, album());
+    f.files.set(2, Availability::CloudOnly);
+    assert_eq!(f.controller.playing_and_next(), [id(1), id(2)]);
+    f.controller.jump_to(f.controller.queue().entries()[2].id);
+    assert_eq!(f.controller.playing_and_next(), [id(3)]);
+    f.controller.set_repeat(Repeat::All);
+    assert_eq!(f.controller.playing_and_next(), [id(3), id(1)]);
+    // The same Song again is only one.
+    f.controller.set_repeat(Repeat::One);
+    assert_eq!(f.controller.playing_and_next(), [id(3)]);
+}
+
+#[test]
 fn the_next_song_comes_from_the_queue_and_repeat() {
     let mut f = Fixture::new();
     f.controller.play(songs(2), 0, album());

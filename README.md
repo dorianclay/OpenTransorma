@@ -42,6 +42,7 @@ The first release, **OpenTransorma (beta) 0.1.0**, does everything listed under 
 - The queue, its position, and shuffle and repeat are kept on each computer, and the app reopens paused where you left off.
 - Plays are counted the way Last.fm counts them (half the song or 4 minutes), for your play history.
 - **Last.fm** (off until you connect it in Settings): sends your plays to your Last.fm profile, with your own Last.fm API key; creating a new key needs a paid Last.fm Pro account. Plays made offline wait and are sent later, and a switch pauses sending. It can also show what's playing now on your profile (off by default). Only the artist, title, album, album artist, length and start time are sent.
+- An optional **waveform** of the playing song in the play bar, colored by frequency (off until you turn it on in Settings, under Appearance), with a choice of colors, shape, and height.
 
 ### Playlists
 
@@ -97,7 +98,6 @@ Planned or decided:
 - **Merging** a library that two computers changed while apart, instead of choosing one side ([#57](https://github.com/dorianclay/OpenTransorma/issues/57)).
 - **Windows code signing** through SignPath Foundation, once the project has a public release and some history ([#47](https://github.com/dorianclay/OpenTransorma/issues/47)).
 - **Checks on real Windows with OneDrive** ([#46](https://github.com/dorianclay/OpenTransorma/issues/46)).
-- An optional **DJ-style waveform** in the play bar ([#97](https://github.com/dorianclay/OpenTransorma/issues/97)).
 
 Ideas the design leaves room for, in no particular order and with no promises: moving and renaming files from the app, extended artwork (back covers, scanned booklets), EQ settings, several libraries at once, ratings, smart playlists, crossfade, AAC conversion on Linux, and builds for Windows and Linux on ARM.
 

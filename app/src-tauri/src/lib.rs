@@ -26,6 +26,7 @@ mod sleep;
 mod song_files;
 mod tag_editor;
 mod updates;
+mod waveform;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,8 +41,8 @@ use opentransorma_core::playback::{
 };
 use opentransorma_core::plays::{Moment, PlayTracker};
 use opentransorma_core::queue::{
-    EntryId, QueueController, QueueEntry, QueueSource, QueueStatus, QueueStore, Repeat, ShuffleRng,
-    SongFiles, SongId,
+    EntryId, QueueController, QueueEntry, QueueEvent, QueueSource, QueueStatus, QueueStore, Repeat,
+    ShuffleRng, SongFiles, SongId,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
@@ -469,12 +470,14 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     lookup::start(app, library.clone(), data.clone());
     import::manage(app);
     let lastfm = lastfm::start(app, data.clone())?;
+    let waveforms = waveform::start(app, data.clone(), Arc::clone(&queue), files.clone())?;
 
     // Library events: tell the UI, and give each opened Library its own Queue.
     let handle = app.clone();
     let (q, f) = (Arc::clone(&queue), Arc::clone(&files));
     let library_data = data.clone();
     let plays_to_send = Arc::clone(&lastfm);
+    let w = Arc::clone(&waveforms);
     std::thread::Builder::new()
         .name("library-events".into())
         .spawn(move || {
@@ -497,12 +500,16 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             ShuffleRng::from_entropy(),
                             Some(QueueStore::for_library(&library_data, id)),
                         );
-                        forward_queue_events(&handle, controller.subscribe());
+                        forward_queue_events(&handle, controller.subscribe(), &w);
                         replace_queue(&q, Some(controller));
+                        w.look_again();
                         let _ =
                             handle.emit("queue-event", serde_json::json!({ "type": "changed" }));
                     }
-                    SessionEvent::Closed => replace_queue(&q, None),
+                    SessionEvent::Closed => {
+                        replace_queue(&q, None);
+                        w.look_again();
+                    }
                     SessionEvent::PlayToSend => plays_to_send.wake(),
                 }
             }
@@ -543,6 +550,8 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 if let Some(controller) = q.lock().unwrap().as_mut() {
                     controller.fetch_finished(song, result);
                 }
+                // The next Song may be here now, which is no change to the Queue.
+                waveforms.look_again();
             }
         })?;
 
@@ -603,13 +612,19 @@ fn count_plays(
 
 fn forward_queue_events(
     handle: &AppHandle,
-    events: mpsc::Receiver<opentransorma_core::queue::QueueEvent>,
+    events: mpsc::Receiver<QueueEvent>,
+    waveforms: &Arc<waveform::Waveforms>,
 ) {
-    let handle = handle.clone();
+    let (handle, waveforms) = (handle.clone(), Arc::clone(waveforms));
     let spawned = std::thread::Builder::new()
         .name("queue-events".into())
         .spawn(move || {
             for event in events {
+                match &event {
+                    QueueEvent::Changed => waveforms.look_again(),
+                    QueueEvent::NowPlaying { song, .. } => waveforms.playing(*song),
+                    _ => {}
+                }
                 let _ = handle.emit("queue-event", event);
             }
         });
@@ -811,6 +826,9 @@ pub fn run() {
             import::import_suggestion_cover,
             import::import_run,
             import::import_trash_originals,
+            waveform::waveform,
+            waveform::waveform_settings,
+            waveform::waveform_save_settings,
             app_icon::app_icon_settings,
             app_icon::set_app_icon,
             app_icon::app_icon_preview,

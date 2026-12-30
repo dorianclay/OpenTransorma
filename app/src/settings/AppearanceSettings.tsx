@@ -1,8 +1,9 @@
 // Settings' "Appearance" section: System (the default; follows the OS, and changes
-// when it does), Light or Dark. Kept on this device (theme.ts). Then the app icon
-// (AppIconSettings.tsx).
+// when it does), Light or Dark. Kept on this device (theme.ts). Then the play bar
+// (waveform/PlayBarSettings.tsx) and the app icon (AppIconSettings.tsx).
 import { AppIconSettingsPanel } from './AppIconSettings'
 import { THEME_CHOICES, THEME_LABEL, setThemeChoice, useThemeChoice } from '../theme'
+import { PlayBarSettingsPanel } from '../waveform/PlayBarSettings'
 
 export function AppearanceSection() {
   const theme = useThemeChoice()
@@ -26,6 +27,7 @@ export function AppearanceSection() {
         ))}
       </div>
       <p className="muted small settings-note">System follows this computer's light or dark setting as it changes.</p>
+      <PlayBarSettingsPanel />
       <AppIconSettingsPanel />
     </section>
   )
