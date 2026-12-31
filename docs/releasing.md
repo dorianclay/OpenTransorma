@@ -8,7 +8,7 @@ A version tag `vX.Y.Z` builds every bundle into a **draft** GitHub Release: the 
 
 1. **Bump the version.** The source of truth is `version` in [`app/src-tauri/tauri.conf.json`](../app/src-tauri/tauri.conf.json). Keep these in step with it (CI fails otherwise; `node .github/scripts/check-version.mjs` checks locally):
    - `version` in `app/package.json` and `app/package-lock.json`: `cd app && npm version X.Y.Z --no-git-tag-version`
-   - `version` in `app/src-tauri/Cargo.toml`, then `cargo check` to update `Cargo.lock`
+   - `version` in `app/src-tauri/Cargo.toml` and `crates/opentransorma-core/Cargo.toml` (Home shows the core's), and in the core's test in `src/lib.rs`, then `cargo check` to update `Cargo.lock`
 
    Semantic versioning, staying at 0.x until the v1 spec is built. Merge the bump through a PR like any change.
 2. **Tag the merged commit on `main` and push the tag:**
@@ -39,9 +39,9 @@ A version tag `vX.Y.Z` builds every bundle into a **draft** GitHub Release: the 
 The pipeline and the updater are untested until two real releases exist. For the first ones:
 
 1. Optionally do a [dry run](#dry-run) first, to catch build problems without a release.
-2. Release `v0.1.0` with the checklist above, and check the draft has every bundle, the `.sig` files, `latest.json` (all four platforms) and `SHA256SUMS.txt`. Publish it, and install it on macOS, Windows and Linux (AppImage), following the README's install steps.
-3. Bump to `0.1.1` (any small merged change will do), tag `v0.1.1`, and publish it the same way.
-4. On each OS, open the installed 0.1.0 and update it through the prompt, as in step 7. Record the macOS behaviour: does the updated app open without another **Open Anyway** or quarantine prompt, and is folder access asked for again? Put the findings in [Signing](spec/packaging.md#macos-unsigned-for-now).
+2. `v0.1.0` was built as a draft and never published. Keep the draft until step 4 is done: its bundles are the only older version to update from.
+3. Release `v0.2.0`, the first public release, with the checklist above.
+4. On each OS, install 0.1.0 from its draft, open it, and update it to 0.2.0 through the prompt, as in step 7. Use a copy of a music folder: 0.1.0 can only open a Library read-only once 0.2.0 has opened it. Record the macOS behaviour: does the updated app open without another **Open Anyway** or quarantine prompt, and is folder access asked for again? Put the findings in [Signing](spec/packaging.md#macos-unsigned-for-now).
 
 ## Dry run
 

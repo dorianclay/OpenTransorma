@@ -61,7 +61,7 @@ beforeEach(() => {
   })
 })
 
-const crateGroup = () => screen.getByRole('radiogroup', { name: 'Crate colour' })
+const crateGroup = () => screen.getByRole('radiogroup', { name: 'Crate color' })
 
 describe('App icon settings', () => {
   it('shows the default: a blue crate, no tile, and a preview at two sizes', async () => {
@@ -71,7 +71,7 @@ describe('App icon settings', () => {
     for (const name of ['Red', 'Yellow', 'Black', 'Green', 'Custom…'])
       expect(within(crateGroup()).getByRole('radio', { name })).not.toBeChecked()
     expect(screen.getByRole('switch', { name: 'Tile behind the icon' })).not.toBeChecked()
-    expect(screen.queryByRole('radiogroup', { name: 'Tile colour' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Tile color' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByAltText('The app icon, large')).toHaveAttribute('src', 'data:blue,null,256'))
     expect(screen.getByAltText('The app icon, small')).toHaveAttribute('src', 'data:blue,null,64')
     expect(screen.getByText(/Finder and the Dock before launch show the default icon\./)).toBeInTheDocument()
@@ -96,7 +96,7 @@ describe('App icon settings', () => {
     render(<AppearanceSection />)
     await userEvent.click(await screen.findByRole('switch', { name: 'Tile behind the icon' }))
     expect(saves()).toEqual([{ crateColour: 'blue', tile: 'orange' }])
-    const tiles = screen.getByRole('radiogroup', { name: 'Tile colour' })
+    const tiles = screen.getByRole('radiogroup', { name: 'Tile color' })
     expect(within(tiles).getByRole('radio', { name: 'Orange' })).toBeChecked()
     for (const name of ['White', 'Charcoal', 'Sky blue', 'Pink', 'Custom…'])
       expect(within(tiles).getByRole('radio', { name })).toBeInTheDocument()
@@ -117,7 +117,7 @@ describe('App icon settings', () => {
     await userEvent.click(await within(await waitFor(crateGroup)).findByRole('radio', { name: 'Custom…' }))
     // Custom… starts from the crate's current colour.
     expect(saves()).toEqual([{ crateColour: '#2f5fe0', tile: null }])
-    const input = screen.getByLabelText('Custom crate colour')
+    const input = screen.getByLabelText('Custom crate color')
     expect(input).toHaveValue('#2f5fe0')
     fireEvent.change(input, { target: { value: '#123456' } })
     fireEvent.change(input, { target: { value: '#AB3456' } })
@@ -130,9 +130,9 @@ describe('App icon settings', () => {
   it('shows a saved custom tile', async () => {
     saved = { crateColour: 'green', tile: '#00ff88' }
     render(<AppearanceSection />)
-    const tiles = await screen.findByRole('radiogroup', { name: 'Tile colour' })
+    const tiles = await screen.findByRole('radiogroup', { name: 'Tile color' })
     expect(within(tiles).getByRole('radio', { name: 'Custom…' })).toBeChecked()
-    expect(screen.getByLabelText('Custom tile colour')).toHaveValue('#00ff88')
+    expect(screen.getByLabelText('Custom tile color')).toHaveValue('#00ff88')
     expect(within(crateGroup()).getByRole('radio', { name: 'Green' })).toBeChecked()
   })
 

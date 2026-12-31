@@ -1,6 +1,6 @@
 [package]
 name = "opentransorma-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "UI-agnostic core of OpenTransorma: Library Database, scanning, Tags, hashing, search and audio."
 edition.workspace = true
 license.workspace = true

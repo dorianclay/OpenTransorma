@@ -148,15 +148,15 @@ export function AppIconSettingsPanel() {
       {view && settings && (
         <div className="app-icon-body">
           <div className="app-icon-controls">
-            <p className="app-icon-label">Crate colour</p>
+            <p className="app-icon-label">Crate color</p>
             <Swatches
-              label="Crate colour"
+              label="Crate color"
               name="app-icon-crate"
               swatches={view.crates}
               labels={CRATE_LABEL}
               value={settings.crateColour}
               onChange={(crateColour, soon) => change({ ...settings, crateColour }, soon)}
-              customLabel="Custom crate colour"
+              customLabel="Custom crate color"
             />
             <label className="settings-switch app-icon-tile-switch">
               <input
@@ -169,13 +169,13 @@ export function AppIconSettingsPanel() {
             </label>
             {settings.tile !== null && (
               <Swatches
-                label="Tile colour"
+                label="Tile color"
                 name="app-icon-tile"
                 swatches={view.tiles}
                 labels={TILE_LABEL}
                 value={settings.tile}
                 onChange={(tile, soon) => change({ ...settings, tile }, soon)}
-                customLabel="Custom tile colour"
+                customLabel="Custom tile color"
               />
             )}
           </div>

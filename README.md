@@ -1,17 +1,17 @@
 # OpenTransorma
 
-OpenTransorma is a music player for the music you already have, in a folder on your computer. Point it at that folder and it builds a library around it: browse by artist, album, genre and style, search, make playlists, fix tags, and play everything gaplessly. It's local-first: no account, no streaming, no server. Playlists, play history and your other decisions live in a small file inside the music folder, so the library travels with it. If the folder is synced by OneDrive or iCloud Drive, you can open it on another computer, and the app never downloads your whole collection just to scan it. It runs on macOS, Windows and Linux.
+OpenTransorma is a music player for the music you already have, in a folder on your computer. Point it at that folder and it builds a library around it: browse by artist, album, genre and style, search, make playlists, fix tags, and play everything gaplessly. It's local-first: no account, no streaming, no server. Playlists, play history and your other decisions live in a small file inside the music folder, so the library travels with it. If the folder is synced by OneDrive or iCloud Drive, you can open it on another computer, and on macOS the app never downloads your whole collection just to scan it. It runs on macOS, Windows and Linux.
 
 <img width="1840" height="1196" alt="Screenshot 2026-12-06 at 13 52 42" src="https://github.com/user-attachments/assets/315e60fd-a578-4eb0-8ff3-a562203da9e2" />
 
 ## Beta
 
-The first release, **OpenTransorma (beta) 0.1.0**, does everything listed under [What it does](#what-it-does), but it's new, so keep a backup of your music folder. Known gaps:
+The first public release, **OpenTransorma (beta) 0.2.0**, does everything listed under [What it does](#what-it-does), but it's new, so keep a backup of your music folder. Known gaps:
 
 - **Unsigned builds.** The app isn't notarized by Apple or code-signed for Windows yet, so your system warns you the first time you open it (see [Install](#install)). On macOS, it may ask again for access to your music folders after each update.
-- **Windows** hasn't been checked on a real machine yet: that OneDrive's cloud-only files are detected and never downloaded by a scan, and that the library is saved before Windows goes to sleep. **Download & read** for cloud-only files also still needs a hand check on real iCloud Drive and OneDrive folders.
+- **Windows** hasn't been checked on a real machine yet. The app is built to recognize OneDrive's cloud-only files and skip them in a scan, but without the extra block on downloads that macOS has, so a scan might download some. Also unchecked: that the library is saved before Windows goes to sleep. **Download & read** for cloud-only files also still needs a hand check on real iCloud Drive and OneDrive folders.
 - **Converting to AAC on Windows** is built but hasn't been tried on a real Windows machine.
-- **Updating from one release to the next** will first be tested with the second release.
+- **Updating from one release to the next** hasn't been tested on every system yet.
 - If two computers both changed the library while apart, you choose which side's changes to keep (**Keep mine** or **Keep theirs**); plays from both are always kept. Merging the two comes later.
 
 ## What it does
@@ -21,7 +21,7 @@ The first release, **OpenTransorma (beta) 0.1.0**, does everything listed under 
 - Uses the folder where your music already lives. Nothing is moved or copied to make a library.
 - Plays MP3, AAC and ALAC (m4a), FLAC, Ogg Vorbis, Opus, WAV and AIFF. Imports `.m3u` and `.m3u8` playlists it finds in the folder.
 - A first scan lists every file almost at once, then reads tags in the background; you can browse while it works. Changes made by other apps (a tag editor, Serato, a file you moved or renamed) are picked up while the app is open, and moved or renamed files keep their playlists and plays.
-- **Cloud-only files** (OneDrive, iCloud Drive) are never downloaded just to scan them. Tags another computer already read are reused; the rest wait in the housekeeping crate until you choose **Download & read** (it shows how much will be downloaded first). Playing a song downloads it, as you'd expect.
+- **Cloud-only files** (OneDrive, iCloud Drive) are never downloaded just to scan them on macOS; on Windows this is [not checked yet](#beta). Tags another computer already read are reused; the rest wait in the housekeeping crate until you choose **Download & read** (it shows how much will be downloaded first). Playing a song downloads it, as you'd expect.
 - Files that can't be played (damaged, empty, copy-protected, unsupported) are listed in the housekeeping crate with the reason in plain words, not silently dropped. MP3s with slightly damaged tags that still play are imported anyway.
 - A song whose file disappears is marked missing, keeping its place in playlists and its play history until you relink or remove it.
 
@@ -85,7 +85,7 @@ One place, the **Housekeeping** tab, to review what needs attention, without pop
 ### Appearance and the app icon
 
 - Choose light, dark or the system's appearance.
-- Choose the app icon: the record crate in one of several colours or your own, with or without a tile behind it.
+- Choose the app icon: the record crate in one of several colors or your own, with or without a tile behind it.
 
 ### Updates
 

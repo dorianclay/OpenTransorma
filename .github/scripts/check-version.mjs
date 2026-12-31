@@ -20,6 +20,11 @@ const others = {
   'app/package-lock.json': JSON.parse(read('app/package-lock.json')).version,
   'app/src-tauri/Cargo.toml': read('app/src-tauri/Cargo.toml').match(/^\[package\][^[]*?^version\s*=\s*"([^"]+)"/m)?.[1],
   'Cargo.lock': read('Cargo.lock').match(/^name = "opentransorma"\nversion = "([^"]+)"/m)?.[1],
+  // Home shows this one.
+  'crates/opentransorma-core/Cargo.toml': read('crates/opentransorma-core/Cargo.toml').match(
+    /^\[package\][^[]*?^version\s*=\s*"([^"]+)"/m,
+  )?.[1],
+  'Cargo.lock (core)': read('Cargo.lock').match(/^name = "opentransorma-core"\nversion = "([^"]+)"/m)?.[1],
 }
 for (const [file, found] of Object.entries(others)) {
   if (found !== version) errors.push(`${file}: version is ${found ?? 'missing'}, expected ${version}`)
